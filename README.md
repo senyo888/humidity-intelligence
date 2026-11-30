@@ -513,7 +513,7 @@ include indoor and outdoor history. [Beta notes](docs/releases/v2.2.0-beta.2.md)
 verified AQ averages visible when Diagnostics is unavailable.
 [Stable release and upgrade guidance](docs/releases/v2.1.3.md)
 
-Beta 2 exports **revision 36**, superseding 1–35. When updating an older card,
+Beta 2 exports **revision 37**, superseding 1–36. When updating an older card,
 run `refresh_ui`, export with `view_cards` or `dump_cards`, and replace the
 saved YAML for each layout.
 
@@ -828,7 +828,7 @@ Window advice compares your rooms with the outdoor air and explains when
 opening windows may help. Tap the centred logo for the indoor target and
 24-hour temperature and humidity graphs. Hold the logo to pause or resume advice
 on Mobile, Tablet and the mini-card. An active alert keeps the logo red. Mobile
-and Tablet use **revision 36**.
+and Tablet use **revision 37**.
 [Beta notes and card compatibility](docs/releases/v2.2.0-beta.2.md)
 
 ### v2.1.3 — Air Quality in Focus (Current Stable)

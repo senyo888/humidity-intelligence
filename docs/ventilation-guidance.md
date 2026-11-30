@@ -46,7 +46,7 @@ pause airing advice for this HI installation. Repeat to resume. The same action 
 button in the full panel. The pause is shared across dashboards and survives
 a restart. Readings and history remain available. A paused logo is pink-purple.
 If you pause during an alert, the card explains that the logo stays red until
-the alert clears, then turns pink-purple.
+the alert clears.
 
 Tap the round graph to open the indoor target and its key on their own. Closing
 this view returns to the same room on the full page. On the ventilation mini-card,

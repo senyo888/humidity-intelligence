@@ -1,12 +1,12 @@
 /* Embedded in the enabled V2 layout. The sensor owns every advisory decision. */
-const tag = 'hi-ventilation-header-v9';
+const tag = 'hi-ventilation-header-v10';
 if (!customElements.get(tag)) {
   __HI_HISTORY__
   customElements.define(tag, class extends HTMLElement {
     // button-card recompiles the outer expression on each update. Keep the Lit
     // template site stable so a live observation preserves the open room dialog.
     static view(hass, feed, mode) {
-      return html`<hi-ventilation-header-v9 .connection=${hass.connection} .frame=${{hass,feed,mode}}></hi-ventilation-header-v9>`;
+      return html`<hi-ventilation-header-v10 .connection=${hass.connection} .frame=${{hass,feed,mode}}></hi-ventilation-header-v10>`;
     }
     get effortView() { return "full"; }
     get logoActionLabel() { return 'Open indoor and outdoor air'; }
@@ -148,7 +148,7 @@ if (!customElements.get(tag)) {
     openLogo() { this.openFull(this.logo); }
     get paused() { return this.pauseFeed?.attributes.airing_advice_paused; }
     get pausedAlertMessage() {
-      return 'Airing advice is paused. The logo stays red until the alert clears, then turns pink-purple.';
+      return 'Airing advice is paused. The logo stays red until the alert clears.';
     }
     notifyPause(message) {
       if (!this.isConnected) return;

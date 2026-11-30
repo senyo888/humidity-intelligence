@@ -13,7 +13,7 @@ This project follows a practical changelog format for Home Assistant and HACS us
   the affected room when the measurements support it. Active alerts own the red logo.
 - Hold the logo on Mobile, Tablet or the ventilation mini-card to pause or resume
   advice across the installation. A paused logo turns pink-purple when alerts clear.
-- Advance Mobile and Tablet to revision 36. Qualified rooms can supply the logo
+- Advance Mobile and Tablet to revision 37. Qualified rooms can supply the logo
   colour during incomplete house coverage. Inset the graph markers and return
   from guidance settings without requiring another indoor sensor.
   [Beta 2 notes and compatibility](docs/releases/v2.2.0-beta.2.md)

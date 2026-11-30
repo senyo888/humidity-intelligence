@@ -86,7 +86,7 @@ for(const engine of (process.env.BROWSERS||'chromium,webkit').split(',')){
       }, {status,headline,views,overrides});
     }
     await update('conditional');
-    const header = page.locator('hi-ventilation-header-v9');
+    const header = page.locator('hi-ventilation-header-v10');
     if (layout === 'v2_mobile') {
       await page.setViewportSize({width:320,height:568});
       for (const headline of ['Airing advice needs details','Waiting for fresh readings','Sensor reading unavailable']) {
@@ -154,7 +154,7 @@ for(const engine of (process.env.BROWSERS||'chromium,webkit').split(',')){
       el.animate = (...args) => { el.dataset.goldBounces = String(Number(el.dataset.goldBounces) + 1); return animate(...args); };
     });
     await update('adverse');
-    await page.locator('hi-ventilation-header-v9[tone="rust"]').waitFor();
+    await page.locator('hi-ventilation-header-v10[tone="rust"]').waitFor();
     const roomFace = {logo_tone:'gold',logo_headline:'1 room may benefit',logo_detail:'Check outdoor conditions',
       caption:'Advice varies by room'};
     await update('mixed', undefined, undefined, roomFace);
@@ -166,24 +166,24 @@ for(const engine of (process.env.BROWSERS||'chromium,webkit').split(',')){
     assert.equal(await logo.getAttribute('data-gold-bounces'), '1');
     await page.emulateMedia({reducedMotion:'reduce'});
     await update('steady');
-    await page.locator('hi-ventilation-header-v9[tone="blue"]').waitFor();
+    await page.locator('hi-ventilation-header-v10[tone="blue"]').waitFor();
     await update('conditional');
-    await page.locator('hi-ventilation-header-v9[tone="gold"]').waitFor();
+    await page.locator('hi-ventilation-header-v10[tone="gold"]').waitFor();
     assert.equal(await logo.getAttribute('data-gold-bounces'), '1');
     await update('priority', undefined, undefined, {logo_tone:'red',logo_headline:'HI alert active'});
-    await page.locator('hi-ventilation-header-v9[tone="red"]').waitFor();
+    await page.locator('hi-ventilation-header-v10[tone="red"]').waitFor();
     await update('priority');
-    await page.locator('hi-ventilation-header-v9[tone="grey"]').waitFor();
+    await page.locator('hi-ventilation-header-v10[tone="grey"]').waitFor();
     await update('conditional');
-    await page.locator('hi-ventilation-header-v9[tone="gold"]').waitFor();
+    await page.locator('hi-ventilation-header-v10[tone="gold"]').waitFor();
     await page.evaluate(() => fixture.disconnect());
-    await page.locator('hi-ventilation-header-v9[tone="grey"]').waitFor();
+    await page.locator('hi-ventilation-header-v10[tone="grey"]').waitFor();
     await page.evaluate(() => { fixture.ready(); fixture.setState('sensor.air_control_mode','normal'); });
     assert.equal(await header.getAttribute('tone'), 'grey', 'cached window advice stays withdrawn after reconnect');
     await update('conditional');
-    await page.locator('hi-ventilation-header-v9[tone="gold"]').waitFor();
+    await page.locator('hi-ventilation-header-v10[tone="gold"]').waitFor();
     await update('priority', 'Airing advice paused', undefined, {cause:'priority',caption:'Follow HI status'});
-    await page.locator('hi-ventilation-header-v9[tone="grey"]').waitFor();
+    await page.locator('hi-ventilation-header-v10[tone="grey"]').waitFor();
     for (const [mode, title] of [['alert','HI alert active'],['co_emergency','CO emergency active']]) {
       await page.evaluate(mode => fixture.setState('sensor.air_control_mode',mode), mode);
       await header.locator('#caption').filter({hasText:title}).waitFor();
@@ -214,7 +214,7 @@ for(const engine of (process.env.BROWSERS||'chromium,webkit').split(',')){
       assert.equal(await page.evaluate(() => fixture.events.services.length),0);
     }
     await holdLogo();
-    const pauseMessage = 'Airing advice is paused. The logo stays red until the alert clears, then turns pink-purple.';
+    const pauseMessage = 'Airing advice is paused. The logo stays red until the alert clears.';
     await header.locator('.hi-pause-notice').filter({hasText:pauseMessage}).waitFor();
     assert.equal(await header.getAttribute('tone'),'red');
     assert.equal(await header.locator('dialog[open]').count(),0);
@@ -223,7 +223,7 @@ for(const engine of (process.env.BROWSERS||'chromium,webkit').split(',')){
     assert.equal(await header.locator('[data-field=correction]').isVisible(),false);
     await header.getByRole('button',{name:'Close',exact:true}).tap();
     await update('priority',undefined,undefined,{cause:'user_paused',logo_tone:'purple',airing_advice_paused:true});
-    await page.locator('hi-ventilation-header-v9[tone="purple"]').waitFor();
+    await page.locator('hi-ventilation-header-v10[tone="purple"]').waitFor();
     await holdLogo();
     await header.locator('.hi-pause-notice').filter({hasText:'Airing advice resumed.'}).waitFor();
     assert.deepEqual(await page.evaluate(() => fixture.events.services.map(e=>[e.service,e.data.paused])),
@@ -238,7 +238,7 @@ for(const engine of (process.env.BROWSERS||'chromium,webkit').split(',')){
     await header.getByRole('button',{name:'Close',exact:true}).tap();
     await page.evaluate(() => { fixture.denyPause=false; fixture.reset(); });
     await update('conditional');
-    await page.locator('hi-ventilation-header-v9[tone="gold"]').waitFor();
+    await page.locator('hi-ventilation-header-v10[tone="gold"]').waitFor();
     await page.emulateMedia({reducedMotion:'no-preference'});
     await logo.tap();
     const dialog = header.getByRole('dialog');

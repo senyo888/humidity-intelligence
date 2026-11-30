@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 
 export async function checkVentilationMini(page, engine, layout, touchGesture) {
-  const mini = page.locator('hi-ventilation-mini-v9');
+  const mini = page.locator('hi-ventilation-mini-v10');
   const logo = mini.getByRole('button', {name:/^Open whole-house indoor target graph/});
   const body = mini.getByRole('button', {name:'Open full ventilation guidance'});
   async function holdLogo() {
@@ -53,7 +53,7 @@ export async function checkVentilationMini(page, engine, layout, touchGesture) {
   assert.deepEqual(await page.evaluate(() => fixture.events.services), []);
 
   await page.evaluate(layout => fixture.duplicate(layout + '_guidance'), layout);
-  const main = page.locator('hi-ventilation-header-v9');
+  const main = page.locator('hi-ventilation-header-v10');
   const mainDialog = main.getByRole('dialog',{name:'Indoor and outdoor air'});
   await page.evaluate(() => fixture.setState('sensor.air_control_mode','alert'));
   await mini.locator('#caption').filter({hasText:'HI alert active'}).waitFor();
@@ -76,7 +76,7 @@ export async function checkVentilationMini(page, engine, layout, touchGesture) {
   await page.keyboard.press('Enter');
   const note = full.locator('[data-field="pauseNote"]');
   assert.ok(await note.isVisible());
-  assert.match(await note.textContent(), /stays red until the alert clears, then turns pink-purple/);
+  assert.equal(await note.textContent(), 'Airing advice is paused. The logo stays red until the alert clears.');
   await full.getByRole('button',{name:'Close',exact:true}).tap();
   await page.evaluate(() => fixture.setState('sensor.air_control_mode','normal'));
   await mini.locator('#caption').filter({hasText:'Airing advice paused'}).waitFor();

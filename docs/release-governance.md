@@ -35,9 +35,9 @@ House review must assess these authority boundaries as well as internal consiste
 ## Canonical Version Model
 
 - `2.2.0-beta.2` is the current source candidate. **UI revision advanced** from
-  the Beta 1 trial's revision 34 and the checkout's revision 35 to revision 36
-  for shared airing pause and alert-specific guidance. Both V2 layouts supersede
-  revisions 1–35. Stamp schema and generator contract remain 1. The controller
+  the Beta 1 trial's revision 34 to revision 36 for shared airing pause and
+  alert-specific guidance. Revision 37 shortens the pause message on both layouts,
+  superseding revisions 1–36. Stamp schema and generator contract remain 1. The controller
   package builder and admin release check accept both exact beta versions.
   [Beta 2 compatibility and upgrade](releases/v2.2.0-beta.2.md)
 
