@@ -1,9 +1,11 @@
 # Rendered UI revision
 
-The v2.2.0-beta.1 candidate exports both V2 layouts at revision **33**, superseding 1–32.
+The v2.2.0-beta.1 candidate exports both V2 layouts at revision **34**, superseding 1–33.
 Stamp schema and generator contract remain **1**. The new export can include the
 optional [ventilation guidance header](ventilation-guidance.md). Re-export and
-replace saved YAML to pick up revision 33, including the compact target view and recorded temperature and humidity graphs. Its System effort visibility follows the guidance settings.
+replace saved YAML to pick up the compact target view and recorded temperature and
+humidity graphs. Revision 34 also fits the headline, reading detail and humidity target to narrow cards. Its System
+effort visibility follows the guidance settings.
 
 The published v2.1.3 layouts use revision **27**, stamp schema **1** and generator
 contract **1**. Replace saved cards at revision 26 or earlier, including the final RC. The final beta.1

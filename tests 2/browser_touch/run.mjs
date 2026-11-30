@@ -65,8 +65,8 @@ for(const engine of (process.env.BROWSERS||'chromium,webkit').split(',')){
   const page=await context.newPage();page.setDefaultTimeout(7000);await page.clock.install();page.on('pageerror',error=>console.error('BROWSER '+error.message));const prefix=engine+'/'+layout;
   await check(prefix+'/ventilation-guidance', async () => {
     await open(page, layout + '_guidance');
-    async function update(status, headline, views) {
-      await page.evaluate(({status,headline,views}) => {
+    async function update(status, headline, views, overrides = {}) {
+      await page.evaluate(({status,headline,views,overrides}) => {
         const reason = status === 'manual' ? 'Manual control is active. Airing prompts are paused.' : 'Check outdoor conditions.';
         fixture.setState('sensor.hi_ventilation_guidance', status, {
           schema:1, entry:fixture.entry, status, reason, system_effort_views:views, caption:reason, target:'Winter · 45–55% RH',
@@ -75,27 +75,69 @@ for(const engine of (process.env.BROWSERS||'chromium,webkit').split(',')){
           history_sources:Object.fromEntries(['temperature','humidity'].map(metric => [metric,
             Object.fromEntries(['house','outdoor'].map(role => [role,{entity_id:'sensor.example_'+role+'_'+metric,since:1}]))])),
           target_band:[45,55], temperature_band:[20,22], indoor:[21,50], outdoor:[12,60],
-          qualified_rooms:1, included_rooms:1, configured_rooms:1, rooms:[{key:'room',room:'Example room',status,reason,indoor:[21,50]}]
+          qualified_rooms:1, included_rooms:1, configured_rooms:1, rooms:[{key:'room',room:'Example room',status,reason,indoor:[21,50]}],
+          ...overrides
         });
-      }, {status,headline,views});
+      }, {status,headline,views,overrides});
     }
     await update('conditional');
-    const header = page.locator('hi-ventilation-header-v6');
+    const header = page.locator('hi-ventilation-header-v7');
     if (layout === 'v2_mobile') {
       await page.setViewportSize({width:320,height:568});
-      for (const headline of ['Airing advice needs details','Waiting for fresh readings']) {
+      for (const headline of ['Airing advice needs details','Waiting for fresh readings','Sensor reading unavailable']) {
         await update('incomplete', headline);
         const line = header.locator('#caption').filter({hasText:headline});
         await line.waitFor();
-        assert.ok(await line.evaluate(el => {
-          const range = document.createRange();
-          range.selectNodeContents(el);
-          return range.getClientRects().length === 1 && range.getBoundingClientRect().width <= el.clientWidth;
-        }), 'phone headline must fit without wrapping or clipping');
+        for (const font of ['', 'Verdana, "DejaVu Sans", sans-serif']) {
+          const size = await line.evaluate((el, family) => {
+            document.body.style.fontFamily = family;
+            const range = document.createRange();
+            range.selectNodeContents(el);
+            const style = getComputedStyle(el);
+            return {lines:range.getClientRects().length, text:range.getBoundingClientRect().width,
+              available:el.clientWidth, font:style.font, fontSize:parseFloat(style.fontSize)};
+          }, font);
+          assert.ok(size.lines === 1 && size.text <= size.available,
+            `phone headline must fit without wrapping or clipping: ${headline} · ${JSON.stringify(size)}`);
+          assert.ok(size.fontSize >= 16, 'phone headline retains readable type at the default text size');
+        }
       }
-      await page.setViewportSize({width,height});
-      await update('conditional');
     }
+    for (const testWidth of [320,width]) {
+      await page.setViewportSize({width:testWidth,height});
+      await page.evaluate(() => { document.body.style.fontFamily = 'Verdana, "DejaVu Sans", sans-serif'; });
+      for (const target of ['Spring · 47–58% RH','Summer · 51–60% RH','Autumn · 50–60% RH',
+        'Winter · 45–55% RH','Custom · 64.5–74.5% RH',null]) {
+        await update('incomplete', undefined, undefined, {target,face_detail:'Outdoor temperature & humidity'});
+        const value = header.locator('#target-value').filter({hasText:target || 'Unavailable'});
+        await value.waitFor();
+        const targetLine = header.locator('#target');
+        assert.equal(await targetLine.textContent(), 'Humidity target · ' + (target || 'Unavailable'));
+        assert.equal(await header.locator('#logo').getAttribute('aria-describedby'), 'target');
+        const fit = await targetLine.evaluate(el => {
+          const range = document.createRange();
+          const noun = el.querySelector('.target-noun').getBoundingClientRect();
+          const qualifier = el.querySelector('.target-qualifier');
+          const compact = getComputedStyle(qualifier).clipPath !== 'none';
+          range.selectNodeContents(el.querySelector('#target-value'));
+          const value = range.getBoundingClientRect(), box = el.getBoundingClientRect();
+          const label = compact ? noun : qualifier.getBoundingClientRect();
+          return {compact,single:range.getClientRects().length === 1 && Math.abs(value.top - noun.top) < 1
+              && Math.abs(label.top - noun.top) < 1,
+            fits:label.left >= box.left && value.right <= box.right, available:el.clientWidth,
+            fontSize:parseFloat(getComputedStyle(el).fontSize)};
+        });
+        assert.equal(fit.compact, testWidth === 320, 'wide cards retain the full humidity target label');
+        assert.ok(fit.fontSize >= 14, 'the third line retains readable type at the default text size');
+        assert.ok(fit.single && fit.fits, `full target must fit on the third line: ${target} · ${JSON.stringify(fit)}`);
+        assert.ok(await header.locator('#source').evaluate(el => {
+          const range = document.createRange(); range.selectNodeContents(el);
+          return range.getClientRects().length === 1 && range.getBoundingClientRect().width <= el.clientWidth;
+        }), 'the widest measurement detail fits on the second line');
+      }
+    }
+    await page.evaluate(() => document.body.style.removeProperty('font-family'));
+    await update('conditional');
     const logo = header.getByRole('button', {name:/Open indoor and outdoor air/});
     assert.ok(await logo.evaluate(el => {
       const style = getComputedStyle(el);

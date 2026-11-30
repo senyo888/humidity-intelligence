@@ -1,8 +1,8 @@
 # Humidity Intelligence V2 UI
 
-V2.2 Beta 1 exports Mobile and Tablet at revision **33**, with stamp schema
-**1** and generator contract **1**. Saved revision-33 cards from the same
-configuration remain compatible. To pick up the new UI on an earlier revision,
+V2.2 Beta 1 exports Mobile and Tablet at revision **34**, with stamp schema
+**1** and generator contract **1**. Narrow cards use **Target** for the
+humidity target and keep all three logo lines visible. To update saved cards at revision 33 or earlier,
 refresh the mappings, export each layout and replace the complete saved card.
 See [Ventilation guidance](../../../docs/ventilation-guidance.md).
 

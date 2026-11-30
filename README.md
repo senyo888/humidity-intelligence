@@ -513,7 +513,7 @@ include indoor and outdoor history. [Beta notes](docs/releases/v2.2.0-beta.1.md)
 verified AQ averages visible when Diagnostics is unavailable.
 [Stable release and upgrade guidance](docs/releases/v2.1.3.md)
 
-Beta 1 exports **revision 33**, superseding 1–32. When updating an older card,
+Beta 1 exports **revision 34**, superseding 1–33. When updating an older card,
 run `refresh_ui`, export with `view_cards` or `dump_cards`, and replace the
 saved YAML for each layout.
 
@@ -826,7 +826,7 @@ CO emergency pressure. Details are in
 
 Window advice compares your rooms with the outdoor air and explains when
 opening windows may help. Tap the centred logo for the indoor target and
-24-hour temperature and humidity graphs. Mobile and Tablet use **revision 33**.
+24-hour temperature and humidity graphs. Mobile and Tablet use **revision 34**.
 [Beta notes and card compatibility](docs/releases/v2.2.0-beta.1.md)
 
 ### v2.1.3 — Air Quality in Focus (Current Stable)

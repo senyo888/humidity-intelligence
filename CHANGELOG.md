@@ -13,7 +13,8 @@ This project follows a practical changelog format for Home Assistant and HACS us
   up to 15 minutes old and within five minutes of each other.
 - Keep qualified room advice available in Manual and Alert-only. Priority alerts
   take precedence. Whole-house advice requires every configured room to qualify.
-- Advance Mobile and Tablet to revision 33. The ventilation panel includes a
+- Advance Mobile and Tablet to revision 34. Narrow cards keep the logo headline,
+  reading detail and humidity target on three lines. The ventilation panel includes a
   compact indoor-target graph, 24-hour house and outdoor history, and optional
   system effort. [Beta notes and compatibility](docs/releases/v2.2.0-beta.1.md)
 

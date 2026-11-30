@@ -35,9 +35,9 @@ House review must assess these authority boundaries as well as internal consiste
 ## Canonical Version Model
 
 - `2.2.0-beta.1` is the V2.2 Beta 1 source candidate. **UI revision advanced**
-  from published `v2.1.3` (revision 27) to revision 33 on both V2 layouts.
-  **UI unchanged and compatible** with the preceding revision-33 development
-  cards when their configuration matches. Both layouts supersede revisions 1–32
+  from published `v2.1.3` (revision 27) to revision 34 on both V2 layouts.
+  Revision 34 fits the three logo lines to narrow cards across system fonts.
+  Both layouts supersede revisions 1–33
   and retain stamp schema 1 and generator contract 1. The admin release check
   and package builder admit this exact prerelease. [Beta notes](releases/v2.2.0-beta.1.md)
 

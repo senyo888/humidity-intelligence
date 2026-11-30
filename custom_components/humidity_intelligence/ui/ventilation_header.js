@@ -1,12 +1,12 @@
 /* Embedded in the enabled V2 layout. The sensor owns every advisory decision. */
-const tag = 'hi-ventilation-header-v6';
+const tag = 'hi-ventilation-header-v7';
 if (!customElements.get(tag)) {
   __HI_HISTORY__
   customElements.define(tag, class extends HTMLElement {
     // button-card recompiles the outer expression on each update. Keep the Lit
     // template site stable so a live observation preserves the open room dialog.
     static view(connection, observation) {
-      return html`<hi-ventilation-header-v6 .connection=${connection} .observation=${observation}></hi-ventilation-header-v6>`;
+      return html`<hi-ventilation-header-v7 .connection=${connection} .observation=${observation}></hi-ventilation-header-v7>`;
     }
     get effortView() { return "full"; }
     constructor() {
@@ -196,7 +196,7 @@ if (!customElements.get(tag)) {
       const caption = this.shadowRoot.querySelector('#caption');
       caption.textContent = headline;
       this.shadowRoot.querySelector('#source').textContent = detail;
-      this.shadowRoot.querySelector('#target').textContent = 'Humidity target · ' + (value?.target || 'Unavailable');
+      this.shadowRoot.querySelector('#target-value').textContent = value?.target || 'Unavailable';
       const rows = value?.rooms || [];
       const selected = this.location.value;
       const options = [['','Whole house'], ...rows.map(row => [row.key,row.room])];
