@@ -3699,6 +3699,19 @@ def test_options_refresh_uses_trusted_card_export_after_mapping_refresh():
     ]
 
 
+def test_effort_display_change_preserves_controller_and_observation_window():
+    integration = _load_integration_init_module()
+    station = {"temperature": "example", "humidity": "example_rh"}
+    original = {"ventilation_guidance": station}
+    events = []
+    runtime = {"config": original, "ventilation_guidance_evaluated": lambda: events.append("refresh")}
+    entry = SimpleNamespace(entry_id=ENTRY_ID, data=original, options={
+        "ventilation_guidance": {**station, "system_effort_views": ["mini"]}})
+    hass = SimpleNamespace(data={integration.DOMAIN: {ENTRY_ID: runtime}})
+    asyncio.run(integration._async_options_updated(hass, entry))
+    assert events == ["refresh"] and runtime["config"]["ventilation_guidance"]["system_effort_views"] == ["mini"]
+
+
 def test_options_update_reloads_entry_then_regenerates_owned_ui_with_loaded_code():
     integration_mod = _load_integration_init_module()
     events = []
@@ -3901,12 +3914,14 @@ def test_readme_keeps_current_stable_visible_with_older_releases_collapsed():
     release_notes = readme_source.split("## Release Notes", 1)[1]
     visible_notes, previous_releases = release_notes.split("<details>", 1)
 
-    assert "### v2.1.3 — Air Quality in Focus (Stable release preparation)" in visible_notes
+    assert "### v2.2.0-beta.1 — V2.2 Beta 1 (Unpublished candidate)" in visible_notes
+    assert "### v2.1.3 — Air Quality in Focus (Current Stable)" in visible_notes
     assert "### v2.1.3-rc.1" not in visible_notes
     assert "### v2.1.3-rc.1 (Earlier unpublished candidate)" in previous_releases
     assert "### v2.1.3-beta.1" not in visible_notes
     assert "### v2.1.3-beta.1 (Earlier unpublished candidate)" in previous_releases
-    assert "### v2.1.2 (Current Stable)" in visible_notes
+    assert "### v2.1.2 (Previous Stable)" in previous_releases
+    assert "### v2.1.2 (" not in visible_notes
     assert "### v2.1.1" not in visible_notes
     assert "### v2.1.1 (Previous Stable)" in previous_releases
     assert "### v2.1.0" not in visible_notes
@@ -3965,15 +3980,16 @@ def test_v21_publication_preserves_stable_and_candidate_history():
     notes = readme.split("## Release Notes", 1)[1].split("<details>", 1)[0]
     changelog = (ROOT / "CHANGELOG.md").read_text()
     governance = (ROOT / "docs/release-governance.md").read_text()
-    assert "**Current Stable: v2.1.2**" in readme
-    assert "published 8 November 2026" in notes
-    assert "releases/tag/v2.1.2" in notes
+    assert "Published 24 November 2026" in notes
+    assert "releases/tag/v2.1.3" in notes
+    assert "published 8 November 2026" in readme
+    assert "releases/tag/v2.1.2" in readme
     assert "published 24 October 2026" in readme
     assert "releases/tag/v2.1.1" in readme
     assert "published 12 October 2026" in readme
     assert "releases/tag/v2.1.0" in readme
     assert "publication pending" not in notes
-    assert "### v2.1.2 (Current Stable)" in notes
+    assert "### v2.1.3 — Air Quality in Focus (Current Stable)" in notes
     assert "### v2.1.1" not in notes
     assert "### v2.1.0" not in notes
     assert "## v2.1.2 — Stable (2026-11-08)" in changelog
@@ -3998,9 +4014,9 @@ def test_v21_publication_preserves_stable_and_candidate_history():
     assert "export" in notes.lower()
     highlights = readme.split("## Current Release Highlights", 1)[1].split("## Installation", 1)[0]
     assert "`refresh_ui`" in highlights and "`view_cards`" in highlights and "`dump_cards`" in highlights
-    assert "revision 16" in highlights and "superseding 1–15" in highlights
-    assert "beta.1 revision-14 cards or earlier" in highlights
-    assert "**revision 16**" in notes
+    assert "revision 33" in highlights and "superseding 1–32" in highlights
+    assert "**revision 27**" in notes
+    assert "**revision 16**" in previous
     stable_history = previous.split("### v2.1.1 (Previous Stable)", 1)[1].split("### ", 1)[0]
     assert "Revision **13**" in stable_history and "compatible with beta.4/RC.1" in stable_history
     assert "revision-9 cards remain compatible" in previous
@@ -5852,7 +5868,7 @@ def test_v205_release_check_service_is_documented_and_registered():
     assert "wiki/Services-Reference" in readme_source
     assert "wiki/Release-Validation-for-Users" in readme_source
     assert "humidity_intelligence_v205_release_check.json" in services_yaml
-    assert manifest["version"] == "2.1.3"
+    assert manifest["version"] == "2.2.0-beta.1"
 
 
 def test_owned_ui_path_discovery_and_legacy_cleanup_guidance_is_explicit():
@@ -7129,8 +7145,9 @@ def test_release_check_rejects_unsupported_or_malformed_v21_versions():
     assert services._release_check_manifest_status("2.1.3-beta.1")[0] == "pass"
     assert services._release_check_manifest_status("2.1.3-rc.1")[0] == "pass"
     assert services._release_check_manifest_status("2.1.3")[0] == "pass"
+    assert services._release_check_manifest_status("2.2.0-beta.1")[0] == "pass"
     for version in ("2.1.3-beta.2", "2.1.3-rc.2", "2.1.3-rc.01", "2.1.4",
-                    "2.2.0-beta.1", "2.1.2-beta.0",
+                    "2.2.0-beta.2", "2.2.0-rc.1", "2.2.0", "2.1.2-beta.0",
                     "2.1.0-beta.01", "2.1.0-alpha.1", "2.1.0-beta.1extra"):
         status, _ = services._release_check_manifest_status(version)
         assert status == "fail", version

@@ -634,9 +634,23 @@ def _effective_entry_config(entry: ConfigEntry) -> dict:
 
 async def _async_options_updated(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Reload entry when options change so runtime lanes immediately honor updates."""
-    previous_cfg = (
-        hass.data.get(DOMAIN, {}).get(entry.entry_id, {}).get("config", {}) or {}
-    )
+    runtime = hass.data.get(DOMAIN, {}).get(entry.entry_id, {})
+    previous_cfg = runtime.get("config", {}) or {}
+    next_cfg = _effective_entry_config(entry)
+    previous_section = previous_cfg.get("ventilation_guidance")
+    next_section = next_cfg.get("ventilation_guidance")
+    refresh_guidance = runtime.get("ventilation_guidance_evaluated")
+    if (callable(refresh_guidance) and isinstance(previous_section, dict) and previous_section
+            and isinstance(next_section, dict) and next_section and previous_section != next_section):
+        # A display-only choice should preserve the running engine and its observed hour.
+        updated = previous_section.copy()
+        updated.pop("system_effort_views", None)
+        if "system_effort_views" in next_section:
+            updated["system_effort_views"] = next_section["system_effort_views"]
+        if {**previous_cfg, "ventilation_guidance": updated} == next_cfg:
+            runtime["config"] = next_cfg
+            refresh_guidance()
+            return
     prev_alert_only = bool(previous_cfg.get("alert_only_mode", _entry_alert_only_mode(entry)))
     prev_output_details = bool(
         previous_cfg.get(
@@ -652,6 +666,8 @@ async def _async_options_updated(hass: HomeAssistant, entry: ConfigEntry) -> Non
 
     previous_observation = observation_presentation(previous_cfg)
     next_observation = observation_presentation({**entry.data, **entry.options})
+    previous_guidance = bool(previous_cfg.get("ventilation_guidance"))
+    next_guidance = bool(next_section)
     next_alert_only = _entry_alert_only_mode(entry)
     next_output_details = _entry_show_output_entity_details(entry)
     try:
@@ -680,6 +696,7 @@ async def _async_options_updated(hass: HomeAssistant, entry: ConfigEntry) -> Non
         prev_alert_only != next_alert_only
         or prev_output_details != next_output_details
         or previous_observation != next_observation
+        or previous_guidance != next_guidance
     )
     if not ui_visibility_changed:
         return
@@ -693,6 +710,8 @@ async def _async_options_updated(hass: HomeAssistant, entry: ConfigEntry) -> Non
         changed.append("alert-only mode")
     if prev_output_details != next_output_details:
         changed.append("generated-card output details")
+    if previous_guidance != next_guidance:
+        changed.append("ventilation guidance")
     if previous_observation != next_observation:
         changed.append("output observation presentation")
     try:

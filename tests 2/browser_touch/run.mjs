@@ -63,6 +63,155 @@ for(const engine of (process.env.BROWSERS||'chromium,webkit').split(',')){
   const context=await browser.newContext({viewport:{width,height},isMobile:true,hasTouch:true,userAgent:engine==='webkit'?`Mozilla/5.0 (${layout==='v2_tablet'?'iPad':'iPhone'}; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1`:'Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36'});
   await context.route('**/*',route=>route.request().url().startsWith(origin)?route.continue():route.abort());
   const page=await context.newPage();page.setDefaultTimeout(7000);await page.clock.install();page.on('pageerror',error=>console.error('BROWSER '+error.message));const prefix=engine+'/'+layout;
+  await check(prefix+'/ventilation-guidance', async () => {
+    await open(page, layout + '_guidance');
+    async function update(status, headline, views) {
+      await page.evaluate(({status,headline,views}) => {
+        const reason = status === 'manual' ? 'Manual control is active. Airing prompts are paused.' : 'Check outdoor conditions.';
+        fixture.setState('sensor.hi_ventilation_guidance', status, {
+          schema:1, entry:fixture.entry, status, reason, system_effort_views:views, caption:reason, target:'Winter · 45–55% RH',
+          face_headline: headline ?? (status === 'manual' ? 'Manual control is on' : 'Open windows may help'),
+          face_detail: status === 'manual' ? 'Airing advice paused' : 'Check outdoor conditions',
+          history_sources:Object.fromEntries(['temperature','humidity'].map(metric => [metric,
+            Object.fromEntries(['house','outdoor'].map(role => [role,{entity_id:'sensor.example_'+role+'_'+metric,since:1}]))])),
+          target_band:[45,55], temperature_band:[20,22], indoor:[21,50], outdoor:[12,60],
+          qualified_rooms:1, included_rooms:1, configured_rooms:1, rooms:[{key:'room',room:'Example room',status,reason,indoor:[21,50]}]
+        });
+      }, {status,headline,views});
+    }
+    await update('conditional');
+    const header = page.locator('hi-ventilation-header-v6');
+    if (layout === 'v2_mobile') {
+      await page.setViewportSize({width:320,height:568});
+      for (const headline of ['Airing advice needs details','Waiting for fresh readings']) {
+        await update('incomplete', headline);
+        const line = header.locator('#caption').filter({hasText:headline});
+        await line.waitFor();
+        assert.ok(await line.evaluate(el => {
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          return range.getClientRects().length === 1 && range.getBoundingClientRect().width <= el.clientWidth;
+        }), 'phone headline must fit without wrapping or clipping');
+      }
+      await page.setViewportSize({width,height});
+      await update('conditional');
+    }
+    const logo = header.getByRole('button', {name:/Open indoor and outdoor air/});
+    assert.ok(await logo.evaluate(el => {
+      const style = getComputedStyle(el);
+      return style.webkitTapHighlightColor === 'rgba(0, 0, 0, 0)' && style.outlineStyle === 'none';
+    }));
+    await logo.evaluate(el => {
+      el.dataset.goldBounces = '0';
+      const animate = el.animate.bind(el);
+      el.animate = (...args) => { el.dataset.goldBounces = String(Number(el.dataset.goldBounces) + 1); return animate(...args); };
+    });
+    await update('adverse');
+    await header.locator('#logo[data-gold-bounces="1"]').waitFor();
+    assert.equal(await header.locator('#source').textContent(), 'Check outdoor conditions');
+    await update('adverse');
+    await page.emulateMedia({reducedMotion:'reduce'});
+    await update('conditional');
+    await update('adverse');
+    assert.equal(await logo.getAttribute('data-gold-bounces'), '1');
+    await page.emulateMedia({reducedMotion:'no-preference'});
+    await logo.tap();
+    const dialog = header.getByRole('dialog');
+    const location = dialog.getByRole('combobox', {name:'Location'});
+    const mobile = layout === 'v2_mobile';
+    const statusToggle = dialog.locator('button[aria-controls="hi-guidance-reason"]');
+    const optionsToggle = dialog.getByRole('button', {name:'Compare room options', exact:true});
+    const effortToggle = dialog.getByRole('button', {name:'System effort', exact:true});
+    const reason = dialog.locator('.reason');
+    assert.ok(await dialog.locator('.scope').isVisible());
+    assert.equal(await reason.isVisible(), !mobile);
+    assert.equal(await dialog.locator('[data-field=coverage]').isVisible(), !mobile);
+    assert.equal(await dialog.locator('#hi-gauges').isVisible(), !mobile);
+    if (mobile) {
+      const headline = await dialog.locator('.scope').boundingBox();
+      const graph = await dialog.locator('.hi-plate').boundingBox();
+      assert.ok(headline.y + headline.height <= graph.y && graph.y + graph.height <= height);
+      const evidence = await dialog.locator('summary').filter({hasText:'Calculation and sample evidence'}).boundingBox();
+      const options = await optionsToggle.boundingBox(), effort = await effortToggle.boundingBox();
+      assert.ok(options.y >= evidence.y + evidence.height && effort.y >= options.y + options.height);
+      await statusToggle.tap();
+      assert.ok(await reason.isVisible());
+      await optionsToggle.focus();
+      await optionsToggle.press('Enter');
+      assert.ok(await dialog.locator('[data-field=coverage]').isVisible());
+      await effortToggle.tap();
+    }
+    await dialog.getByRole('button', {name:'Gauge view'}).tap();
+    assert.equal(await dialog.locator('svg.hi-eff-gauge:visible').count(), 2);
+    await dialog.getByRole('button', {name:'Numbers view'}).tap();
+    await update('conditional', undefined, ['mini']);
+    await dialog.locator('.hi-effort').waitFor({state:'hidden'});
+    await update('conditional', undefined, ['full']);
+    await dialog.locator('.hi-effort').waitFor({state:'visible'});
+    await location.selectOption('room');
+    await dialog.locator('.hi-zoom').tap();
+    const compact = header.getByRole('dialog',{name:'Indoor target graph'});
+    await compact.waitFor();
+    assert.match(await compact.innerText(),/Example room/);
+    assert.match(await compact.innerText(),/45–55% RH/);
+    assert.equal(await compact.locator('select,details').count(),0);
+    await compact.getByRole('button',{name:'Close graph'}).tap();
+    assert.equal(await location.inputValue(),'room');
+    assert.ok(await dialog.locator('.hi-zoom').evaluate(el=>el.matches(':focus')));
+    await header.evaluate(el => {
+      el.requests = [];
+      el.link.sendMessagePromise = async req => {
+        if (req.include_start_time_state !== false) throw new Error('Unverifiable boundary baseline');
+        el.requests.push(req.entity_ids);
+        const t = Date.parse(req.start_time)/1000;
+        const make = (offset,state,unit) => ({lu:t+offset,s:state,a:{unit_of_measurement:unit}});
+        if (req.entity_ids[0].endsWith('humidity')) return {};
+        return Object.fromEntries(req.entity_ids.map(id=>[id,[make(1,'68','°F'),make(30,'unavailable','°C'),make(70,'22','°C')]]));
+      };
+    });
+    await dialog.locator('.hi-trends summary').tap();
+    await dialog.locator('.house-series').waitFor({state:'attached'});
+    const chart = dialog.locator('.hi-trend-chart');
+    assert.ok(await chart.isVisible());
+    assert.ok(await chart.evaluate(el => el.clientWidth > 150 && el.clientHeight > 100));
+    assert.match(await dialog.locator('.hi-house-line b').innerText(),/20 – 22 °C/);
+    assert.equal((await dialog.locator('.house-series').getAttribute('d')).split('M').length,3);
+    await dialog.getByRole('button',{name:'Humidity',exact:true}).tap();
+    await dialog.getByText('No readings available for this period.').waitFor();
+    assert.equal(await chart.isVisible(),false);
+    assert.deepEqual(await header.evaluate(el=>el.requests),[
+      ['sensor.example_house_temperature','sensor.example_outdoor_temperature'],
+      ['sensor.example_house_humidity','sensor.example_outdoor_humidity']]);
+    await header.evaluate(el => {
+      const history = structuredClone(el.data.history_sources);
+      history.humidity.outdoor = null;
+      el.observation = {...el.data,history_sources:history};
+    });
+    await dialog.locator('.hi-out-line b').filter({hasText:'Source unavailable'}).waitFor();
+    assert.equal(await dialog.locator('.hi-house-line b').innerText(),'No readings available');
+    await dialog.locator('.hi-trends summary').tap();
+    await update('manual');
+    await dialog.locator('.reason').filter({hasText:/Manual control is active/}).waitFor();
+    assert.equal(await header.locator('#caption').textContent(), 'Manual control is on');
+    assert.equal(await header.locator('#source').textContent(), 'Airing advice paused');
+    assert.equal(await dialog.locator('[data-field=options]').isVisible(), false);
+    assert.equal(await location.inputValue(), 'room');
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({state:'hidden'});
+    assert.ok(await logo.evaluate(el => el.matches(':focus')));
+    await page.keyboard.press('Enter');
+    assert.equal(await location.inputValue(), '');
+    assert.equal(await reason.isVisible(), !mobile);
+    assert.equal(await dialog.locator('#hi-gauges').isVisible(), !mobile);
+    await dialog.getByRole('button', {name:'Close'}).tap();
+    const chip = page.locator('#status .cv-chip').first();
+    await chip.tap();
+    const native = page.locator('dialog[data-hi-summary-dialog][open]');
+    await native.getByRole('button', {name:'View history'}).tap();
+    await native.getByRole('heading', {name:'Recorded reason'}).waitFor();
+    await page.keyboard.press('Escape');
+    assert.ok(await chip.evaluate(el => el.matches(':focus')));
+  }, page);
   await check(prefix+'/complete-mount',async()=>{await open(page,layout);environments.push({engine,layout,viewport:{width,height},browser:browser.version(),playwright:require(path.join(path.dirname(require.resolve(process.env.PLAYWRIGHT_MODULE||'playwright')),'package.json')).version,...await page.evaluate(()=>({userAgent:navigator.userAgent,maxTouchPoints:navigator.maxTouchPoints,coarse:matchMedia('(pointer:coarse)').matches}))});assert.ok(await page.locator('button-card').count()>10);assert.equal(await page.evaluate(()=>matchMedia('(pointer:coarse)').matches),true);if(engine==='chromium')assert.ok(await page.evaluate(()=>navigator.maxTouchPoints)>0);assert.deepEqual(await page.evaluate(()=>fixture.events.errors),[]);},page);
   await check(prefix+'/LED-touch-label-dot-hit-area',async()=>{await open(page,layout);for(const part of ['.hi-ui-revision-label','.hi-ui-revision-led','.hi-update-label']){await page.locator(part).tap();assert.equal(await page.locator('dialog.hi-ui-revision-details[open]').count(),1);await close(page);}const button=page.locator('.hi-ui-revision');await button.scrollIntoViewIfNeeded();const b=await button.boundingBox();assert.ok(b.height>=44,'real footer button has a 44px minimum touch target');await page.touchscreen.tap(b.x+4,b.y+4);assert.equal(await page.locator('dialog.hi-ui-revision-details[open]').count(),1);await close(page);assert.ok((await page.evaluate(()=>fixture.events.touch)).every(e=>e.trusted));assert.equal(await page.evaluate(()=>fixture.events.actions.length),0);assert.equal(await page.evaluate(()=>fixture.events.services.length),0);},page);
   for(const variant of ['', '_adaptive']){

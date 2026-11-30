@@ -23,6 +23,15 @@ SOURCE_PROFILE = "public_patch_1"
 SOURCE_PREFIX = "custom_components/humidity_intelligence"
 CONTRACT_ID = "hi-package-public-v20-conventional-1"
 V21_CONTRACT_ID = "hi-package-public-v21-conventional-1"
+V22_CONTRACT_ID = "hi-package-public-v22-conventional-1"
+V22_OUTDOOR_FILES = {
+    "outdoor/__init__.py", "outdoor/comfort.py", "outdoor/config.py", "outdoor/effort.py",
+    "outdoor/membership.py", "outdoor/model.py", "outdoor/physics.py", "outdoor/sensor.py",
+}
+V22_GUIDANCE_FILES = V22_OUTDOOR_FILES | {
+    "ui/ventilation_card.py", "ui/ventilation_dialog.html",
+    "ui/ventilation_header.js", "ui/ventilation_history.js",
+}
 DOMAIN = "humidity_intelligence"
 MAX_PACKAGE_BYTES = 16_777_216
 SAFE_FILE_MODES = {"100644", "100755"}
@@ -202,6 +211,8 @@ def _write_new_file(path: Path, content: bytes) -> None:
 
 def _contract_for_version(version: str) -> str:
     """Select the public package contract for an admitted manifest version."""
+    if version == "2.2.0-beta.1":
+        return V22_CONTRACT_ID
     if SEMANTIC_VERSION.fullmatch(version) and version.startswith("2.0."):
         return CONTRACT_ID
     if version in {"2.1.3-beta.1", "2.1.3-rc.1", "2.1.3"} or re.fullmatch(
@@ -230,7 +241,7 @@ def build_package(repository: Path, commitish: str, output: Path) -> dict[str, o
     for mode, object_type, object_id, source_path in _parse_tree(repository, commit):
         package_path = _project_path(source_path)
         is_selected = package_path is not None and (
-            package_path in INCLUDE_FILES or _under(package_path, INCLUDE_DIRECTORIES)
+            package_path in INCLUDE_FILES or package_path in V22_OUTDOOR_FILES or _under(package_path, INCLUDE_DIRECTORIES)
         )
         is_allowed_non_runtime = source_path in ALLOWED_NON_RUNTIME_FILES or _under(
             source_path, ALLOWED_NON_RUNTIME_DIRECTORIES
@@ -294,6 +305,13 @@ def build_package(repository: Path, commitish: str, output: Path) -> dict[str, o
             raise PackageBuildError("Integration manifest domain differs from the package contract")
         manifest_version = str(manifest_document.get("version") or "")
         contract_id = _contract_for_version(manifest_version)
+
+        if contract_id == V22_CONTRACT_ID:
+            missing = sorted(V22_GUIDANCE_FILES - selected_paths)
+            if missing:
+                raise PackageBuildError(f"Required guidance file is missing: {missing[0]}")
+        elif V22_GUIDANCE_FILES & selected_paths:
+            raise PackageBuildError("Guidance files require the V2.2 package contract")
 
         package_hash = _package_hash(package_files)
         artifact_manifest = {

@@ -427,6 +427,19 @@ async def async_register_cards(hass: HomeAssistant, entry_id: str, mapping: Dict
         content = _prune_invalid_conditional_cards(content)
         content = _prune_empty_card_lists(content)
 
+        guidance_rendered = True
+        if name in {"v2_mobile", "v2_tablet"} and entry and _entry_section(entry, "ventilation_guidance", {}):
+            try:
+                from .ventilation_card import render
+
+                feed = er.async_get(hass).async_get_entity_id("sensor", DOMAIN, f"hi_{entry_id}_ventilation_guidance")
+                if not feed:
+                    raise ValueError("The entry has no registered guidance sensor")
+                content = await hass.async_add_executor_job(render, content, feed, ui_revision["entry"])
+            except Exception as exc:
+                guidance_rendered = False
+                _LOGGER.warning("Using native Current Air Control in %s: %s", name, exc)
+
         if name in {"v2_mobile", "v2_tablet"} and show_output_details:
             observation = _entry_section(entry, "output_observation", {}) if entry else {}
             alert_only = bool(_entry_section(entry, "alert_only_mode", False)) if entry else False
@@ -484,7 +497,7 @@ async def async_register_cards(hass: HomeAssistant, entry_id: str, mapping: Dict
                 "const indexInventory = []; // HI VOC index export inventory",
                 f"const indexInventory = {labels}; // HI VOC index export inventory",
             )
-        if revision_target is not None and not unresolved_in_card:
+        if revision_target is not None and not unresolved_in_card and guidance_rendered:
             ui_revision["layouts"][name] = revision_target
         cards[name] = content
 

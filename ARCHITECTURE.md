@@ -549,3 +549,37 @@ prototype migration, and rollback boundaries.
 ## Display-only VOC indices
 
 Explicit VOC index bindings live in an entry-local collection outside control telemetry. A dedicated read-only sensor counts available providers and exposes each index separately. Its listener updates only that sensor. The [original VOC contract](docs/releases/v2.1.3-beta.1.md) defines provider mapping, units and removal. Feed schema 2 carries the entry’s opaque binding. Cards from revision 19 onward compare that binding before showing live rows. Recorder excludes both the binding and the readings. Support diagnostics expose counts. See [card/feed compatibility and rollback](docs/releases/v2.1.3-rc.1.md).
+
+## Outdoor moisture guidance
+
+An optional sensor observes one entry's registered outdoor temperature and relative
+humidity pair alongside its configured indoor room roles. Outdoor sources live in
+the separate `ventilation_guidance` settings section. The observer owns its state
+subscriptions and physical-sample expiry timer and removes them on unload. The
+control engine, zone averages, humidifiers and Stability consume their existing
+indoor inputs. Only the observer computes house and room advisory status. Each
+comparison accepts physical samples up to 15 minutes old whose earliest and
+latest timestamps are at most five minutes apart.
+
+Both full guidance views can request 24 hours of recorded temperature or humidity.
+They use Home Assistant's permission-filtered Recorder API and the current registry
+bindings for this entry's house average and selected outdoor sensor. The local
+feed excludes those bindings from Recorder. Recorded states serve only the graphs.
+
+The observer also counts an hour of explicitly selected humidity extraction and
+mapped fan on-time independently. It uses state changes and a 60-second heartbeat
+while loaded. Each measure reports its own observation coverage. Gaps over 75
+seconds and time before startup remain missing. Mapped indoor PM2.5 provides
+reported context alongside the comparison.
+
+The V2 logo reads the entry-bound observation. Native Current Air Control retains
+the selected control reason, chip actions and history. Enabled window advice remains available in Manual and
+Alert-only when the native mode and reason agree. During Manual, the reason
+reports configured and built-in environmental alerts through the existing alert
+matchers without selecting a lane or writing outputs. Active priority alerts
+and unqualified samples still withhold the affected advice. An independent native CO emergency witness takes
+precedence even if the station or the other control witness is missing. Counts
+and advisory status are the support-diagnostics surface. Source IDs, exposures
+and individual room readings stay out of those exports.
+
+[Configuration and measurement requirements](docs/ventilation-guidance.md)

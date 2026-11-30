@@ -34,6 +34,13 @@ House review must assess these authority boundaries as well as internal consiste
 
 ## Canonical Version Model
 
+- `2.2.0-beta.1` is the V2.2 Beta 1 source candidate. **UI revision advanced**
+  from published `v2.1.3` (revision 27) to revision 33 on both V2 layouts.
+  **UI unchanged and compatible** with the preceding revision-33 development
+  cards when their configuration matches. Both layouts supersede revisions 1–32
+  and retain stamp schema 1 and generator contract 1. The admin release check
+  and package builder admit this exact prerelease. [Beta notes](releases/v2.2.0-beta.1.md)
+
 - `2.1.3`: **UI revision advanced** against revision-26 Stable staging source `5dd67edfa00cc6c6040f83e8988518e59679d5bc`. Mobile and Tablet advance to revision 27 for AQ outage display, history recovery and accessible VOC preference recovery. Both supersede revisions 1–26, with stamp schema 1 and generator contract 1. Stable also corrects zone and AQ activation and legacy Options editing. The package builder and admin release check admit the exact Stable version. Published Stable at the preparation checkpoint is v2.1.2. [Stable source and upgrade guidance](releases/v2.1.3.md).
 
 - `2.1.3-rc.1`: **UI revision advanced** against the revision-20 RC source `e5828cacfcd54ad5075cfda782df642f0269718b`. Both layouts advanced to revision 21 for the AQ and operating-mode refinements. Revision 22 added the per-user VOC chip preference. Revision 23 advances both layouts from `4ac813d` for preference recovery and AQ availability, and supersedes revisions 1–22. Revision 24 advances both layouts from `a34b4be` for VOC write recovery and supersedes 1–23. Revision 25 advances both layouts from `4a1d896` for filter continuity and request feedback, superseding 1–24. Revision 26 advances both layouts from `4e8da66` for Diagnostics recovery and independent preference read and resend actions, superseding 1–25. Stamp schema and generator contract remain 1. The separate VOC index feed advances to schema 2 to identify its owning entry. [RC card compatibility and rollback](releases/v2.1.3-rc.1.md).

@@ -259,6 +259,20 @@ def test_pause_publishes_backend_owned_hold_explanation():
     ]
 
 
+def test_manual_window_advice_observes_risk_without_starting_an_output_lane():
+    for humidity, expected in ((50, False), (85, True)):
+        result = run_air_control_simulation(
+            config_overrides={"ventilation_guidance": {"temperature": "example", "humidity": "example"}},
+            telemetry_overrides={"sensor.hi_fixture_kitchen_humidity": humidity},
+            boolean_overrides={"air_control_manual_override": True},
+        )
+        display = result.reason_sensor_attrs["display_reason"]
+        assert (display["family"], display["variant"]) == ("manual", "manual_override")
+        assert any(line["code"] == "alert.manual_observation" for line in display["lines"]) == expected
+        assert result.lower_lane_trace == []
+        assert result.fan_service_calls == []
+
+
 def test_alert_only_mode_has_backend_owned_capability_explanation():
     result = run_air_control_simulation(
         config_overrides={"alert_only_mode": True},

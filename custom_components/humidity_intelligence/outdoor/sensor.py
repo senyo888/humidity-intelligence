@@ -1,0 +1,324 @@
+"""An optional read-only observer. Its listeners belong exclusively to this sensor."""
+from __future__ import annotations
+
+import logging
+from datetime import datetime, timezone
+from math import isfinite
+
+from homeassistant.components.sensor import SensorEntity
+from homeassistant.core import callback
+from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.event import async_track_point_in_utc_time, async_track_state_change_event
+from homeassistant.util import dt as dt_util
+
+from ..const import DOMAIN
+from ..helpers.air_quality import parse_aq_value
+from ..helpers.reason_presentation import ReasonPresentationError, validate_display_reason
+from ..helpers.seasonal import resolve_target_profile, resolve_temperature_comfort_profile
+from ..ui.revision import revision_metadata
+from .config import EFFORT_VIEWS, SECTION, system_effort_views
+from .effort import EffortWindow
+from .membership import exclusions
+from .model import ROLES, SourceGap, evaluate, inventory
+
+_LOGGER = logging.getLogger(__name__)
+
+# Registry identities for this entry's own control observations.
+NATIVE = {
+    "mode": ("sensor", "air_control_mode"), "reason": ("sensor", "air_control_reason"),
+    "manual": ("switch", "input_air_control_manual_override"),
+    "co": ("switch", "input_air_co_emergency_active"),
+    "enabled": ("switch", "input_air_control_enabled"),
+    "pause": ("sensor", "timer_air_control_pause"),
+    "house_t": ("sensor", "house_avg_temperature"), "house_h": ("sensor", "house_avg_humidity"),
+}
+
+
+def current_gate(states, *, alert_only=False):
+    """Allow resident advice only when native status and the configured mode agree."""
+    def value(key):
+        state = states.get(key)
+        if state and not state.attributes.get("restored") and state.state not in ("unknown", "unavailable"):
+            return state.state
+        return None
+
+    reason = states.get("reason")
+    display = reason.attributes.get("display_reason") if value("reason") else None
+    if not isinstance(display, dict) or display.get("schema") != "hi.reason.v1":
+        display = {}
+    mode, family = value("mode"), display.get("family")
+    if value("co") == "on" or mode == "co_emergency" or family == "co_emergency":
+        return "co"
+    if not alert_only:
+        if value("enabled") == "off" or value("pause") == "active":
+            return "priority"
+        if value("manual") not in ("on", "off") or value("enabled") != "on" or value("pause") != "idle":
+            return "unknown"
+    if value("co") != "off" or not mode:
+        return "unknown"
+    try:
+        reason = validate_display_reason(display)
+    except ReasonPresentationError:
+        return "unknown"
+    if reason["truncated"]:
+        return "unknown"
+    if any(line["code"] in {"alert.manual_observation", "alert.degraded_candidate_not_selected"}
+           for line in reason["lines"]):
+        return "priority"
+    witness = (mode, family, reason["variant"])
+    if alert_only:
+        allowed = witness == ("normal", "normal", "alert_only_monitoring")
+    elif value("manual") == "on":
+        allowed = witness == ("manual_override", "manual", "manual_override")
+    else:
+        allowed = witness == ("normal", "normal", "monitoring") or mode == family == "air_quality"
+    return None if allowed else "priority"
+
+
+def _history_binding(hass, record, role, entry_id, *, outdoor_id=None):
+    """Bound history to the verified registry identity, independently of sample freshness."""
+    if record is None or record.disabled_by or record.domain != "sensor":
+        return None
+    if outdoor_id is None:
+        if (record.platform != DOMAIN or record.config_entry_id != entry_id
+                or record.unique_id != f"hi_{entry_id}_house_avg_{role}"):
+            return None
+    elif record.id != outdoor_id or record.platform == DOMAIN or record.config_entry_id == entry_id:
+        return None
+
+    # Recorder keeps existing data on an entity-ID rename collision. The registry
+    # has no rename-only timestamp, so a later edit also shortens the safe window.
+    bound_at = max(record.created_at, record.modified_at)
+    state = hass.states.get(record.entity_id)
+    reported_class = None
+    if state and state.last_updated >= bound_at:
+        reported_class = state.attributes.get("device_class")
+    classes = (record.device_class, record.original_device_class, reported_class)
+    if any(kind is not None and kind != role for kind in classes):
+        return None
+    # The canonical house RH sensor has an exact HI identity and no device class.
+    if outdoor_id is not None and role not in classes:
+        return None
+    since = bound_at.timestamp()
+    if not isfinite(since) or since <= 0:
+        # Legacy HA migrations used the Unix epoch for unknown registry dates.
+        return None
+    return {"entity_id": record.entity_id, "since": since}
+
+
+def _house_reading(state, kind):
+    if not state or state.attributes.get("restored"):
+        return None
+    try:
+        value = float(state.state)
+    except (ValueError, TypeError):
+        return None
+    unit = state.attributes.get("unit_of_measurement")
+    if kind == "temperature" and unit == "°F":
+        value, unit = (value - 32) * 5 / 9, "°C"
+    if not isfinite(value) or unit != ("°C" if kind == "temperature" else "%"):
+        return None
+    if (kind == "humidity" and not 0 <= value <= 100) or (kind == "temperature" and not 0 <= value <= 50):
+        return None
+    return round(value, 1)
+
+
+@callback
+def setup_guidance(hass, entry, add, section):
+    unique = f"hi_{entry.entry_id}_ventilation_guidance"
+    if isinstance(section, dict) and all(isinstance(section.get(k), str) and section[k] for k in ROLES):
+        add([VentilationGuidance(entry, unique, section)])
+    elif section == {}:
+        registry = er.async_get(hass)
+        entity_id = registry.async_get_entity_id("sensor", DOMAIN, unique)
+        record = registry.async_get(entity_id) if entity_id else None
+        if record and record.config_entry_id == entry.entry_id:
+            registry.async_remove(entity_id)
+
+
+class VentilationGuidance(SensorEntity):
+    _attr_name = "HI Ventilation guidance"
+    _attr_icon = "mdi:weather-windy"
+    _attr_should_poll = False
+    _unrecorded_attributes = frozenset({EFFORT_VIEWS, "effort", "pm25", "rooms", "outdoor", "indoor", "reason", "entry", "target", "caption",
+                                       "observed_outdoor", "outdoor_evidence", "comparison", "source", "face_headline", "face_detail",
+                                       "history_sources"})
+
+    def __init__(self, entry, unique, section):
+        self._entry = entry
+        self._attr_unique_id = unique
+        self._section = section
+        self._config = {**entry.data, **entry.options}
+        self._effort = EffortWindow(self._config)
+        self._particle_pins = {}
+        self._binding = revision_metadata(entry.entry_id)["entry"]
+        self._watch = set()
+        self._pins = set()
+        self._fault = False
+        self._unwatch = self._cancel_timer = None
+        self._active = False
+
+    async def async_added_to_hass(self):
+        await super().async_added_to_hass()
+        self._active = True
+        self.hass.data[DOMAIN][self._entry.entry_id]["ventilation_guidance_evaluated"] = self._refresh
+        self.async_on_remove(self.hass.bus.async_listen(er.EVENT_ENTITY_REGISTRY_UPDATED, self._registry_changed))
+        self._refresh()
+
+    async def async_will_remove_from_hass(self):
+        self._active = False
+        if self._cancel_timer:
+            self._cancel_timer()
+        if self._unwatch:
+            self._unwatch()
+        data = self.hass.data[DOMAIN].get(self._entry.entry_id, {})
+        data.pop("ventilation_guidance_evaluated", None)
+        data.pop("ventilation_guidance_summary", None)
+        await super().async_will_remove_from_hass()
+
+    @callback
+    def _registry_changed(self, event):
+        changed = event.data.get("entity_id")
+        record = er.async_get(self.hass).async_get(changed) if changed else None
+        if (changed in self._watch or event.data.get("old_entity_id") in self._watch
+                or (record and (record.config_entry_id == self._entry.entry_id or record.id in self._pins))):
+            self._refresh()
+
+    @callback
+    def _refresh(self, *_):
+        if not self._active:
+            return
+        if self._cancel_timer:
+            self._cancel_timer()
+            self._cancel_timer = None
+        try:
+            self._observe()
+        except Exception:
+            # This optional observer must withdraw its previous advice even if
+            # a provider or stored configuration violates its input contract.
+            if not self._fault:
+                _LOGGER.exception("Ventilation guidance observation unavailable")
+            self._fault = True
+            self._attr_native_value = "unknown"
+            self._attr_extra_state_attributes = {"schema": 1, "entry": self._binding, "status": "unknown",
+                                                 "face_headline": "Airing advice unavailable", "face_detail": "Check HI status",
+                                                 "caption": "Ventilation guidance unavailable", "reason": "Source data could not be read.", "rooms": [],
+                                                 "history_sources": {role: {"house": None, "outdoor": None} for role in ROLES}}
+            self.hass.data[DOMAIN][self._entry.entry_id]["ventilation_guidance_summary"] = {"status": "unknown"}
+        else:
+            self._fault = False
+        current_section = self._entry.options.get(SECTION, self._entry.data.get(SECTION)) or {}
+        self._attr_extra_state_attributes[EFFORT_VIEWS] = system_effort_views(current_section)
+        self.async_write_ha_state()
+
+    def _observe(self):
+        reg = er.async_get(self.hass)
+        rows = self._config.get("telemetry", [])
+        pins = self._section.get("indoor_registry_ids", {})
+        self._pins = set(pins.values()) | {self._section[k] for k in ROLES}
+        station = {role: reg.async_get(self._section[role]) for role in ROLES}
+        outdoor = [row.entity_id if row and row.id == self._section[role] else None for role, row in station.items()]
+        # Indoor role mappings remain owned by HI. A missing or reused mapped ID
+        # must be repaired in Sensors before it can qualify a new comparison.
+        rooms = inventory(rows)
+        sources = {item.get("entity_id") for item in rows if item.get("sensor_type") in ROLES}
+        native = {key: reg.async_get_entity_id(domain, DOMAIN, f"hi_{self._entry.entry_id}_{suffix}")
+                  for key, (domain, suffix) in NATIVE.items()}
+        particle_sources = {row["entity_id"] for row in rows if row.get("sensor_type") == "pm25" and row.get("entity_id")}
+        watch = (sources | particle_sources | set(outdoor) | set(native.values()) | {self._effort.fan_entity_id}) - {None, self.entity_id}
+        runtime = self.hass.data[DOMAIN][self._entry.entry_id]
+        engine = runtime.get("automation_engine")
+        if engine:
+            watch.update(engine.guidance_sources)
+            watch.discard(self.entity_id)
+        if watch != self._watch:
+            if self._unwatch:
+                self._unwatch()
+            self._watch = watch
+            self._unwatch = async_track_state_change_event(self.hass, sorted(watch), self._refresh) if watch else None
+
+        def lookup(entity_id):
+            record = reg.async_get(entity_id)
+            if not record or record.disabled_by or record.platform == DOMAIN:
+                return SourceGap("source is unavailable or disabled")
+            if entity_id in sources and record.id != pins.get(entity_id):
+                return SourceGap("indoor source identity is unconfirmed", "identity")
+            state = self.hass.states.get(entity_id)
+            return state if state and state.last_updated >= record.created_at else None
+
+        states = {key: self.hass.states.get(eid) if eid else None for key, eid in native.items()}
+        skipped, unresolved = exclusions(rooms, self._section, reg)
+        now = dt_util.utcnow()
+        gate = current_gate(states, alert_only=self._config.get("alert_only_mode") is True)
+        if gate is None and (engine is None or not engine.guidance_decision_is_current()
+                             or states["mode"].state != runtime.get("runtime_mode")
+                             or states["reason"].attributes.get("display_reason") != runtime.get("runtime_display_reason")):
+            gate = "unknown"
+        indoor = [_house_reading(states["house_t"], "temperature"), _house_reading(states["house_h"], "humidity")]
+        temperature = resolve_temperature_comfort_profile(self._config)
+        result, deadline = evaluate(
+            rooms, skipped, outdoor, self._section.get("representative") is True, lookup, now.timestamp(),
+            unassigned=[row.get("entity_id") for row in rows if row.get("sensor_type") in ROLES and not row.get("room")],
+            unresolved_exclusions=len(unresolved), profile=resolve_target_profile(self._config),
+            gate=gate, temperature_band=(temperature.low, temperature.high),
+        )
+        if result["whole_house_qualified"] and None in indoor:
+            missing = "humidity" if indoor[1] is None else "temperature"
+            result.update(comparison=f"A house estimate needs the native house {missing} average and representative room coverage.",
+                          whole_house_qualified=False)
+            if not gate:
+                result.update(status="incomplete", cause="unavailable", caption=f"House {missing} unavailable",
+                              face_headline="House reading unavailable", face_detail=f"Average indoor {missing}",
+                              source=f"Ventilation guidance · Native house {missing} average",
+                              reason=f"The native house {missing} average is unavailable. Check the individual rooms.")
+        history = {}
+        indoor_ids = {row.get("entity_id") for row in rows}
+        for role, house_key in (("temperature", "house_t"), ("humidity", "house_h")):
+            house = reg.async_get(native[house_key]) if native[house_key] else None
+            outside = station[role]
+            if outside and (outside.entity_id in indoor_ids or outdoor.count(outside.entity_id) > 1):
+                outside = None
+            history[role] = {
+                "house": _history_binding(self.hass, house, role, self._entry.entry_id),
+                "outdoor": _history_binding(self.hass, outside, role, self._entry.entry_id, outdoor_id=self._section[role]),
+            }
+        result["history_sources"] = history
+        result["temperature_centre"] = (temperature.low + temperature.high) / 2
+        result.update(schema=1, entry=self._binding,
+                      indoor=indoor)
+        # Particle readings provide context only. Never treat missing sources as clean air.
+        particle_rooms = {}
+        for room in rooms.values():
+            for entity_id in room.particles:
+                particle_rooms[entity_id] = particle_rooms.get(entity_id, 0) + 1
+
+        def particles(entity_ids, *, room_scope=False):
+            values = []
+            for entity_id in entity_ids:
+                record = reg.async_get(entity_id)
+                reading = self.hass.states.get(entity_id)
+                identity = self._particle_pins.setdefault(entity_id, record.id if record else None)
+                if (not record or record.id != identity or record.disabled_by or not reading
+                        or reading.attributes.get("restored") or reading.attributes.get("assumed_state")
+                        or (reading.attributes.get("device_class") or record.original_device_class) not in (None, "pm25")
+                        or (room_scope and particle_rooms.get(entity_id) != 1)
+                        or reading.last_updated < record.created_at):
+                    break
+                value, _ = parse_aq_value("pm25", reading.state, reading.attributes.get("unit_of_measurement"))
+                if value is None:
+                    break
+                values.append(value)
+            complete = bool(values) and len(values) == len(entity_ids)
+            return {"configured": bool(entity_ids), "value": sum(v / len(values) for v in values) if complete else None}
+
+        result["pm25"] = particles(particle_sources)
+        for row in result["rooms"]:
+            row["pm25"] = particles(rooms[row["key"]].particles, room_scope=True)
+        result["effort"] = self._effort.observe(self.hass, self._entry.entry_id, native["reason"], now.timestamp(), reg)
+        summary = {k: result[k] for k in ("status", "configured_rooms", "included_rooms", "qualified_rooms", "whole_house_qualified")}
+        self.hass.data[DOMAIN][self._entry.entry_id]["ventilation_guidance_summary"] = summary
+        heartbeat = now.timestamp() + 60
+        self._cancel_timer = async_track_point_in_utc_time(
+            self.hass, self._refresh, datetime.fromtimestamp(min(deadline, heartbeat) if deadline else heartbeat, timezone.utc))
+        self._attr_native_value = result["status"]
+        self._attr_extra_state_attributes = result

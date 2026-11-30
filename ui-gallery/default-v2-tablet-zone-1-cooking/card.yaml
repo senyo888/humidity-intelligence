@@ -26,6 +26,7 @@ type: custom:mod-card
 card_mod:
   style: |
     ha-card {
+      -webkit-tap-highlight-color: transparent;
       --cv-scale: 1; /* try 0.9, 1, 1.1 */
 
       transform: scale(var(--cv-scale));
@@ -266,6 +267,8 @@ card:
                 catch (_) { cleanup(); history(); }
               ]]]
           extra_styles: |
+            :host, #card, button { -webkit-tap-highlight-color: transparent; }
+            #card:focus:not(:focus-visible), button:focus:not(:focus-visible) { outline: none; }
             .hi-summary-open { position:absolute; inset:0; width:100%; height:100%; padding:0; border:0; border-radius:inherit; background:transparent; pointer-events:none; }
             .hi-summary-open:focus-visible { outline:2px solid #38bdf8; outline-offset:-4px; }
           styles:
@@ -461,7 +464,7 @@ card:
                     normal: '#e5e7eb', cooking: '#38bdf8', bathroom: '#4ade80', bath: '#4ade80',
                     air_quality: '#c084fc', global_gate: '#fbbf24', away: '#5eead4', paused: '#fde68a',
                     manual_override: '#f9a8d4', disabled: '#a5b4fc', telemetry_unavailable: '#fdba74',
-                    alert: '#fb923c', danger: '#f87171', co_emergency: '#ef4444',
+                    alert: '#f05252', danger: '#f87171', co_emergency: '#ef4444',
                   });
                   const modeColour = mode => Object.hasOwn(modeColours, mode) ? modeColours[mode] : '#64748b';
                   // HI-MODE-PALETTE:END
@@ -875,6 +878,8 @@ card:
                 catch (_) { cleanup(); history(); }
               ]]]
           extra_styles: |
+            :host, #card, button { -webkit-tap-highlight-color: transparent; }
+            #card:focus:not(:focus-visible), button:focus:not(:focus-visible) { outline: none; }
             .hi-summary-open { position:absolute; inset:0; width:100%; height:100%; padding:0; border:0; border-radius:inherit; background:transparent; pointer-events:none; }
             .hi-summary-open:focus-visible { outline:2px solid #38bdf8; outline-offset:-4px; }
           styles:
@@ -1067,7 +1072,7 @@ card:
                     normal: '#e5e7eb', cooking: '#38bdf8', bathroom: '#4ade80', bath: '#4ade80',
                     air_quality: '#c084fc', global_gate: '#fbbf24', away: '#5eead4', paused: '#fde68a',
                     manual_override: '#f9a8d4', disabled: '#a5b4fc', telemetry_unavailable: '#fdba74',
-                    alert: '#fb923c', danger: '#f87171', co_emergency: '#ef4444',
+                    alert: '#f05252', danger: '#f87171', co_emergency: '#ef4444',
                   });
                   const modeColour = mode => Object.hasOwn(modeColours, mode) ? modeColours[mode] : '#64748b';
                   // HI-MODE-PALETTE:END
@@ -1481,6 +1486,8 @@ card:
                 catch (_) { cleanup(); history(); }
               ]]]
           extra_styles: |
+            :host, #card, button { -webkit-tap-highlight-color: transparent; }
+            #card:focus:not(:focus-visible), button:focus:not(:focus-visible) { outline: none; }
             .hi-summary-open { position:absolute; inset:0; width:100%; height:100%; padding:0; border:0; border-radius:inherit; background:transparent; pointer-events:none; }
             .hi-summary-open:focus-visible { outline:2px solid #38bdf8; outline-offset:-4px; }
           styles:
@@ -1772,6 +1779,8 @@ card:
           hold_action:
             action: more-info
           extra_styles: |
+            :host, #card, button { -webkit-tap-highlight-color: transparent; }
+            #card:focus:not(:focus-visible), button:focus:not(:focus-visible) { outline: none; }
             .hi-drift-open { position:absolute; inset:0; width:100%; height:100%; padding:0; border:0; border-radius:inherit; background:transparent; cursor:pointer; }
             .hi-drift-open:focus-visible { outline:2px solid #38bdf8; outline-offset:-4px; }
           styles:
@@ -2114,7 +2123,7 @@ card:
               normal: '#e5e7eb', cooking: '#38bdf8', bathroom: '#4ade80', bath: '#4ade80',
               air_quality: '#c084fc', global_gate: '#fbbf24', away: '#5eead4', paused: '#fde68a',
               manual_override: '#f9a8d4', disabled: '#a5b4fc', telemetry_unavailable: '#fdba74',
-              alert: '#fb923c', danger: '#f87171', co_emergency: '#ef4444',
+              alert: '#f05252', danger: '#f87171', co_emergency: '#ef4444',
             });
             const modeColour = mode => Object.hasOwn(modeColours, mode) ? modeColours[mode] : '#64748b';
             // HI-LIVE-MODE-PALETTE:END
@@ -2892,7 +2901,7 @@ card:
                 normal: '#e5e7eb', cooking: '#38bdf8', bathroom: '#4ade80', bath: '#4ade80',
                 air_quality: '#c084fc', global_gate: '#fbbf24', away: '#5eead4', paused: '#fde68a',
                 manual_override: '#f9a8d4', disabled: '#a5b4fc', telemetry_unavailable: '#fdba74',
-                alert: '#fb923c', danger: '#f87171', co_emergency: '#ef4444',
+                alert: '#f05252', danger: '#f87171', co_emergency: '#ef4444',
               });
               const modeColour = mode => Object.hasOwn(modeColours, mode) ? modeColours[mode] : '#64748b';
               // HI-MODE-PALETTE:END
@@ -3308,6 +3317,8 @@ card:
       hold_action:
         action: more-info
       extra_styles: |
+        :host, #card, button { -webkit-tap-highlight-color: transparent; }
+        #card:focus:not(:focus-visible), button:focus:not(:focus-visible) { outline: none; }
         .hi-summary-open { position:absolute; inset:0; width:100%; height:100%; padding:0; border:0; border-radius:inherit; background:transparent; pointer-events:none; }
         .hi-summary-open:focus-visible { outline:2px solid #38bdf8; outline-offset:-4px; }
       styles:
@@ -3746,6 +3757,8 @@ card:
                 catch (_) { cleanup(); history(); }
               ]]]
           extra_styles: |
+            :host, #card, button { -webkit-tap-highlight-color: transparent; }
+            #card:focus:not(:focus-visible), button:focus:not(:focus-visible) { outline: none; }
             .hi-summary-open { position:absolute; inset:0; width:100%; height:100%; padding:0; border:0; border-radius:inherit; background:transparent; pointer-events:none; }
             .hi-summary-open:focus-visible { outline:2px solid #38bdf8; outline-offset:-4px; }
           styles:
@@ -4044,6 +4057,8 @@ card:
                 catch (_) { cleanup(); history(); }
               ]]]
           extra_styles: |
+            :host, #card, button { -webkit-tap-highlight-color: transparent; }
+            #card:focus:not(:focus-visible), button:focus:not(:focus-visible) { outline: none; }
             .hi-summary-open { position:absolute; inset:0; width:100%; height:100%; padding:0; border:0; border-radius:inherit; background:transparent; pointer-events:none; }
             .hi-summary-open:focus-visible { outline:2px solid #38bdf8; outline-offset:-4px; }
           styles:
@@ -4342,6 +4357,8 @@ card:
                 catch (_) { cleanup(); history(); }
               ]]]
           extra_styles: |
+            :host, #card, button { -webkit-tap-highlight-color: transparent; }
+            #card:focus:not(:focus-visible), button:focus:not(:focus-visible) { outline: none; }
             .hi-summary-open { position:absolute; inset:0; width:100%; height:100%; padding:0; border:0; border-radius:inherit; background:transparent; pointer-events:none; }
             .hi-summary-open:focus-visible { outline:2px solid #38bdf8; outline-offset:-4px; }
           styles:
@@ -4825,7 +4842,7 @@ card:
                     normal: '#e5e7eb', cooking: '#38bdf8', bathroom: '#4ade80', bath: '#4ade80',
                     air_quality: '#c084fc', global_gate: '#fbbf24', away: '#5eead4', paused: '#fde68a',
                     manual_override: '#f9a8d4', disabled: '#a5b4fc', telemetry_unavailable: '#fdba74',
-                    alert: '#fb923c', danger: '#f87171', co_emergency: '#ef4444',
+                    alert: '#f05252', danger: '#f87171', co_emergency: '#ef4444',
                   });
                   const modeColour = mode => Object.hasOwn(modeColours, mode) ? modeColours[mode] : '#64748b';
                   // HI-MODE-PALETTE:END
@@ -5243,6 +5260,8 @@ card:
                 catch (_) { cleanup(); history(); }
               ]]]
           extra_styles: |
+            :host, #card, button { -webkit-tap-highlight-color: transparent; }
+            #card:focus:not(:focus-visible), button:focus:not(:focus-visible) { outline: none; }
             .hi-summary-open { position:absolute; inset:0; width:100%; height:100%; padding:0; border:0; border-radius:inherit; background:transparent; pointer-events:none; }
             .hi-summary-open:focus-visible { outline:2px solid #38bdf8; outline-offset:-4px; }
           styles:
@@ -6163,7 +6182,10 @@ card:
                 - align-self: center
                 - justify-self: center
           extra_styles: |
-            #card:focus-visible { outline:2px solid #a78bfa; outline-offset:-3px; }
+            :host, #card, button { -webkit-tap-highlight-color: transparent; }
+            #card:focus:not(:focus-visible), button:focus:not(:focus-visible) { outline: none; }
+            #card > ha-ripple { display:none; }
+            #card:focus-visible { outline:2px solid #e2e8f0; outline-offset:-3px; }
             .hi-stability-interactive { position:relative; width:82px; height:82px; }
             .hi-stability-display-label, .hi-stability-presentation-overlay { display:none; }
             :host([data-hi-stability-feedback="yes"]) .hi-stability-backend-label { display:none; }
@@ -6852,6 +6874,8 @@ card:
             - text-align: left
             - overflow: visible
       extra_styles: |
+        :host, #card, button { -webkit-tap-highlight-color: transparent; }
+        #card:focus:not(:focus-visible), button:focus:not(:focus-visible) { outline: none; }
         .hi-ui-revision {
           box-sizing: border-box; display: flex; align-items: center; flex-wrap: wrap; gap: 2px 8px;
           width: 100%; min-height: 44px; padding: 4px 2px; border: 0; background: transparent; pointer-events: auto;

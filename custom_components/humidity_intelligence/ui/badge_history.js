@@ -46,7 +46,7 @@ const hiBadgeHistory = (() => {
     normal: '#e5e7eb', cooking: '#38bdf8', bathroom: '#4ade80', bath: '#4ade80',
     air_quality: '#c084fc', global_gate: '#fbbf24', away: '#5eead4', paused: '#fde68a',
     manual_override: '#f9a8d4', disabled: '#a5b4fc', telemetry_unavailable: '#fdba74',
-    alert: '#fb923c', danger: '#f87171', co_emergency: '#ef4444',
+    alert: '#f05252', danger: '#f87171', co_emergency: '#ef4444',
   });
   const modeColour = mode => Object.hasOwn(modeColours, mode) ? modeColours[mode] : '#64748b';
   // HI-MODE-PALETTE:END

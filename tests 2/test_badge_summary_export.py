@@ -131,12 +131,18 @@ class BadgeSummaryExportTests(unittest.TestCase):
                     visual = re.search(r'\.hi-' + kind + r'-close::before \{([^}]+)\}', source).group(1)
                     self.assertIn('inset:6px', visual)  # 44px target, 32px circle.
         for path in (ROOT/'custom_components/humidity_intelligence/ui/cards/v1_mobile.yaml', ROOT/'ui-gallery/default-v1-mobile/card.yaml'):
-            # The reviewed Drift observer fix is the sole V1 change; preserve all
-            # other bytes, including existing controls, routes and layout.
+            # Preserve every V1 byte outside the reviewed Drift fix and the
+            # indoor-only humidity captions.
             normalized = path.read_text().replace(
                 "if (!owner.isConnected || !current) close();",
                 "if (!owner.isConnected || !current || current.innerHTML !== snapshot) close();",
             )
+            for current, previous in (
+                ("Indoor humidity is below target.", "A bit dry — humidify / reduce extraction."),
+                ("Indoor humidity is above target.", "High — ventilate / extract for 10–20 min."),
+            ):
+                self.assertEqual(normalized.count(current), 1)
+                normalized = normalized.replace(current, previous)
             self.assertEqual(hashlib.sha256(normalized.encode()).hexdigest(), '55da18480f54990fe1c46f6a4875c1978076061afa86417206b91f8d10e61a89')
 
     def test_gallery_card_payloads_match_templates(self):

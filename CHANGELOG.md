@@ -6,7 +6,18 @@ All notable changes to Humidity Intelligence will be documented in this file.
 
 This project follows a practical changelog format for Home Assistant and HACS users. Add new entries under a fresh `Unreleased` section before publishing a future release.
 
-## v2.1.3 — Stable release preparation
+## v2.2.0-beta.1 — V2.2 Beta 1 (unpublished candidate)
+
+- Add optional window advice for existing HI rooms using a configured outdoor
+  temperature and humidity pair. Each comparison needs four physical readings
+  up to 15 minutes old and within five minutes of each other.
+- Keep qualified room advice available in Manual and Alert-only. Priority alerts
+  take precedence. Whole-house advice requires every configured room to qualify.
+- Advance Mobile and Tablet to revision 33. The ventilation panel includes a
+  compact indoor-target graph, 24-hour house and outdoor history, and optional
+  system effort. [Beta notes and compatibility](docs/releases/v2.2.0-beta.1.md)
+
+## v2.1.3 — Stable (2026-11-24)
 
 **Air Quality in Focus** advances Mobile and Tablet to revision 27. Both cards keep
 verified AQ averages visible during a Diagnostics outage, pick up returning history

@@ -1,5 +1,11 @@
 # Humidity Intelligence V2 UI
 
+V2.2 Beta 1 exports Mobile and Tablet at revision **33**, with stamp schema
+**1** and generator contract **1**. Saved revision-33 cards from the same
+configuration remain compatible. To pick up the new UI on an earlier revision,
+refresh the mappings, export each layout and replace the complete saved card.
+See [Ventilation guidance](../../../docs/ventilation-guidance.md).
+
 Both v2.1.3 layouts use revision **27**, stamp schema **1** and generator
 contract **1**. Revision 26 and earlier require fresh exports and complete
 saved-card replacement. VOC index chips verify the owning entry in feed schema 2.

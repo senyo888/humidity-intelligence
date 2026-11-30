@@ -229,6 +229,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
     runtime_data["stability_snapshot_unsub"] = _stop_stability_scheduler
     entry.async_on_unload(_stop_stability_scheduler)
 
+    guidance_section = _entry_section(entry, "ventilation_guidance", None)
+    if guidance_section is not None:
+        try:
+            from .outdoor.sensor import setup_guidance
+
+            setup_guidance(hass, entry, async_add_entities, guidance_section)
+        except Exception:
+            _LOGGER.exception("Optional ventilation guidance setup failed")
+
     index_section = _entry_section(entry, "voc_index_sources", None)
     if index_section is not None:
         try:

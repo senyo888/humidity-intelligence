@@ -67,12 +67,15 @@ def main():
             cards = await register.async_register_cards(hass, ENTRY_ID, mapping)
         return cards, mapping
     cards, mapping = asyncio.run(generate())
+    entry.options = {"ventilation_guidance": {"temperature": "outdoor-temperature", "humidity": "outdoor-humidity"}}
+    guidance_cards, _ = asyncio.run(generate())
     spec = importlib.util.spec_from_file_location('fixture_output_cards', ROOT / 'custom_components/humidity_intelligence/adaptive_output/cards.py')
     wiring = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(wiring)
     layouts = {}
     for name in ('v2_mobile', 'v2_tablet'):
         layouts[name] = yaml.safe_load(cards[name])
+        layouts[name + '_guidance'] = yaml.safe_load(guidance_cards[name])
         adaptive, _ = wiring.wire_card(cards[name], 'sensor.fixture_output_status')
         layouts[name + '_adaptive'] = yaml.safe_load(adaptive)
     scenario_spec = importlib.util.spec_from_file_location('fixture_stability_replay', ROOT / 'scripts/stability_scenario.py')
@@ -110,6 +113,10 @@ def main():
                       'custom_components/humidity_intelligence/helpers/update_observation.py',
                       'custom_components/humidity_intelligence/ui/revision.py',
                       'custom_components/humidity_intelligence/ui/revision_status.js',
+                      'custom_components/humidity_intelligence/ui/ventilation_card.py',
+                      'custom_components/humidity_intelligence/ui/ventilation_header.js',
+                      'custom_components/humidity_intelligence/ui/ventilation_history.js',
+                      'custom_components/humidity_intelligence/ui/ventilation_dialog.html',
                       'custom_components/humidity_intelligence/ui/cards/v2_mobile.yaml',
                       'custom_components/humidity_intelligence/ui/cards/v2_tablet.yaml',
                       'custom_components/humidity_intelligence/adaptive_output/hi-adaptive-output-card.js',

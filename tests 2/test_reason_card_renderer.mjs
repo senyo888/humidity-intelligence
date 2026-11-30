@@ -131,6 +131,7 @@ test('live safety and AQ status retain their colours when they override an exact
   const alert = {'switch.alert_active': {state: 'on', attributes: {alert_index: 1, trigger_type: 'humidity'}}};
   const cases = [
     ['manual_override', co, 'ALERT', '#ef4444'],
+    ['alert', {}, 'ALERT', '#f05252'],
     ['alert', co, 'ALERT', '#ef4444'],
     ['disabled', alert, 'ALERT', '#ef4444'],
     ['normal', aq, 'AQ', '#a855f7'],

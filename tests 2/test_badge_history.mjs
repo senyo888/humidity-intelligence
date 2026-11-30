@@ -176,6 +176,7 @@ test('live chips, mode ribbons and legend agree across both layouts and Zone 2 a
  const html = h.content.children.find(node=>node.tagName==='ARTICLE').innerHTML;
  const fills = [...html.matchAll(/height="36" fill="([^"]+)"/g)].map(m=>m[1]);
  assert.equal(fills.length, modes.length);
+ assert.equal(fills[modes.indexOf('alert')], '#f05252');
  assert.equal(fills[2],fills[3]);
  assert.equal(new Set(fills.slice(0,-2)).size,13);
  assert.equal(fills.at(-1),'#64748b');assert.equal(fills.at(-2),fills.at(-1));

@@ -21,6 +21,11 @@ LAYOUT_FILES = {
     "v2_tablet": ("custom_components/humidity_intelligence/ui/cards/v2_tablet.yaml", "ui-gallery/default-v2-tablet-zone-1-cooking/card.yaml"),
 }
 SHARED_FILES = (
+    "custom_components/humidity_intelligence/ui/ventilation_card.py",
+    "custom_components/humidity_intelligence/ui/ventilation_header.js",
+    "custom_components/humidity_intelligence/ui/ventilation_history.js",
+    "custom_components/humidity_intelligence/ui/ventilation_dialog.html",
+    "custom_components/humidity_intelligence/brand/logo.png",
     "custom_components/humidity_intelligence/ui/inactivity.js",
     "custom_components/humidity_intelligence/ui/register.py",
     "custom_components/humidity_intelligence/ui/revision_status.js",
@@ -123,7 +128,7 @@ def choose_base(root, explicit=None, event_path=None):
 
 
 def historical(root, base, path):
-    result = git(root, "show", f"{base}:{path}", check=False)
+    result = subprocess.run(["git", "-C", str(root), "show", f"{base}:{path}"], capture_output=True)
     return result.stdout if result.returncode == 0 else None
 
 
@@ -134,10 +139,10 @@ def check_repository(root, base):
         return []
     git(root, "rev-parse", "--verify", f"{base}^{{commit}}")
     old_source = historical(root, base, METADATA)
-    previous = parse_metadata(old_source) if old_source is not None else None
+    previous = parse_metadata(old_source.decode("utf-8")) if old_source is not None else None
     paths = set(SHARED_FILES) | {path for files in LAYOUT_FILES.values() for path in files}
-    changed = {path for path in paths if historical(root, base, path) != ((root / path).read_text() if (root / path).is_file() else None)}
-    if old_source is not None and implementation(current_source) != implementation(old_source):
+    changed = {path for path in paths if historical(root, base, path) != ((root / path).read_bytes() if (root / path).is_file() else None)}
+    if old_source is not None and implementation(current_source) != implementation(old_source.decode("utf-8")):
         changed.add(METADATA)
     return compare(current, previous, changed)
 

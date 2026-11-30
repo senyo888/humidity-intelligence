@@ -45,9 +45,10 @@ class ControllerPackageTests(unittest.TestCase):
             self.assertEqual("hi-package-public-v21-conventional-1", BUILDER._contract_for_version(version))
         for version in ("2.1.2-beta.1", "2.1.2-rc.1", "2.1.2", "2.1.3-beta.1", "2.1.3-rc.1", "2.1.3"):
             self.assertEqual("hi-package-public-v21-conventional-1", BUILDER._contract_for_version(version))
+        self.assertEqual("hi-package-public-v22-conventional-1", BUILDER._contract_for_version("2.2.0-beta.1"))
         for version in (
             "2.1.3-beta.01", "2.1.3-beta.1+build", "2.1.3-beta.2", "2.1.3-rc.2", "2.1.3-rc.01", "2.1.4",
-            "2.2.0", "3.0.0", "2.1.0-beta.0", "2.1.0-alpha.1", "2.1.0-beta.01",
+            "2.2.0-beta.01", "2.2.0-beta.2", "2.2.0-rc.1", "2.2.0", "3.0.0", "2.1.0-beta.0", "2.1.0-alpha.1", "2.1.0-beta.01",
         ):
             with self.subTest(version=version), self.assertRaises(BUILDER.PackageBuildError):
                 BUILDER._contract_for_version(version)
@@ -62,11 +63,12 @@ class ControllerPackageTests(unittest.TestCase):
 
             self.assertEqual(first_summary, second_summary)
             self.assertEqual("public_patch_1", first_summary["source_profile"])
-            expected_contract = (
-                "hi-package-public-v21-conventional-1"
-                if first_summary["manifest_version"].startswith("2.1.")
-                else "hi-package-public-v20-conventional-1"
-            )
+            release_line = first_summary["manifest_version"].partition("-")[0].rsplit(".", 1)[0]
+            expected_contract = {
+                "2.0": "hi-package-public-v20-conventional-1",
+                "2.1": "hi-package-public-v21-conventional-1",
+                "2.2": "hi-package-public-v22-conventional-1",
+            }[release_line]
             self.assertEqual(expected_contract, first_summary["contract_id"])
             tracked_package = _git("ls-tree", "-r", "--name-only", "HEAD", BUILDER.SOURCE_PREFIX).splitlines()
             expected_count = len(tracked_package)
@@ -119,6 +121,32 @@ class ControllerPackageTests(unittest.TestCase):
                 digest.update(b"\0")
                 digest.update(b"0\0")
             self.assertEqual(manifest["package_hash"], digest.hexdigest())
+
+    def test_guidance_package_rejects_missing_files_and_wrong_version(self) -> None:
+        source_prefix = BUILDER.SOURCE_PREFIX + "/"
+        tree = BUILDER._parse_tree(ROOT, "HEAD")
+        manifest_id = next(oid for _, _, oid, path in tree if path == source_prefix + "manifest.json")
+        # Use genuine baseline blobs and control just the candidate identity and inventory.
+        baseline = [row for row in tree if row[-1].removeprefix(source_prefix) not in BUILDER.V22_GUIDANCE_FILES]
+        read_blob = BUILDER._read_blob
+        for version, paths, error in (
+            ("2.2.0-beta.1", BUILDER.V22_GUIDANCE_FILES - {"outdoor/model.py"}, "Required guidance file is missing"),
+            ("2.1.3", {"ui/ventilation_header.js"}, "Guidance files require the V2.2"),
+        ):
+            manifest = json.dumps({"domain": BUILDER.DOMAIN, "version": version}).encode()
+            def blob(repository, oid):
+                if oid == manifest_id:
+                    return manifest
+                if oid == "0" * 40:
+                    return b"fixture"
+                return read_blob(repository, oid)
+
+            extra = [("100644", "blob", "0" * 40, source_prefix + path) for path in paths]
+            with (self.subTest(version=version), tempfile.TemporaryDirectory() as temp,
+                  unittest.mock.patch.object(BUILDER, "_parse_tree", return_value=baseline + extra),
+                  unittest.mock.patch.object(BUILDER, "_read_blob", side_effect=blob)):
+                with self.assertRaisesRegex(BUILDER.PackageBuildError, error):
+                    BUILDER.build_package(ROOT, "HEAD", pathlib.Path(temp) / "package")
 
     def test_builder_refuses_an_existing_output_path(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

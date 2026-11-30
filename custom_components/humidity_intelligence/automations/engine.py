@@ -173,6 +173,8 @@ class HIAutomationEngine:
         self._evaluate_lock: Optional[asyncio.Lock] = None
         self._evaluate_task: Optional[asyncio.Task] = None
         self._evaluate_pending = False
+        self.guidance_sources: tuple[str, ...] = ()
+        self._guidance_evaluated_inputs: tuple | None = None
         self._stopped = False
         self._humidifier_lane_demand: Dict[str, bool] = {}
         self._humidifier_output_records: Dict[str, Dict[str, Any]] = {}
@@ -208,6 +210,8 @@ class HIAutomationEngine:
     async def async_start(self) -> None:
         self._stopped = False
         sources = self._evaluation_sources()
+        if self._cfg("ventilation_guidance", {}):
+            self.guidance_sources = tuple(sources)
         self._unsub = async_track_state_change_event(self.hass, sources, self._handle_change)
         self._periodic = async_track_time_interval(
             self.hass,
@@ -357,8 +361,34 @@ class HIAutomationEngine:
 
         self._startup_recheck_task = asyncio.create_task(_startup_recheck())
 
+    def _guidance_control_inputs(self) -> tuple | None:
+        """Capture the engine's selection inputs without copying provider metadata."""
+        if not self.guidance_sources:
+            return None
+        inputs = []
+        try:
+            for entity_id in self.guidance_sources:
+                state = self.hass.states.get(entity_id)
+                # last_changed distinguishes a transition away and back. A new
+                # physical sample timestamp alone does not alter control truth.
+                inputs.append((state.last_changed, state.state, state.attributes.get("unit_of_measurement"))
+                              if state is not None else None)
+        except Exception:
+            # Optional evidence cannot interrupt an engine cycle or authorize advice.
+            _LOGGER.debug("Ventilation guidance could not capture control inputs", exc_info=True)
+            return None
+        return tuple(inputs)
+
+    def guidance_decision_is_current(self) -> bool:
+        """Permit an advisory only for inputs covered by the completed native decision."""
+        return (not self._stopped and self._guidance_evaluated_inputs is not None
+                and self._guidance_evaluated_inputs == self._guidance_control_inputs())
+
     async def _evaluate(self) -> None:
         """Apply the highest-priority eligible control lane and refresh runtime telemetry."""
+        inputs = self._guidance_control_inputs()
+        data = self.hass.data.get(DOMAIN, {}).get(self.entry.entry_id, {})
+        previous_reason = data.get("runtime_display_reason")
         try:
             try:
                 self._record_stability_aq_truth()
@@ -602,6 +632,15 @@ class HIAutomationEngine:
             _LOGGER.exception("Unhandled error in HI automation evaluation cycle")
         finally:
             self._refresh_core_entities()
+            if self.guidance_sources:
+                reason = data.get("runtime_display_reason")
+                completed = inputs if reason is not None and reason is not previous_reason else None
+                if completed != self._guidance_evaluated_inputs:
+                    self._guidance_evaluated_inputs = completed
+                    # Identical reason text may generate no HA state-change event.
+                    notify = data.get("ventilation_guidance_evaluated")
+                    if callable(notify):
+                        self.hass.loop.call_soon(notify)
 
     def _control_lock_status(self) -> Tuple[Optional[str], Optional[str]]:
         data = self.hass.data.get(DOMAIN, {}).get(self.entry.entry_id, {})
@@ -811,7 +850,6 @@ class HIAutomationEngine:
         await self._set_runtime_mode("co_emergency", "CO EMERGENCY")
 
     async def _handle_alerts(self) -> Tuple[bool, List[Dict[str, Any]]]:
-        active_details: List[Dict[str, Any]] = []
         alert_switch_states = {
             idx: False for idx in range(max(len(self.alerts), 5))
         }
@@ -823,15 +861,9 @@ class HIAutomationEngine:
             )
             await self._sync_visual_alert_tasks([])
             return False, []
-        for idx, alert in enumerate(self.alerts):
-            if not alert.get("enabled", True):
-                continue
-            detail = self._alert_detail(idx, alert)
-            triggered = detail is not None
-            alert_switch_states[idx] = triggered
-            if not triggered:
-                continue
-            active_details.append(detail)
+        active_details = self._configured_alert_details()
+        for detail in active_details:
+            alert_switch_states[detail["index"]] = True
         await self._sync_alert_activity_switches(alert_switch_states)
         await self._sync_visual_alert_tasks(active_details)
         inferred_details = self._inferred_alert_details(active_details)
@@ -856,6 +888,16 @@ class HIAutomationEngine:
             ]
         self._record_alert_resolution(active_details)
         return selected_alert is not None, active_details
+
+    def _configured_alert_details(self) -> List[Dict[str, Any]]:
+        """Observe configured alert conditions without selecting a lane or writing outputs."""
+        details = []
+        for idx, alert in enumerate(self.alerts):
+            if alert.get("enabled", True):
+                detail = self._alert_detail(idx, alert)
+                if detail is not None:
+                    details.append(detail)
+        return details
 
     def _alert_triggered(self, alert: Dict[str, Any]) -> bool:
         return self._alert_detail(0, alert) is not None
@@ -2927,6 +2969,16 @@ class HIAutomationEngine:
                     "Control stays with you or another automation until Manual is turned off. CO emergency protection can still run configured ventilation at full speed.",
                 ),
             ]
+            # Manual relinquishes output control before normal alert selection.
+            # Window advice still needs the same configured and built-in risk evidence.
+            if self._cfg("ventilation_guidance", {}) and self.alert_handling_enabled:
+                candidates = self._configured_alert_details()
+                candidates.extend(self._inferred_alert_details(candidates))
+                if candidates:
+                    first = min(candidates, key=lambda item: item["priority"])
+                    label = self._presentation_label(first["companion"], "Environmental alert")
+                    lines.append(ReasonLine("notice", "safety", "alert.manual_observation", "observed",
+                                            f"{label}. Window advice is paused while this alert is active."))
         else:
             headline = "Automatic control disabled"
             family = "disabled"

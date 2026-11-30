@@ -1,7 +1,9 @@
 # Release ZIP packaging
 
-[V2.1.2 is the current published Stable release](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.1.2),
-released on 8 November 2026. It retains the named `humidity_intelligence.zip`
+The current Stable release is [v2.1.3](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.1.3).
+
+[v2.1.2](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.1.2),
+published on 8 November 2026, retained the named `humidity_intelligence.zip`
 delivery introduced in beta.1. The attached asset was downloaded and verified
 against the exact tag before publication, then verified again from its public URL.
 Package-manager discovery and installation remain separate checks.

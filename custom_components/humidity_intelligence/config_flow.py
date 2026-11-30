@@ -19,6 +19,7 @@ except ImportError:
 from homeassistant.helpers import selector
 from homeassistant.helpers.selector import SelectOptionDict
 
+from .outdoor.config import VentilationGuidanceEditor, pin_indoor_sources
 from .adaptive_output.options import OutputObservationOptionsMixin
 from .helpers.air_quality import AQ_CANONICAL_UNITS, AQ_TRIGGER_SPECS, _finite_float
 from .helpers.voc_index import configured_source_rows, provider_identity, same_provider
@@ -261,12 +262,12 @@ class VocIndexEditor:
     _index_key: str | None = None
     _index_defaults: dict | None = None
 
-    def _index_context(self):
+    def _sensor_editor_context(self):
         raise NotImplementedError
 
     def _uses_index_provider(self, entity_id: str) -> bool:
         """Exclude the same provider from control telemetry, including a verified rename."""
-        rows = configured_source_rows(self._index_context()[0].get("voc_index_sources"))
+        rows = configured_source_rows(self._sensor_editor_context()[0].get("voc_index_sources"))
         if any(row.get("entity_id") == entity_id for row in rows):
             return True
         if not any("provider_identity" in row for row in rows):
@@ -277,7 +278,7 @@ class VocIndexEditor:
         return any(same_provider(row, provider) for row in rows)
 
     async def async_step_voc_index(self, user_input=None, *, conflict=False):
-        config, _, back = self._index_context()
+        config, _, back = self._sensor_editor_context()
         stored = config.get("voc_index_sources", [])
         rows = configured_source_rows(stored)
         if user_input:
@@ -311,7 +312,7 @@ class VocIndexEditor:
         return await self.async_step_voc_index()
 
     async def async_step_voc_index_edit(self, user_input=None):
-        config, target, _ = self._index_context()
+        config, target, _ = self._sensor_editor_context()
         stored = config.get("voc_index_sources", [])
         if not isinstance(stored, list):
             return await self.async_step_voc_index()
@@ -375,7 +376,7 @@ class VocIndexEditor:
         }))
 
 
-class HumidityIntelligenceConfigFlow(VocIndexEditor, config_entries.ConfigFlow, domain=DOMAIN):
+class HumidityIntelligenceConfigFlow(VentilationGuidanceEditor, VocIndexEditor, config_entries.ConfigFlow, domain=DOMAIN):
     """Handle a config flow for Humidity Intelligence."""
 
     VERSION = 1
@@ -633,13 +634,15 @@ class HumidityIntelligenceConfigFlow(VocIndexEditor, config_entries.ConfigFlow, 
         schema = _presence_states_schema(options, self._data.get("presence_gate", {}), require_review=True)
         return self.async_show_form(step_id="presence_states", data_schema=schema)
 
-    def _index_context(self):
+    def _sensor_editor_context(self):
         return self._data, self._data, self.async_step_telemetry
 
     async def async_step_telemetry(self, user_input: Optional[Dict[str, Any]] = None):
         """Menu for telemetry sensors."""
         if user_input is not None:
             action = user_input.get("action")
+            if action == "ventilation_guidance":
+                return await self.async_step_ventilation_guidance()
             if action == "voc_index":
                 return await self.async_step_voc_index()
             if action == "add":
@@ -654,6 +657,7 @@ class HumidityIntelligenceConfigFlow(VocIndexEditor, config_entries.ConfigFlow, 
         options = [
             SelectOptionDict(value="add", label="Add sensor"),
         ]
+        options.append(SelectOptionDict(value="ventilation_guidance", label="Ventilation guidance"))
         options.append(SelectOptionDict(value="voc_index", label="VOC index (display only)"))
         if self._telemetry:
             options.append(SelectOptionDict(value="manage", label="Manage sensors"))
@@ -695,7 +699,7 @@ class HumidityIntelligenceConfigFlow(VocIndexEditor, config_entries.ConfigFlow, 
                 return await self.async_step_voc_index_edit()
             elif not entity_id:
                 errors["entity_id"] = "required"
-            elif self._uses_index_provider(entity_id):
+            elif (self._uses_index_provider(entity_id) or self._uses_outdoor_provider(entity_id)):
                 errors["entity_id"] = "duplicate_entity"
             elif any(t.get("entity_id") == entity_id for t in self._telemetry):
                 errors["entity_id"] = "duplicate_entity"
@@ -876,7 +880,7 @@ class HumidityIntelligenceConfigFlow(VocIndexEditor, config_entries.ConfigFlow, 
             entity_id = _sanitize_optional_entity_id(user_input.get("entity_id"))
             if not entity_id:
                 errors["entity_id"] = "required"
-            elif self._uses_index_provider(entity_id) or any(
+            elif (self._uses_index_provider(entity_id) or self._uses_outdoor_provider(entity_id)) or any(
                 i != index and t.get("entity_id") == entity_id for i, t in enumerate(self._telemetry)
             ):
                 errors["entity_id"] = "duplicate_entity"
@@ -1646,6 +1650,7 @@ class HumidityIntelligenceConfigFlow(VocIndexEditor, config_entries.ConfigFlow, 
     async def _async_create_entry(self):
         """Create the final config entry."""
         self._data["alerts"] = _sanitize_alert_rules(self._data.get("alerts", []))
+        pin_indoor_sources(self.hass, self._data, self._data)
         return super().async_create_entry(title="Humidity Intelligence", data=self._data)
 
     async def async_step_ui_install(self, user_input: Optional[Dict[str, Any]] = None):
@@ -1726,7 +1731,7 @@ class _AQThresholdReview(NamedTuple):
     triggers: list[str]
 
 
-class HumidityIntelligenceOptionsFlow(VocIndexEditor, OutputObservationOptionsMixin, config_entries.OptionsFlow):
+class HumidityIntelligenceOptionsFlow(VentilationGuidanceEditor, VocIndexEditor, OutputObservationOptionsMixin, config_entries.OptionsFlow):
     """Options flow for Humidity Intelligence."""
 
     def __init__(self, entry: config_entries.ConfigEntry) -> None:
@@ -2175,7 +2180,7 @@ class HumidityIntelligenceOptionsFlow(VocIndexEditor, OutputObservationOptionsMi
         """Alias step for clearer top-level label in Options menu."""
         return await self.async_step_options_telemetry(user_input)
 
-    def _index_context(self):
+    def _sensor_editor_context(self):
         return self._effective_config(), self._options, self.async_step_options_telemetry
 
     async def async_step_options_telemetry(self, user_input: Optional[Dict[str, Any]] = None):
@@ -2185,6 +2190,8 @@ class HumidityIntelligenceOptionsFlow(VocIndexEditor, OutputObservationOptionsMi
             action = user_input.get("action", "done")
             if action == "done":
                 return await self.async_step_init()
+            if action == "ventilation_guidance":
+                return await self.async_step_ventilation_guidance()
             if action == "voc_index":
                 return await self.async_step_voc_index()
             if action == "add":
@@ -2193,6 +2200,7 @@ class HumidityIntelligenceOptionsFlow(VocIndexEditor, OutputObservationOptionsMi
                 return await self.async_step_options_telemetry_manage()
 
         options = [SelectOptionDict(value="add", label="Add sensor")]
+        options.append(SelectOptionDict(value="ventilation_guidance", label="Ventilation guidance"))
         options.append(SelectOptionDict(value="voc_index", label="VOC index (display only)"))
         if telemetry:
             options.append(SelectOptionDict(value="manage", label="Edit or delete sensor"))
@@ -2232,7 +2240,7 @@ class HumidityIntelligenceOptionsFlow(VocIndexEditor, OutputObservationOptionsMi
                 return await self.async_step_voc_index_edit()
             elif not entity_id:
                 errors["entity_id"] = "required"
-            elif self._uses_index_provider(entity_id):
+            elif (self._uses_index_provider(entity_id) or self._uses_outdoor_provider(entity_id)):
                 errors["entity_id"] = "duplicate_entity"
             elif any(item.get("entity_id") == entity_id for item in telemetry):
                 errors["entity_id"] = "duplicate_entity"
@@ -2377,7 +2385,7 @@ class HumidityIntelligenceOptionsFlow(VocIndexEditor, OutputObservationOptionsMi
 
             selected_entity = _sanitize_optional_entity_id(user_input.get("entity_id"))
             if selected_entity and (
-                self._uses_index_provider(selected_entity)
+                self._uses_index_provider(selected_entity) or self._uses_outdoor_provider(selected_entity)
                 or any(i != idx and item.get("entity_id") == selected_entity for i, item in enumerate(telemetry))
             ):
                 errors["entity_id"] = "duplicate_entity"
@@ -3544,6 +3552,7 @@ class HumidityIntelligenceOptionsFlow(VocIndexEditor, OutputObservationOptionsMi
 
     async def async_step_options_done(self, user_input: Optional[Dict[str, Any]] = None):
         self._options["alerts"] = _sanitize_alert_rules(self._section("alerts", []))
+        pin_indoor_sources(self.hass, self._effective_config(), self._options)
         return self.async_create_entry(title="", data=self._options)
 
 
