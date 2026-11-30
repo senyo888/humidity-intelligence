@@ -3914,7 +3914,7 @@ def test_readme_keeps_current_stable_visible_with_older_releases_collapsed():
     release_notes = readme_source.split("## Release Notes", 1)[1]
     visible_notes, previous_releases = release_notes.split("<details>", 1)
 
-    assert "### v2.2.0-beta.1 — V2.2 Beta 1 (Unpublished candidate)" in visible_notes
+    assert "### v2.2.0-beta.2 — V2.2 Beta 2 (Unpublished candidate)" in visible_notes
     assert "### v2.1.3 — Air Quality in Focus (Current Stable)" in visible_notes
     assert "### v2.1.3-rc.1" not in visible_notes
     assert "### v2.1.3-rc.1 (Earlier unpublished candidate)" in previous_releases
@@ -4014,7 +4014,7 @@ def test_v21_publication_preserves_stable_and_candidate_history():
     assert "export" in notes.lower()
     highlights = readme.split("## Current Release Highlights", 1)[1].split("## Installation", 1)[0]
     assert "`refresh_ui`" in highlights and "`view_cards`" in highlights and "`dump_cards`" in highlights
-    assert "revision 34" in highlights and "superseding 1–33" in highlights
+    assert "revision 36" in highlights and "superseding 1–35" in highlights
     assert "**revision 27**" in notes
     assert "**revision 16**" in previous
     stable_history = previous.split("### v2.1.1 (Previous Stable)", 1)[1].split("### ", 1)[0]
@@ -4031,6 +4031,7 @@ def test_dump_cards_without_layout_exports_all_cached_layouts():
         "v2_tablet": "tablet-card",
         "v1_mobile": "legacy-card",
         "view_cards_button": "button-card",
+        "ventilation_mini": "mini-card",
     }
 
     with tempfile.TemporaryDirectory() as tmpdir:
@@ -4049,6 +4050,7 @@ def test_dump_cards_without_layout_exports_all_cached_layouts():
             "/config/humidity_intelligence/ui/humidity_intelligence_cards_v2_tablet.yaml",
             "/config/humidity_intelligence/ui/humidity_intelligence_cards_v1_mobile.yaml",
             "/config/humidity_intelligence/ui/humidity_intelligence_cards_view_cards_button.yaml",
+            "/config/humidity_intelligence/ui/humidity_intelligence_cards_ventilation_mini.yaml",
         ]
         for layout, yaml in cards.items():
             path = (
@@ -4067,6 +4069,7 @@ def test_dump_cards_with_layout_exports_only_requested_layout():
         "v2_mobile": "mobile-card",
         "v2_tablet": "tablet-card",
         "v1_mobile": "legacy-card",
+        "ventilation_mini": "mini-card",
     }
 
     with tempfile.TemporaryDirectory() as tmpdir:
@@ -4089,6 +4092,12 @@ def test_dump_cards_with_layout_exports_only_requested_layout():
         ).read_text() == "tablet-card"
         assert not (ui_dir / "humidity_intelligence_cards_v2_mobile.yaml").exists()
         assert not (ui_dir / "humidity_intelligence_cards_v1_mobile.yaml").exists()
+        assert not (ui_dir / "humidity_intelligence_cards_ventilation_mini.yaml").exists()
+        for schema in (services_mod.SERVICE_VIEW_CARDS_SCHEMA, services_mod.SERVICE_DUMP_CARDS_SCHEMA):
+            assert schema({"layout": "ventilation_mini"})["layout"] == "ventilation_mini"
+        written = asyncio.run(services_mod.async_export_cards_to_owned_ui(hass, None, None, "ventilation_mini"))
+        assert written == ["/config/humidity_intelligence/ui/humidity_intelligence_cards_ventilation_mini.yaml"]
+        assert (ui_dir / "humidity_intelligence_cards_ventilation_mini.yaml").read_text() == "mini-card"
 
 
 def test_card_exports_are_entry_qualified_only_for_multi_entry_installations():
@@ -4198,6 +4207,7 @@ def test_owned_ui_purge_names_are_exact_for_default_and_release_test_exports():
         include_unqualified_defaults=True,
     )
     assert "humidity_intelligence_cards_v2_mobile.yaml" in single
+    assert "humidity_intelligence_cards_ventilation_mini.yaml" in single
     assert (
         "humidity_intelligence_v205_release_check_cards_v2_mobile.yaml"
         in single
@@ -5868,7 +5878,7 @@ def test_v205_release_check_service_is_documented_and_registered():
     assert "wiki/Services-Reference" in readme_source
     assert "wiki/Release-Validation-for-Users" in readme_source
     assert "humidity_intelligence_v205_release_check.json" in services_yaml
-    assert manifest["version"] == "2.2.0-beta.1"
+    assert manifest["version"] == "2.2.0-beta.2"
 
 
 def test_owned_ui_path_discovery_and_legacy_cleanup_guidance_is_explicit():
@@ -7146,8 +7156,9 @@ def test_release_check_rejects_unsupported_or_malformed_v21_versions():
     assert services._release_check_manifest_status("2.1.3-rc.1")[0] == "pass"
     assert services._release_check_manifest_status("2.1.3")[0] == "pass"
     assert services._release_check_manifest_status("2.2.0-beta.1")[0] == "pass"
+    assert services._release_check_manifest_status("2.2.0-beta.2")[0] == "pass"
     for version in ("2.1.3-beta.2", "2.1.3-rc.2", "2.1.3-rc.01", "2.1.4",
-                    "2.2.0-beta.2", "2.2.0-rc.1", "2.2.0", "2.1.2-beta.0",
+                    "2.2.0-beta.3", "2.2.0-rc.1", "2.2.0", "2.1.2-beta.0",
                     "2.1.0-beta.01", "2.1.0-alpha.1", "2.1.0-beta.1extra"):
         status, _ = services._release_check_manifest_status(version)
         assert status == "fail", version

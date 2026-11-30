@@ -68,6 +68,73 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
                 core._hass.__dict__.clear()
             self.hass = None
 
+    async def test_airing_pause_service_is_entry_bound_persistent_and_independent_of_control(self):
+        from types import MappingProxyType
+        from unittest.mock import AsyncMock, Mock, patch
+        from homeassistant.config_entries import ConfigEntry
+        from homeassistant.exceptions import HomeAssistantError
+
+        integration = importlib.import_module(PACKAGE + ".__init__")
+        services = importlib.import_module(PACKAGE + ".services")
+        guidance = importlib.import_module(PACKAGE + ".outdoor.sensor")
+        config = {"ventilation_guidance": {"temperature":"outside_t", "humidity":"outside_rh"}}
+        entry = ConfigEntry(domain=guidance.DOMAIN, version=1, minor_version=1, title="Example",
+                            source="user", unique_id=None, discovery_keys=MappingProxyType({}),
+                            subentries_data=[], data=config, options={})
+        self.hass.config_entries._entries[entry.entry_id] = entry
+        runtime = self.hass.data.setdefault(guidance.DOMAIN, {}).setdefault(entry.entry_id, {"config":config})
+        unique = f"hi_{entry.entry_id}_ventilation_guidance"
+        record = er.async_get(self.hass).async_get_or_create("sensor", guidance.DOMAIN, unique, config_entry=entry)
+        observer = guidance.VentilationGuidance(entry, unique, config["ventilation_guidance"])
+        observer.hass, observer.entity_id = self.hass, record.entity_id
+        user = SimpleNamespace(permissions=Mock())
+        self.hass.auth = SimpleNamespace(async_get_user=AsyncMock(return_value=user))
+        await services.async_register_services(self.hass)
+        self.addCleanup(entry.add_update_listener(integration._async_options_updated))
+        self.addAsyncCleanup(observer.async_will_remove_from_hass)
+
+        async def set_pause(paused, *, user_id="resident", **extra):
+            data = {"entity_id":record.entity_id, "binding":observer._binding, "paused":paused, **extra}
+            await self.hass.services.async_call(guidance.DOMAIN, services.SERVICE_SET_AIRING_PAUSE, data,
+                                               blocking=True, context=core.Context(user_id=user_id))
+
+        with patch.object(self.hass.config_entries, "async_reload", new_callable=AsyncMock) as reload_entry, \
+                patch.object(observer, "async_write_ha_state"), patch.object(observer, "async_on_remove") as remove:
+            await observer.async_added_to_hass()
+            self.addCleanup(remove.call_args.args[0])
+            self.assertIs(observer.extra_state_attributes["airing_advice_paused"], False)
+            with self.assertRaises(HomeAssistantError):
+                await set_pause(True, user_id=None)
+            user.permissions.check_entity.return_value = False
+            with self.assertRaises(HomeAssistantError):
+                await set_pause(True)
+            user.permissions.check_entity.return_value = True
+            for wrong in ({"binding":"other-entry"}, {"entity_id":"sensor.unrelated"}):
+                with self.assertRaises(HomeAssistantError):
+                    await set_pause(True, **wrong)
+            await asyncio.gather(set_pause(True), set_pause(True))
+            await self.hass.async_block_till_done()
+            self.assertIs(entry.data["airing_advice_paused"], True)
+            self.assertEqual(observer.extra_state_attributes["logo_tone"], "purple")
+            self.assertEqual(observer.extra_state_attributes["rooms"], [])
+            restored = guidance.VentilationGuidance(entry, unique, config["ventilation_guidance"])
+            restored.hass, restored.entity_id = self.hass, record.entity_id
+            restored._active = True
+            with patch.object(restored, "async_write_ha_state"):
+                restored._refresh()
+                self.assertIs(restored.extra_state_attributes["airing_advice_paused"], True)
+                self.assertEqual(restored.extra_state_attributes["cause"], "user_paused")
+            if restored._cancel_timer:
+                restored._cancel_timer()
+            if restored._unwatch:
+                restored._unwatch()
+            await set_pause(False)
+            await self.hass.async_block_till_done()
+            self.assertIs(observer.extra_state_attributes["airing_advice_paused"], False)
+            self.assertEqual(observer.extra_state_attributes["logo_tone"], "grey")
+            self.assertEqual(runtime["config"]["ventilation_guidance"], config["ventilation_guidance"])
+            reload_entry.assert_not_awaited()
+
     def options(self):
         entry = SimpleNamespace(data={
             "time_gate": {"enabled": True, "start": "06:15", "end": "22:45", "outside_action": "pause"},
@@ -136,13 +203,99 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
                 if name != "outside":
                     rows.append({"room": name, "sensor_type": role, "entity_id": source})
 
-        def compare(now=1001, authority=None, representative=True, excluded=()):
+        def compare(now=1001, authority=None, representative=True, excluded=(), alert_sources=()):
             return model.evaluate(model.inventory(rows), set(excluded),
                                   ["sensor.example_outside_temperature", "sensor.example_outside_humidity"],
                                   representative, states.get, now, profile=profile, gate=authority,
-                                  temperature_band=(18, 25))
+                                  temperature_band=(18, 25), alert_sources=alert_sources)
 
         return rows, states, compare
+
+    async def test_alert_airing_is_tied_to_the_affected_room_and_qualified_drying(self):
+        model = importlib.import_module(PACKAGE + ".outdoor.model")
+        rows, states, compare = self.guidance_fixture()
+        source = ("humidity_danger", "sensor.example_a_humidity", "A")
+        def observed(sources=(source,), **kw):
+            return compare(authority="alert", alert_sources=sources, **kw)[0]
+        result = observed()
+        self.assertEqual(result["status"], "priority")
+        self.assertEqual(model.logo_presentation(result)["logo_tone"], "red")
+        self.assertEqual([r["room"] for r in result["alert_airing"]["rooms"]], ["a"])
+        self.assertNotIn("sensor.", str(result["alert_airing"]))
+        key = result["alert_airing"]["rooms"][0]["key"]
+        for trigger in ("condensation_risk", "condensation_danger", "mould_risk", "mould_danger"):
+            self.assertEqual(observed([(trigger, source[1], source[2])])["alert_airing"]["rooms"][0]["key"], key)
+        for bad in (("co_emergency", "", ""), ("custom", source[1], "A"),
+                    ("humidity_danger", source[1], "B"), ("mould_risk", "", "A")):
+            self.assertIsNone(observed([source, bad])["alert_airing"])
+        self.assertIsNone(observed(excluded=[key])["alert_airing"])
+        self.assertIsNone(observed(now=1900.001)["alert_airing"])
+        self.assertIsNone(compare(authority="co", alert_sources=[source])[0]["alert_airing"])
+        # The second room needs moisture. Its resolved alert cannot borrow the first room's drying opportunity.
+        self.assertIsNone(observed([("mould_risk", "sensor.example_b_humidity", "b")])["alert_airing"])
+        rows.append({"room":"a", "level":"other", "entity_id":"sensor.example_other", "sensor_type":"temperature"})
+        self.assertIsNone(observed([("condensation_risk", source[1], "a")])["alert_airing"])
+        self.assertIsNotNone(observed()["alert_airing"])  # Exact RH origin resolves the humidity-only alert.
+        outdoor_t = states["sensor.example_outside_temperature"]
+        outdoor_t.state = "28"
+        self.assertIsNone(observed()["alert_airing"])
+        outdoor_t.state = "5"
+        states["sensor.example_outside_temperature"].attributes.pop("sample_uncertainty")
+        self.assertIsNone(observed()["alert_airing"])
+        _, _, both = self.guidance_fixture((("a", 21, 70), ("b", 21, 68)))
+        witnesses = [source, ("mould_risk", source[1], "A"), ("mould_danger", "sensor.example_b_humidity", "b")]
+        multi = both(authority="alert", alert_sources=witnesses)[0]["alert_airing"]
+        self.assertEqual([row["room"] for row in multi["rooms"]], ["a", "b"])
+        self.assertIn("2 affected rooms", multi["text"])
+
+    async def test_completed_engine_alert_evidence_for_automatic_manual_and_alert_only(self):
+        engine_type = importlib.import_module(PACKAGE + ".automations.engine").HIAutomationEngine
+        sensor = importlib.import_module(PACKAGE + ".outdoor.sensor")
+        rows, samples, compare = self.guidance_fixture()
+        for entity_id, sample in samples.items():
+            self.hass.states.async_set(entity_id, sample.state, sample.attributes)
+        for policy in ("automatic", "selected", "manual", "alert_only"):
+            with self.subTest(policy=policy):
+                rh = samples["sensor.example_a_humidity"]
+                self.hass.states.async_set("sensor.example_a_humidity", rh.state, rh.attributes)
+                entry = SimpleNamespace(entry_id=policy, options={}, data={
+                    "telemetry": rows, "target_profile": "winter", "alert_only_mode": policy == "alert_only",
+                    "ventilation_guidance": {"temperature": "example_t", "humidity": "example_rh"},
+                })
+                if policy == "selected":
+                    entry.data["zones"] = {"zone1": {"enabled": True, "rooms": ["a"], "outputs": ["fan.example_extract"]}}
+                runtime = self.hass.data.setdefault("humidity_intelligence", {}).setdefault(policy, {})
+                if policy == "manual":
+                    runtime["hi_input_booleans"] = {"air_control_manual_override": SimpleNamespace(is_on=True)}
+                engine = engine_type(self.hass, entry)
+                engine.guidance_sources = tuple(sample["entity_id"] for sample in rows)
+                await engine._evaluate()
+                self.assertTrue(engine.guidance_decision_is_current())
+                self.assertIn(("humidity_danger", "sensor.example_a_humidity", "a"), engine.guidance_alert_sources)
+                def st(value, **attrs):
+                    return SimpleNamespace(state=value, attributes=attrs)
+                reason = runtime["runtime_display_reason"]
+                if policy == "selected":
+                    self.assertEqual(runtime["runtime_mode"], "alert")
+                    self.assertEqual(reason["variant"], engine.guidance_alert_sources[0][0])
+                states = {"mode":st(runtime["runtime_mode"]), "reason":st("Alert", display_reason=reason),
+                          "co":st("off"), "manual":st("on" if policy == "manual" else "off"),
+                          "enabled":st("on"), "pause":st("idle")}
+                alert_only = policy == "alert_only"
+                self.assertEqual(sensor.current_gate(states, alert_only=alert_only), "alert")
+                witnesses = sensor._corrective_alert_sources(states, engine, alert_only)
+                self.assertEqual(compare(authority="alert", alert_sources=witnesses)[0]["alert_airing"]["rooms"][0]["room"], "a")
+                states["reason"] = st("Partial", display_reason={**reason, "truncated":True})
+                self.assertFalse(sensor._corrective_alert_sources(states, engine, alert_only))
+                # A genuine degraded-notice line cannot qualify an unrelated mode or family.
+                if policy == "automatic":
+                    states.update(mode=st("paused"), reason=st("Other", display_reason=reason))
+                    self.assertFalse(sensor._corrective_alert_sources(states, engine, alert_only))
+                self.hass.states.async_set("sensor.example_a_humidity", "50", rh.attributes)
+                self.assertFalse(engine.guidance_decision_is_current())
+                await engine._evaluate()
+                self.assertTrue(engine.guidance_decision_is_current())
+                self.assertFalse(engine.guidance_alert_sources)
 
     async def test_guidance_uses_inclusive_fifteen_minute_age_and_five_minute_span(self):
         _, states, compare = self.guidance_fixture()
@@ -261,11 +414,72 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
         manual["reason"].attributes["display_reason"]["lines"].append({
             "role": "notice", "scope": "safety", "code": "alert.manual_observation",
             "truth": "observed", "text": "Humidity danger."})
-        self.assertEqual(gate(manual), "priority")
+        self.assertEqual(gate(manual), "alert")
         monitor["reason"].attributes["display_reason"]["truncated"] = True
         self.assertEqual(gate(monitor, alert_only=True), "unknown")
         self.assertEqual(gate(observed("alert", "alert", "humidity_danger", "alert.selected"),
-                              alert_only=True), "priority")
+                              alert_only=True), "alert")
+
+    async def test_mechanical_lanes_and_airing_advice_share_the_native_decision(self):
+        module = importlib.import_module(PACKAGE + ".outdoor.sensor")
+        engine_type = importlib.import_module(PACKAGE + ".automations.engine").HIAutomationEngine
+        present = importlib.import_module(PACKAGE + ".helpers.reason_presentation").build_display_reason
+        engine = engine_type(self.hass, SimpleNamespace(entry_id="example", data={}, options={}))
+        def state(value, **attrs):
+            return SimpleNamespace(state=value, attributes=attrs)
+        controls = dict(co=state("off"), enabled=state("on"), manual=state("off"), pause=state("idle"))
+        _, _, compare = self.guidance_fixture()
+        for mode, zone, aq in (("cooking", "zone1", []), ("bathroom", "zone2", []),
+                               ("air_quality", None, [{"trigger_active": True}]),
+                               ("air_quality", None, [{"trigger_active": False}])):
+            with self.subTest(mode=mode, zone=zone, aq=aq):
+                reason = present(engine._runtime_display_facts(runtime_mode=mode, alert_details=[],
+                    zone_detail={"zone_key": zone} if zone else None, aq_details=aq, humidifier_details=[]))
+                native = {**controls, "mode": state(mode), "reason": state(reason["headline"], display_reason=reason)}
+                gate = module.current_gate(native)
+                self.assertIsNone(gate)
+                result, expiry = compare(authority=gate)
+                self.assertEqual(result["rooms"][0]["status"], "conditional")
+                self.assertEqual(compare(now=expiry, authority=gate)[0]["cause"], "stale")
+                self.assertEqual(module.current_gate({**native, "pause": state("active")}), "priority")
+                self.assertEqual(module.current_gate({**native, "co": state("on")}), "co")
+                self.assertEqual(module.current_gate(native, alert_only=True), "priority")
+                mismatch = {**reason, "variant": "zone2" if zone == "zone1" else "unknown_variant"}
+                self.assertEqual(module.current_gate({**native, "reason": state("Mismatch", display_reason=mismatch)}), "priority")
+                degraded = {**reason, "lines": [*reason["lines"], {"role":"notice", "scope":"safety",
+                    "code":"alert.degraded_candidate_not_selected", "truth":"unmapped", "text":"Active alert."}]}
+                self.assertEqual(module.current_gate({**native, "reason": state("Alert", display_reason=degraded)}), "alert")
+
+    async def test_logo_prioritises_qualified_rooms_and_preserves_house_conclusion(self):
+        logo = importlib.import_module(PACKAGE + ".outdoor.model").logo_presentation
+        _, states, compare = self.guidance_fixture((("a", 21, 70), ("b", 14, 50), ("c", 21, 35)))
+        mixed, _ = compare()
+        self.assertEqual(mixed["status"], "mixed")
+        self.assertEqual((logo(mixed)["logo_tone"], logo(mixed)["logo_headline"]), ("gold", "1 room may benefit"))
+        excluded = [mixed["rooms"][0]["key"]]
+        partial, _ = compare(excluded=excluded)
+        self.assertEqual((partial["status"], logo(partial)["logo_tone"], logo(partial)["logo_detail"]),
+                         ("incomplete", "blue", "In 1 room"))
+        states["sensor.example_a_humidity"].state = "35"
+        states["sensor.example_b_humidity"].attributes["sampled_at"] = 1
+        partial, _ = compare()
+        self.assertEqual((partial["cause"], logo(partial)["logo_tone"], logo(partial)["logo_detail"]),
+                         ("stale", "rust", "In 2 rooms"))
+        states["sensor.example_b_humidity"].attributes["sampled_at"] = 1000
+        states["sensor.example_b_humidity"].state = "35"
+        states["sensor.example_b_temperature"].state = "21"
+        all_rust, _ = compare()
+        self.assertEqual((all_rust["status"], logo(all_rust)["logo_tone"]), ("adverse", "rust"))
+        self.assertEqual(logo(all_rust)["logo_detail"], "Rooms could get drier")
+        missing_house = {**all_rust, "whole_house_qualified": False, "status": "incomplete", "cause":"unavailable"}
+        self.assertEqual(logo(missing_house)["logo_detail"], "In 3 rooms")
+        states["sensor.example_outside_humidity"].attributes["sampled_at"] = 1
+        for gate, tone in ((None, "grey"), ("priority", "grey"), ("unknown", "grey"), ("alert", "red"), ("co", "red")):
+            result, _ = compare(authority=gate)
+            self.assertEqual(logo(result)["logo_tone"], tone)
+            if gate == "alert":
+                self.assertEqual((result["status"], result["cause"]), ("priority", "alert"))
+                self.assertTrue(all(row["status"] == "priority" for row in result["rooms"]))
 
     async def test_window_advice_waits_for_the_engine_to_cover_each_changed_input(self):
         engine_type = importlib.import_module(PACKAGE + ".automations.engine").HIAutomationEngine

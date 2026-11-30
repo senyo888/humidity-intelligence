@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from math import ceil, floor
 
+from ..const import ROOM_SCOPED_ALERT_TRIGGERS
 from .comfort import (airing_effect, humidity_path, incoming_estimate, room_options,
                       thermal_context, valid_temperature_band)
 from .physics import MAX_AGE, MAX_SPREAD, Channel, Pair, compare, finite, vapour_bounds
@@ -14,6 +15,7 @@ from .physics import MAX_AGE, MAX_SPREAD, Channel, Pair, compare, finite, vapour
 @dataclass
 class Room:
     label: str
+    source_room: str
     channels: dict[str, set[str]] = field(default_factory=dict)
     particles: set[str] = field(default_factory=set)
 
@@ -31,7 +33,7 @@ def inventory(telemetry):
             continue
         level = str(row.get("level") or "").strip()
         key = json.dumps([level.casefold(), label.casefold()], ensure_ascii=False)
-        room = rooms.setdefault(key, Room(f"{label} · {level}" if level else label))
+        room = rooms.setdefault(key, Room(f"{label} · {level}" if level else label, label.casefold()))
         kind, entity = row.get("sensor_type"), row.get("entity_id")
         if kind == "pm25" and isinstance(entity, str):
             room.particles.add(entity)
@@ -42,6 +44,24 @@ def inventory(telemetry):
         ):
             room.channels.setdefault(kind, set()).add(entity)
     return rooms
+
+
+def _alert_room_keys(rooms, sources):
+    """Match native moisture-alert origins to the same inherited humidity source."""
+    keys = set()
+    for trigger, source, room_name in sources:
+        if trigger not in ROOM_SCOPED_ALERT_TRIGGERS or not source or not room_name:
+            return set()
+        named = [(key, room) for key, room in rooms.items() if room.source_room == room_name.strip().casefold()]
+        # The native mould/condensation model groups both readings by room name.
+        # A name shared across levels cannot verify which temperature it used.
+        if trigger != "humidity_danger" and len(named) != 1:
+            return set()
+        matches = [key for key, room in named if source in room.channels.get("humidity", ())]
+        if len(matches) != 1:
+            return set()
+        keys.add(matches[0])
+    return keys
 
 
 def sample_time(raw):
@@ -191,8 +211,8 @@ CAPTIONS = {
     "conditional": "Check outdoor conditions", "adverse": "Airing less practical",
     "steady": "Airing can wait", "uncertain": "Moisture difference unclear",
     "mixed": "Advice varies by room", "incomplete": "Readings incomplete",
-    "manual": "Manual control active", "co": "CO emergency active",
-    "priority": "Follow HI status", "unknown": "Ventilation guidance paused",
+    "manual": "Manual control active", "co": "CO emergency active", "alert": "HI alert active",
+    "priority": "Follow HI status", "unknown": "Ventilation guidance paused", "user_paused": "Airing advice paused",
 }
 
 # The compact dashboard face has room for two short lines. The dialog retains
@@ -206,7 +226,9 @@ FACE_LINES = {
     "incomplete": ("Set up airing advice", "Review room coverage"),
     "manual": ("Manual control is on", "Airing advice paused"),
     "co": ("CO emergency active", "Follow the CO alert"),
+    "alert": ("HI alert active", "Check Current Air Control"),
     "priority": ("Airing advice paused", "Check Current Air Control"),
+    "user_paused": ("Airing advice paused", "Hold logo to resume"),
     "unknown": ("Airing advice paused", "Control status unavailable"),
 }
 
@@ -229,9 +251,38 @@ TEXT = {
     "incomplete": "A qualified comparison needs a complete indoor and outdoor pair.",
     "manual": "Manual control is active. Airing prompts are paused.",
     "co": "CO emergency protection is active. Follow the Current Air Control reason.",
+    "alert": "HI has an active environmental alert. Open Current Air Control for the alert and its source.",
     "priority": "HI has an active control decision or gate. Follow the Current Air Control reason.",
+    "user_paused": "Airing advice is paused on all HI cards. Hold the logo to resume.",
     "unknown": "Ventilation guidance is waiting for current HI control evidence. Airing prompts are paused.",
 }
+
+
+def logo_presentation(result):
+    """Choose the logo after room qualification and the native house-average check."""
+    status = result["status"]
+    headline, detail = result["face_headline"], result["face_detail"]
+    tone = "grey"
+    if status == "co" or result["cause"] == "alert":
+        tone = "red"
+    elif result["cause"] == "user_paused":
+        tone = "purple"
+    elif status not in {"priority", "manual", "unknown"}:
+        counts = Counter(row["status"] for row in result["rooms"] if row["direction"] is not None)
+        for verdict, colour in (("conditional", "gold"), ("steady", "blue"), ("adverse", "rust")):
+            count = counts[verdict]
+            whole = result["whole_house_qualified"] and status == verdict
+            if not (count or whole):
+                continue
+            tone = colour
+            if not whole:
+                rooms = "1 room" if count == 1 else f"{count} rooms"
+                if verdict == "conditional":
+                    headline, detail = f"{rooms} may benefit", "Check outdoor conditions"
+                else:
+                    headline, detail = FACE_LINES[verdict][0], f"In {rooms}"
+            break
+    return {"logo_tone": tone, "logo_headline": headline, "logo_detail": detail}
 
 
 GAP_LABEL = {"mapping": "sensor mapping needed", "identity": "sensor unconfirmed",
@@ -299,11 +350,14 @@ def evaluate(
     unassigned=(),
     unresolved_exclusions=0,
     temperature_band=None,
+    alert_sources=(),
 ):
     """Produce one bounded-by-configuration snapshot and the next physical expiry."""
     rh_band = (profile.low, profile.high)
     temperature_band = list(temperature_band) if valid_temperature_band(temperature_band) else None
     selected = {k: r for k, r in rooms.items() if k not in excluded}
+    alert_rooms = _alert_room_keys(rooms, alert_sources) if gate == "alert" else set()
+    corrective = []
     counts = Counter(
         e
         for room in rooms.values()
@@ -391,6 +445,11 @@ def evaluate(
                         "overlap": "Indoor and outdoor water vapour ranges overlap."}[direction]
             evidence = (moisture + " "
                         f"Indoor measurement uncertainty is ±{pair.temperature.error:g} °C and ±{pair.humidity.error:g} RH points.")
+        if key in alert_rooms and direction == "lower" and status == "conditional":
+            caution = " Continued airing could take humidity below target." if impact == "past" else ""
+            corrective.append({"key": key, "room": room.label,
+                               "text": f"A short airing may help lower humidity in {room.label} during this alert. "
+                                       f"Check outdoor air quality and opening conditions first.{caution} Recheck humidity after airing."})
         qualified_indoor = pair if indoor_bounds else None
         thermal = thermal_context(qualified_indoor, outdoor if direction else None, temperature_band)
         if qualified_indoor and temperature_band:
@@ -404,7 +463,7 @@ def evaluate(
                                                airing, TEXT[gate] if gate else None)
         results.append({
             "key": key, "room": room.label, "direction": direction, "indoor": readings,
-            "status": gate or status, "cause": gate or cause,
+            "status": "priority" if gate in ("alert", "user_paused") else gate or status, "cause": gate or cause,
             "caption": caption, "source": source,
             "reason": TEXT[gate] if gate else (evidence + " " + GAP_ACTION[cause] if cause else TEXT[status]),
             "evidence": evidence, "observed_indoor": observed_rooms[key],
@@ -487,8 +546,17 @@ def evaluate(
     else:
         comparison = (f"{qualified} of {len(rooms)} configured rooms have a qualified indoor and outdoor comparison. "
                       "A house estimate needs representative coverage in every room.")
+    alert_airing = None
+    if corrective:
+        summary = (corrective[0]["text"] if len(corrective) == 1 else
+                   f"A short airing may help {len(corrective)} affected rooms. Choose a room for details. "
+                   "Check outdoor air quality and opening conditions first.")
+        alert_airing = {"rooms": corrective, "text": summary}
     return {
-        "status": status, "cause": cause, "caption": caption, "source": source, "reason": reason,
+        "alert_airing": alert_airing,
+        # Saved schema-1 cards recognise priority as a veto on room options.
+        "status": "priority" if status in ("alert", "user_paused") else status, "cause": cause,
+        "caption": caption, "source": source, "reason": reason,
         "face_headline": face_headline, "face_detail": face_detail,
         "temperature_band": temperature_band, "observed_outdoor": observed_outdoor,
         "outdoor_evidence": (gap_detail("Outdoor", out_gaps) if out_gaps else

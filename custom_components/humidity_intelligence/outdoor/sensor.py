@@ -11,7 +11,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_track_point_in_utc_time, async_track_state_change_event
 from homeassistant.util import dt as dt_util
 
-from ..const import DOMAIN
+from ..const import AIRING_ADVICE_PAUSED, DOMAIN
 from ..helpers.air_quality import parse_aq_value
 from ..helpers.reason_presentation import ReasonPresentationError, validate_display_reason
 from ..helpers.seasonal import resolve_target_profile, resolve_temperature_comfort_profile
@@ -19,7 +19,7 @@ from ..ui.revision import revision_metadata
 from .config import EFFORT_VIEWS, SECTION, system_effort_views
 from .effort import EffortWindow
 from .membership import exclusions
-from .model import ROLES, SourceGap, evaluate, inventory
+from .model import ROLES, SourceGap, evaluate, inventory, logo_presentation
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -32,15 +32,23 @@ NATIVE = {
     "pause": ("sensor", "timer_air_control_pause"),
     "house_t": ("sensor", "house_avg_temperature"), "house_h": ("sensor", "house_avg_humidity"),
 }
+_MECHANICAL_DECISIONS = {
+    ("cooking", "zone", "zone1"), ("bathroom", "zone", "zone2"),
+    ("air_quality", "air_quality", "trigger_active"), ("air_quality", "air_quality", "run_window_active"),
+}
+
+
+def _control_state(states, key):
+    state = states.get(key)
+    if state and not state.attributes.get("restored") and state.state not in ("unknown", "unavailable"):
+        return state.state
+    return None
 
 
 def current_gate(states, *, alert_only=False):
     """Allow resident advice only when native status and the configured mode agree."""
     def value(key):
-        state = states.get(key)
-        if state and not state.attributes.get("restored") and state.state not in ("unknown", "unavailable"):
-            return state.state
-        return None
+        return _control_state(states, key)
 
     reason = states.get("reason")
     display = reason.attributes.get("display_reason") if value("reason") else None
@@ -49,30 +57,53 @@ def current_gate(states, *, alert_only=False):
     mode, family = value("mode"), display.get("family")
     if value("co") == "on" or mode == "co_emergency" or family == "co_emergency":
         return "co"
-    if not alert_only:
-        if value("enabled") == "off" or value("pause") == "active":
-            return "priority"
-        if value("manual") not in ("on", "off") or value("enabled") != "on" or value("pause") != "idle":
-            return "unknown"
     if value("co") != "off" or not mode:
         return "unknown"
     try:
         reason = validate_display_reason(display)
     except ReasonPresentationError:
         return "unknown"
+    if mode == family == "alert" or any(
+        line["code"] in {"alert.manual_observation", "alert.degraded_candidate_not_selected"}
+        for line in reason["lines"]
+    ):
+        return "alert"
+    if not alert_only:
+        if value("enabled") == "off" or value("pause") == "active":
+            return "priority"
+        if value("manual") not in ("on", "off") or value("enabled") != "on" or value("pause") != "idle":
+            return "unknown"
     if reason["truncated"]:
         return "unknown"
-    if any(line["code"] in {"alert.manual_observation", "alert.degraded_candidate_not_selected"}
-           for line in reason["lines"]):
-        return "priority"
     witness = (mode, family, reason["variant"])
     if alert_only:
         allowed = witness == ("normal", "normal", "alert_only_monitoring")
     elif value("manual") == "on":
         allowed = witness == ("manual_override", "manual", "manual_override")
     else:
-        allowed = witness == ("normal", "normal", "monitoring") or mode == family == "air_quality"
+        allowed = witness == ("normal", "normal", "monitoring") or witness in _MECHANICAL_DECISIONS
     return None if allowed else "priority"
+
+
+def _corrective_alert_sources(states, engine, alert_only):
+    """Use only the completed decision that raised this alert or observed these candidates."""
+    sources = getattr(engine, "guidance_alert_sources", ())
+    reason = states["reason"].attributes["display_reason"]
+    if not sources or reason["truncated"]:
+        return ()
+    mode = _control_state(states, "mode")
+    if not alert_only and (_control_state(states, "enabled") != "on" or _control_state(states, "pause") != "idle"
+                           or _control_state(states, "manual") != ("on" if mode == "manual_override" else "off")):
+        return ()
+    if mode == reason["family"] == "alert":
+        return sources if reason["variant"] == sources[0][0] else ()
+    codes = {line["code"] for line in reason["lines"]}
+    witness = mode, reason["family"], reason["variant"]
+    if not alert_only and witness == ("manual_override", "manual", "manual_override"):
+        return sources if "alert.manual_observation" in codes else ()
+    degraded = (witness == ("normal", "normal", "monitoring_with_degraded_alert")
+                or (not alert_only and witness in _MECHANICAL_DECISIONS))
+    return sources if degraded and "alert.degraded_candidate_not_selected" in codes else ()
 
 
 def _history_binding(hass, record, role, entry_id, *, outdoor_id=None):
@@ -142,7 +173,7 @@ class VentilationGuidance(SensorEntity):
     _attr_should_poll = False
     _unrecorded_attributes = frozenset({EFFORT_VIEWS, "effort", "pm25", "rooms", "outdoor", "indoor", "reason", "entry", "target", "caption",
                                        "observed_outdoor", "outdoor_evidence", "comparison", "source", "face_headline", "face_detail",
-                                       "history_sources"})
+                                       "logo_tone", "logo_headline", "logo_detail", "alert_airing", "history_sources"})
 
     def __init__(self, entry, unique, section):
         self._entry = entry
@@ -208,6 +239,9 @@ class VentilationGuidance(SensorEntity):
         else:
             self._fault = False
         current_section = self._entry.options.get(SECTION, self._entry.data.get(SECTION)) or {}
+        self._attr_extra_state_attributes[AIRING_ADVICE_PAUSED] = self._entry.data.get(AIRING_ADVICE_PAUSED, False)
+        if self._attr_extra_state_attributes[AIRING_ADVICE_PAUSED] is not False:
+            self._attr_extra_state_attributes.pop("alert_airing", None)
         self._attr_extra_state_attributes[EFFORT_VIEWS] = system_effort_views(current_section)
         self.async_write_ha_state()
 
@@ -250,10 +284,13 @@ class VentilationGuidance(SensorEntity):
         skipped, unresolved = exclusions(rooms, self._section, reg)
         now = dt_util.utcnow()
         gate = current_gate(states, alert_only=self._config.get("alert_only_mode") is True)
-        if gate is None and (engine is None or not engine.guidance_decision_is_current()
+        if gate in (None, "alert") and (engine is None or not engine.guidance_decision_is_current()
                              or states["mode"].state != runtime.get("runtime_mode")
                              or states["reason"].attributes.get("display_reason") != runtime.get("runtime_display_reason")):
             gate = "unknown"
+        paused = self._entry.data.get(AIRING_ADVICE_PAUSED, False)
+        if paused is not False and gate not in ("alert", "co"):
+            gate = "user_paused" if paused is True else "unknown"
         indoor = [_house_reading(states["house_t"], "temperature"), _house_reading(states["house_h"], "humidity")]
         temperature = resolve_temperature_comfort_profile(self._config)
         result, deadline = evaluate(
@@ -261,6 +298,8 @@ class VentilationGuidance(SensorEntity):
             unassigned=[row.get("entity_id") for row in rows if row.get("sensor_type") in ROLES and not row.get("room")],
             unresolved_exclusions=len(unresolved), profile=resolve_target_profile(self._config),
             gate=gate, temperature_band=(temperature.low, temperature.high),
+            alert_sources=_corrective_alert_sources(states, engine, self._config.get("alert_only_mode") is True)
+            if gate == "alert" and paused is False else (),
         )
         if result["whole_house_qualified"] and None in indoor:
             missing = "humidity" if indoor[1] is None else "temperature"
@@ -271,6 +310,7 @@ class VentilationGuidance(SensorEntity):
                               face_headline="House reading unavailable", face_detail=f"Average indoor {missing}",
                               source=f"Ventilation guidance · Native house {missing} average",
                               reason=f"The native house {missing} average is unavailable. Check the individual rooms.")
+        result.update(logo_presentation(result))
         history = {}
         indoor_ids = {row.get("entity_id") for row in rows}
         for role, house_key in (("temperature", "house_t"), ("humidity", "house_h")):

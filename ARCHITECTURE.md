@@ -272,9 +272,12 @@ entry or all entries. The read-only `list_saved_versions` service is also admin-
 because it exposes package-local snapshot inventory through a persistent
 notification. An `entry_id` narrows a target only; it is not an authorization bypass.
 
-Contextless background automation/script calls are intentionally rejected. Supported
-external use originates from an authenticated admin UI or API session; any future
-automated trusted route requires separate design approval.
+Contextless background automation/script calls are intentionally rejected. The
+administrative actions above require an authenticated admin UI or API session.
+The resident-facing `set_airing_advice_paused` action accepts a signed-in user
+with control permission for the specified guidance sensor. It verifies the
+sensor's registry identity and entry binding before changing that entry's airing
+preference. Any future automated trusted route requires separate design approval.
 
 `create_dashboard` is retained as an admin-gated compatibility service but is a
 guidance-only fail-safe: after authorization it raises deterministic `refresh_ui`,
@@ -561,6 +564,13 @@ indoor inputs. Only the observer computes house and room advisory status. Each
 comparison accepts physical samples up to 15 minutes old whose earliest and
 latest timestamps are at most five minutes apart.
 
+The observer can offer window advice alongside a current zone or air-quality
+decision. A native alert takes priority. A paused, disabled or unverified
+decision withholds routine advice. The logo uses the highest applicable
+qualified verdict across included rooms and Whole house. Room-only advice
+names its scope. Whole-house coverage and the engine's output decision are
+evaluated independently of the logo.
+
 Both full guidance views can request 24 hours of recorded temperature or humidity.
 They use Home Assistant's permission-filtered Recorder API and the current registry
 bindings for this entry's house average and selected outdoor sensor. The local
@@ -576,8 +586,14 @@ The V2 logo reads the entry-bound observation. Native Current Air Control retain
 the selected control reason, chip actions and history. Enabled window advice remains available in Manual and
 Alert-only when the native mode and reason agree. During Manual, the reason
 reports configured and built-in environmental alerts through the existing alert
-matchers without selecting a lane or writing outputs. Active priority alerts
-and unqualified samples still withhold the affected advice. An independent native CO emergency witness takes
+matchers without selecting a lane or writing outputs. During an environmental
+alert, a separate room-specific suggestion requires a resolved moisture alert
+origin and a qualified drying opportunity there. The public control state stays
+at priority. The logo stays red during an alert. A resident can pause window
+advice across all three cards through the entry-bound
+`set_airing_advice_paused` action. It requires entity control permission and
+persists only the airing preference. Unqualified samples withhold the affected
+advice. An independent native CO emergency witness takes
 precedence even if the station or the other control witness is missing. Counts
 and advisory status are the support-diagnostics surface. Source IDs, exposures
 and individual room readings stay out of those exports.

@@ -504,16 +504,16 @@ must be reviewable from tracked repository files.
 
 ## Current Release Highlights
 
-**V2.2 Beta 1** adds optional window advice using your existing HI rooms and a
+**V2.2 Beta 2** adds optional window advice using your existing HI rooms and a
 configured outdoor temperature and humidity pair. The Mobile and Tablet cards
-include indoor and outdoor history. [Beta notes](docs/releases/v2.2.0-beta.1.md)
+include indoor and outdoor history. [Beta notes](docs/releases/v2.2.0-beta.2.md)
 
 **v2.1.3 — Air Quality in Focus** is the current Stable release, published
 24 November 2026. Its revision-27 cards add per-monitor VOC readings and keep
 verified AQ averages visible when Diagnostics is unavailable.
 [Stable release and upgrade guidance](docs/releases/v2.1.3.md)
 
-Beta 1 exports **revision 34**, superseding 1–33. When updating an older card,
+Beta 2 exports **revision 36**, superseding 1–35. When updating an older card,
 run `refresh_ui`, export with `view_cards` or `dump_cards`, and replace the
 saved YAML for each layout.
 
@@ -822,12 +822,14 @@ CO emergency pressure. Details are in
 
 ## Release Notes
 
-### v2.2.0-beta.1 — V2.2 Beta 1 (Unpublished candidate)
+### v2.2.0-beta.2 — V2.2 Beta 2 (Unpublished candidate)
 
 Window advice compares your rooms with the outdoor air and explains when
 opening windows may help. Tap the centred logo for the indoor target and
-24-hour temperature and humidity graphs. Mobile and Tablet use **revision 34**.
-[Beta notes and card compatibility](docs/releases/v2.2.0-beta.1.md)
+24-hour temperature and humidity graphs. Hold the logo to pause or resume advice
+on Mobile, Tablet and the mini-card. An active alert keeps the logo red. Mobile
+and Tablet use **revision 36**.
+[Beta notes and card compatibility](docs/releases/v2.2.0-beta.2.md)
 
 ### v2.1.3 — Air Quality in Focus (Current Stable)
 
@@ -849,6 +851,10 @@ and Tablet cards at **revision 26 or earlier**, including cards from the final R
 under Previous Releases; CHANGELOG.md retains the complete detailed history. -->
 <details>
 <summary>Previous Releases</summary>
+
+### v2.2.0-beta.1 — Earlier unpublished candidate
+
+Beta 1 introduced optional outdoor moisture guidance and revision-34 Mobile and Tablet cards. [Beta 1 notes](docs/releases/v2.2.0-beta.1.md)
 
 <a id="v212-stable-source-preparation"></a>
 

@@ -11,6 +11,7 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.entity_platform import async_get_platforms
 
 from .const import (
+    AIRING_ADVICE_PAUSED,
     CONF_AUTO_REFRESH_UI_ON_STARTUP,
     CONF_SHOW_OUTPUT_ENTITY_DETAILS,
     DEFAULT_AUTO_REFRESH_UI_ON_STARTUP,
@@ -640,6 +641,12 @@ async def _async_options_updated(hass: HomeAssistant, entry: ConfigEntry) -> Non
     previous_section = previous_cfg.get("ventilation_guidance")
     next_section = next_cfg.get("ventilation_guidance")
     refresh_guidance = runtime.get("ventilation_guidance_evaluated")
+    # An airing preference can change twice before either update listener runs.
+    if (callable(refresh_guidance) and AIRING_ADVICE_PAUSED in next_cfg and
+            {**previous_cfg, AIRING_ADVICE_PAUSED: next_cfg[AIRING_ADVICE_PAUSED]} == next_cfg):
+        runtime["config"] = next_cfg
+        refresh_guidance()
+        return
     if (callable(refresh_guidance) and isinstance(previous_section, dict) and previous_section
             and isinstance(next_section, dict) and next_section and previous_section != next_section):
         # A display-only choice should preserve the running engine and its observed hour.

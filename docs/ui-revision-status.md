@@ -1,11 +1,13 @@
 # Rendered UI revision
 
-The v2.2.0-beta.1 candidate exports both V2 layouts at revision **34**, superseding 1–33.
+The v2.2.0-beta.2 candidate exports both V2 layouts at revision **36**, superseding 1–35.
 Stamp schema and generator contract remain **1**. The new export can include the
 optional [ventilation guidance header](ventilation-guidance.md). Re-export and
 replace saved YAML to pick up the compact target view and recorded temperature and
-humidity graphs. Revision 34 also fits the headline, reading detail and humidity target to narrow cards. Its System
-effort visibility follows the guidance settings.
+humidity graphs. Revision 34 fitted the three logo lines to narrow cards. Revision
+35 shows the highest-priority room or house advice on the logo and keeps graph
+markers inside the rim. Revision 36 adds the shared airing pause and room-specific
+window advice during qualified environmental alerts. System effort visibility follows the guidance settings.
 
 The published v2.1.3 layouts use revision **27**, stamp schema **1** and generator
 contract **1**. Replace saved cards at revision 26 or earlier, including the final RC. The final beta.1

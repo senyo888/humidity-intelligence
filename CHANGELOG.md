@@ -6,7 +6,19 @@ All notable changes to Humidity Intelligence will be documented in this file.
 
 This project follows a practical changelog format for Home Assistant and HACS users. Add new entries under a fresh `Unreleased` section before publishing a future release.
 
-## v2.2.0-beta.1 — V2.2 Beta 1 (unpublished candidate)
+## v2.2.0-beta.2 — V2.2 Beta 2 (unpublished candidate)
+
+- Keep qualified window advice available alongside normal extraction and in Manual
+  and Alert-only. During a moisture alert, show a helpful drying opportunity in
+  the affected room when the measurements support it. Active alerts own the red logo.
+- Hold the logo on Mobile, Tablet or the ventilation mini-card to pause or resume
+  advice across the installation. A paused logo turns pink-purple when alerts clear.
+- Advance Mobile and Tablet to revision 36. Qualified rooms can supply the logo
+  colour during incomplete house coverage. Inset the graph markers and return
+  from guidance settings without requiring another indoor sensor.
+  [Beta 2 notes and compatibility](docs/releases/v2.2.0-beta.2.md)
+
+## v2.2.0-beta.1 — Earlier unpublished candidate
 
 - Add optional window advice for existing HI rooms using a configured outdoor
   temperature and humidity pair. Each comparison needs four physical readings

@@ -1,4 +1,4 @@
-"""Render an opt-in Current Air Control header in the two self-contained V2 exports."""
+"""Render entry-bound ventilation guidance for the V2 dashboards and standalone mini-card."""
 from __future__ import annotations
 
 import base64
@@ -10,10 +10,63 @@ from textwrap import indent
 _UI = Path(__file__).parent
 
 
-def render(source: str, feed_id: str, binding: str) -> str:
-    """Preserve the original native chips, reason, history, and all sibling cards."""
+def render_header(feed_id: str, binding: str, *, mini: bool = False) -> str:
+    """Embed one entry's observation into the shared guidance component."""
     if not re.fullmatch(r"sensor\.[a-z0-9_]+", feed_id) or not re.fullmatch(r"[a-f0-9]{64}", binding):
         raise ValueError("Unresolved ventilation guidance binding")
+    header = (_UI / "ventilation_header.js").read_text(encoding="utf-8")
+    history = (_UI / "ventilation_history.js").read_text(encoding="utf-8")
+    markup = (_UI / "ventilation_dialog.html").read_text(encoding="utf-8")
+    image = base64.b64encode((_UI.parent / "brand" / "logo.png").read_bytes()).decode("ascii")
+    view = ((_UI / "ventilation_mini.js").read_text(encoding="utf-8") if mini
+            else "return customElements.get(tag).view(hass, verified ? feed : null, entity);")
+    return (header.replace("__HI_HISTORY__", history).replace("__HI_VIEW__", view)
+            .replace("__HI_MARKUP__", json.dumps(markup, ensure_ascii=False)).replace("__HI_LOGO__", image)
+            .replace("__HI_FEED__", json.dumps(feed_id)).replace("__HI_BINDING__", json.dumps(binding)))
+
+
+def render_mini(feed_id: str, binding: str, mode_id: str) -> str:
+    """The mini-card uses its own entry's native mode and the full guidance dialog."""
+    if not isinstance(mode_id, str) or not re.fullmatch(r"sensor\.[a-z0-9_]+", mode_id):
+        raise ValueError("Unresolved ventilation mini-card mode binding")
+    header = render_header(feed_id, binding, mini=True)
+    return f'''type: custom:button-card
+entity: {mode_id}
+triggers_update:
+  - {feed_id}
+show_icon: false
+show_name: false
+show_state: false
+tap_action: {{action: none}}
+hold_action: {{action: none}}
+double_tap_action: {{action: none}}
+grid_options: {{columns: full, rows: auto}}
+styles:
+  grid:
+    - grid-template-areas: '"guidance"'
+    - grid-template-columns: minmax(0,1fr)
+  card:
+    - padding: 0
+    - border: 0
+    - border-radius: 22px
+    - background: transparent
+    - box-shadow: "0 6px 18px #03141940"
+    - --button-card-ripple-hover-opacity: 0
+    - --button-card-ripple-pressed-opacity: 0
+  custom_fields:
+    guidance:
+      - min-width: 0
+      - width: 100%
+custom_fields:
+  guidance: |
+    [[[
+{indent(header, "      ")}
+    ]]]
+'''
+
+
+def render(source: str, feed_id: str, binding: str) -> str:
+    """Preserve the original native chips, reason, history, and all sibling cards."""
     marker = "      name: Current Air Control\n"
     if source.count(marker) != 1:
         raise ValueError("Expected one Current Air Control card")
@@ -29,14 +82,7 @@ def render(source: str, feed_id: str, binding: str) -> str:
             raise ValueError("Current Air Control template has changed")
         return text.replace(old, new, 1)
 
-    header = (_UI / "ventilation_header.js").read_text(encoding="utf-8")
-    history = (_UI / "ventilation_history.js").read_text(encoding="utf-8")
-    header = header.replace("__HI_HISTORY__", history)
-    markup = (_UI / "ventilation_dialog.html").read_text(encoding="utf-8")
-    header = header.replace("__HI_MARKUP__", json.dumps(markup, ensure_ascii=False))
-    image = base64.b64encode((_UI.parent / "brand" / "logo.png").read_bytes()).decode("ascii")
-    header = header.replace("__HI_LOGO__", image).replace("__HI_FEED__", json.dumps(feed_id))
-    header = header.replace("__HI_BINDING__", json.dumps(binding))
+    header = render_header(feed_id, binding)
     start = card.index("        summary_open: |\n")
     stop = card.index("        summary: |\n", start)
     card = card[:start] + "        air_header: |\n          [[[\n" + indent(header, "            ") + "          ]]]\n" + card[stop:]

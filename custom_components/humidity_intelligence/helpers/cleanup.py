@@ -12,6 +12,7 @@ _GENERATED_UI_LAYOUTS = (
     "v1_mobile",
     "v2_mobile",
     "v2_tablet",
+    "ventilation_mini",
     "view_cards_button",
 )
 RELEASE_CHECK_CARD_BASE = "humidity_intelligence_v205_release_check_cards"

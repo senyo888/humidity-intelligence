@@ -61,7 +61,7 @@
       },
       "telemetry_add": {
         "title": "Add sensor",
-        "description": "Add a humidity, temperature or air-quality sensor.\n\nExisting sensors:\n{existing}\n\nHome Assistant setup assistance:\n{setup_assist}\n\nKeep sensor changes keeps this edit in the current session. Cancel opens the close confirmation. Choose Keep editing there to return to this form with your entered values, or close to discard the unsaved session.",
+        "description": "Add a humidity, temperature or air-quality sensor.\n\nExisting sensors:\n{existing}\n\nHome Assistant setup assistance:\n{setup_assist}\n\nKeep sensor changes keeps this edit in the current session. Back to Sensors without adding discards this sensor draft. Cancel opens the close confirmation. Choose Keep editing there to return to this form with your entered values, or close to discard the unsaved session.",
         "data": {
           "action": "Action",
           "entity_id": "Sensor entity",
@@ -411,7 +411,7 @@
       },
       "ventilation_guidance": {
         "title": "Ventilation guidance",
-        "description": "Select temperature and humidity from the same outdoor exposure. HI includes existing and future rooms unless excluded. A comparison needs documented sample times, exposure and instrument uncertainty.",
+        "description": "Select temperature and humidity from the same outdoor exposure. HI includes existing and future rooms unless excluded. A comparison needs documented sample times, exposure and instrument uncertainty.\n\nKeep guidance settings returns to Sensors. Add your first indoor sensor or continue setup with your existing sensors.",
         "data": {
           "action": "Action",
           "temperature": "Outdoor temperature",
@@ -559,7 +559,7 @@
       },
       "options_telemetry_add": {
         "title": "Add sensor",
-        "description": "Add a sensor for HI to use.\n\nConfigured sensors:\n{telemetry_summary}\n\nHome Assistant setup assistance:\n{setup_assist}\n\nKeep sensor changes keeps this edit in the current session. Cancel opens the close confirmation. Choose Keep editing there to return to this form with your entered values, or close to discard the unsaved session.",
+        "description": "Add a sensor for HI to use.\n\nConfigured sensors:\n{telemetry_summary}\n\nHome Assistant setup assistance:\n{setup_assist}\n\nKeep sensor changes keeps this edit in the current session. Back to Sensors without adding discards this sensor draft. Cancel opens the close confirmation. Choose Keep editing there to return to this form with your entered values, or close to discard the unsaved session.",
         "data": {
           "action": "Action",
           "entity_id": "Sensor entity",
@@ -936,7 +936,7 @@
       },
       "ventilation_guidance": {
         "title": "Ventilation guidance",
-        "description": "Select temperature and humidity from the same outdoor exposure. HI includes existing and future rooms unless excluded. A comparison needs documented sample times, exposure and instrument uncertainty.",
+        "description": "Select temperature and humidity from the same outdoor exposure. HI includes existing and future rooms unless excluded. A comparison needs documented sample times, exposure and instrument uncertainty.\n\nKeep guidance settings returns to Settings. Choose Save changes there to apply your edits.",
         "data": {
           "action": "Action",
           "temperature": "Outdoor temperature",

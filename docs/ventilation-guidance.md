@@ -7,15 +7,18 @@ humidity from one co-located outdoor instrument. Confirm whole-house coverage
 only if that exposure represents the incoming air for the whole house.
 
 HI includes existing and future rooms from your indoor mappings. Select any
-exceptions under **Rooms to exclude**. **Keep guidance settings** returns to
-Sensors. Finish the normal setup or options flow to save. The guidance form's
-Back action discards that form's edits. To withdraw the feature, choose **Turn
-off ventilation guidance** and finish the options flow.
+exceptions under **Rooms to exclude**. On an existing installation, choose
+**Keep guidance settings**, then **Save changes** on the main Settings page.
+During first setup, keeping guidance returns to Sensors. Add your first indoor
+sensor if needed, then continue the setup wizard. If you open **Add sensor**
+by mistake, **Back to Sensors without adding** keeps earlier edits in the
+session. The guidance form's Back action discards that form's edits. To turn
+guidance off, choose **Turn off ventilation guidance**, then **Save changes**.
 
 ## Reading the dashboard
 
 Use a fresh V2 Mobile or Tablet Manual-card export to see the centred logo,
-house-wide airing advice, a short explanation and the current humidity target. Tap the logo for
+airing advice, a short explanation and the current humidity target. Tap the logo for
 **Whole house**, then choose a room. On narrow screens, the guidance headline
 stays above the round graph. Tap it to read the explanation. Below **Calculation
 and sample evidence**, expand **Compare room options** or **System effort** to
@@ -26,6 +29,24 @@ sample evidence, the dialog can still label its values as last reported. The
 comfort circle represents the active temperature and humidity target bands. House
 readings come from HI's native house averages. The room selector retains eligible
 rooms if a different room loses its readings.
+
+An active HI alert turns the logo red. Otherwise, the first applicable colour
+in the table wins. When the advice applies to only some rooms, the logo names
+how many. Open **Whole house** for the coverage and choose a room for its verdict.
+
+| Colour | What the qualified readings say |
+| --- | --- |
+| Gold | Opening windows may help move humidity towards target. Check outdoor conditions. |
+| Blue | Humidity is on target and airing can wait. |
+| Rust | Opening windows could move humidity away from target. |
+| Frosted grey | HI is waiting for a clear comparison or a current control decision. |
+
+Press and hold the logo on Mobile, Tablet or the mini-card, then release to
+pause airing advice for this HI installation. Repeat to resume. The same action is available as a
+button in the full panel. The pause is shared across dashboards and survives
+a restart. Readings and history remain available. A paused logo is pink-purple.
+If you pause during an alert, the card explains that the logo stays red until
+the alert clears, then turns pink-purple.
 
 Tap the round graph to open the indoor target and its key on their own. Closing
 this view returns to the same room on the full page. On the ventilation mini-card,
@@ -63,10 +84,14 @@ A missing role directs you to guidance setup. A mapped provider with missing
 sample details, stale readings or unavailable values identifies the affected
 measurement and rooms. Open the detail to see what needs attention.
 
-Once enabled, window advice stays available in Manual and Alert-only. You decide
+Once enabled, window advice stays available during normal zone extraction,
+an air-quality response, Manual and Alert-only. You decide
 whether to open a window. Manual keeps its usual equipment controls. Alert-only
-needs no Manual switch. CO emergencies and active priority alerts take precedence,
-and stale readings still withhold the affected comparison. Status and measurement chips still open
+needs no Manual switch. HI continues to control its equipment from its own
+readings. During a moisture alert, the panel can offer a short airing for the
+affected room when its fresh measurements support drying. Check outdoor air
+quality and opening conditions first. During a CO emergency, follow the CO
+alert. Stale readings withhold the affected comparison. Status and measurement chips still open
 the native HI snapshot, recorded reason and history. Holding a chip opens Home
 Assistant more-info. System, Manual and Outputs retain their existing actions.
 V1 retains its native layout and reports indoor humidity relative to target.

@@ -3,8 +3,18 @@
   #logo { display:block; width:61.6px; height:61.6px; margin:auto; padding:0; border:0; border-radius:50%; background:transparent; cursor:pointer; touch-action:pan-y; -webkit-tap-highlight-color:transparent; }
   #logo:focus, #logo:active { outline:none; box-shadow:none; background:transparent; }
   #logo img { display:block; width:100%; height:100%; object-fit:contain; pointer-events:none; }
-  :host([tone="adverse"]) #logo img, :host([tone="adverse"]) .hi-window-mark { filter:sepia(.8) saturate(1.5); }
-  :host([tone="uncertain"]) #logo img, :host([tone="uncertain"]) .hi-window-mark { filter:grayscale(.85); }
+  :host([tone="gold"]) :is(#logo img,.hi-window-mark) { filter:sepia(1) saturate(2.4); }
+  :host([tone="rust"]) :is(#logo img,.hi-window-mark) { filter:sepia(1) saturate(3) hue-rotate(330deg) brightness(.9); }
+  :host([tone="red"]) :is(#logo img,.hi-window-mark) { filter:sepia(1) saturate(6) hue-rotate(310deg); }
+  :host([tone="grey"]) :is(#logo img,.hi-window-mark) { filter:grayscale(1); }
+  :host([tone="purple"]) :is(#logo img,.hi-window-mark) { filter:sepia(1) saturate(3.2) hue-rotate(255deg); }
+  #logo { -webkit-touch-callout:none; user-select:none; }
+  .hi-pause-notice { position:fixed; inset:auto 0 max(20px,env(safe-area-inset-bottom)); margin:0 auto; box-sizing:border-box;
+    width:max-content; max-width:min(420px,calc(100vw - 24px)); padding:12px 16px; border:1px solid #776580;
+    border-radius:14px; background:#292033; color:#fbf2ff; font:500 15px/1.45 system-ui; pointer-events:none; }
+  .hi-pause-controls { margin:10px 0 0; font-size:13px; color:var(--sub); }
+  .hi-pause-controls p { margin:5px 0; }
+  .hi-pause-button { min-height:44px; border:1px solid var(--seam); border-radius:12px; background:#233b45; color:var(--ink); padding:5px 12px; }
   #logo:not([data-pointer-focus]):focus-visible { filter:drop-shadow(0 0 2px white) drop-shadow(0 0 3px #d8e6e4); }
   @media (prefers-reduced-motion:no-preference) {
     @keyframes hi-logo-bounce { 45% { transform:translateY(-2px) scale(1.035); } }
@@ -138,7 +148,7 @@
   .hi-quick .hi-window { position:relative; padding:28px 16px 12px; }
   .hi-quick .hi-zoom { display:none; }
   .hi-quick .hi-pair { border-bottom:0; }
-  .hi-close-quick { position:absolute; right:4px; top:1px; z-index:1; width:44px; height:44px; background:transparent; border:0; color:var(--sub); border-radius:50%; font-size:24px; }
+  .hi-close-quick { position:absolute; right:8px; top:6px; z-index:1; width:44px; height:44px; background:transparent; border:0; color:var(--sub); border-radius:50%; font-size:24px; }
   .hi-trends { border-top:1px solid var(--seam); margin-top:6px; }
   .hi-trends summary { padding:5px 0; font-weight:550; }
   .hi-trends section { margin-top:8px; padding:14px clamp(8px,2vw,16px); background:linear-gradient(153deg,#213e48,#122833 77%); border:1px solid var(--seam); border-radius:15px; }
@@ -162,6 +172,7 @@
   <p class="face"><strong id="caption"></strong></p><p class="face secondary" id="source"></p>
   <p class="face secondary" id="target"><span class="target-qualifier">Humidity </span><span class="target-noun">target</span> · <span id="target-value"></span></p>
 </div>
+<div class="hi-pause-notice" role="status" aria-live="polite" popover="manual"></div>
 
 <dialog id="hi-full" aria-labelledby="heading">
   <div class="hi-window">
@@ -173,6 +184,7 @@
       <strong id="hi-guidance-status" class="scope hi-fold-title" data-field="scope" aria-live="polite"></strong>
       <button class="hi-fold-toggle" type="button" aria-labelledby="hi-guidance-status" aria-controls="hi-guidance-reason" aria-expanded="false"></button>
       <p id="hi-guidance-reason" class="reason hi-fold-body" data-field="reason"></p>
+      <p data-field="correction" hidden></p>
     </section>
     <div class="hi-body"><div class="hi-readings">
       <div class="hi-target-view"><div class="hi-plot-wrap"><div class="hi-lens" role="img" aria-label="Reported temperature and humidity against the indoor target">
@@ -208,6 +220,8 @@
         </div>
       </section>
     </div></div>
+    <div class="hi-pause-controls"><button type="button" class="hi-pause-button">Pause airing advice</button>
+      <p data-field="pauseNote" role="status"></p></div>
     <details class="hi-trends">
       <summary>Graphs</summary>
       <section aria-label="Recorded house and outdoor readings">

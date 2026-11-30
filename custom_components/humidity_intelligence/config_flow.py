@@ -204,10 +204,11 @@ def _save_cancel_options(save_label: str) -> List[SelectOptionDict]:
     ]
 
 
-def _save_preview_cancel_options(save_label: str) -> List[SelectOptionDict]:
+def _add_sensor_actions() -> List[SelectOptionDict]:
     return [
-        SelectOptionDict(value=FORM_ACTION_SAVE, label=save_label),
+        SelectOptionDict(value=FORM_ACTION_SAVE, label="Keep sensor changes"),
         SelectOptionDict(value=FORM_ACTION_PREVIEW, label="Preview HA suggestion"),
+        SelectOptionDict(value="back", label="Back to Sensors without adding"),
         SelectOptionDict(value=FORM_ACTION_CANCEL, label="Cancel"),
     ]
 
@@ -637,6 +638,9 @@ class HumidityIntelligenceConfigFlow(VentilationGuidanceEditor, VocIndexEditor, 
     def _sensor_editor_context(self):
         return self._data, self._data, self.async_step_telemetry
 
+    async def _async_leave_ventilation_guidance(self):
+        return await self.async_step_telemetry()
+
     async def async_step_telemetry(self, user_input: Optional[Dict[str, Any]] = None):
         """Menu for telemetry sensors."""
         if user_input is not None:
@@ -665,7 +669,7 @@ class HumidityIntelligenceConfigFlow(VentilationGuidanceEditor, VocIndexEditor, 
         options.append(SelectOptionDict(value="back", label="Back to operating schedule and limits"))
 
         schema = vol.Schema({
-            vol.Required("action", default="add"): selector.SelectSelector(
+            vol.Required("action", default="done" if self._telemetry else "add"): selector.SelectSelector(
                 selector.SelectSelectorConfig(
                     options=options,
                     mode=selector.SelectSelectorMode.LIST,
@@ -687,6 +691,8 @@ class HumidityIntelligenceConfigFlow(VentilationGuidanceEditor, VocIndexEditor, 
         preview_only = _is_setup_assist_preview_input(user_input)
         if user_input is not None:
             action = user_input.get("action", FORM_ACTION_SAVE)
+            if action == "back":
+                return await self.async_step_telemetry()
             if action == FORM_ACTION_CANCEL:
                 return await self._async_show_cancel_confirm("telemetry_add", user_input)
 
@@ -725,7 +731,7 @@ class HumidityIntelligenceConfigFlow(VentilationGuidanceEditor, VocIndexEditor, 
         schema = vol.Schema({
             vol.Optional("action", default=FORM_ACTION_SAVE): selector.SelectSelector(
                 selector.SelectSelectorConfig(
-                    options=_save_preview_cancel_options("Keep sensor changes"),
+                    options=_add_sensor_actions(),
                     mode=selector.SelectSelectorMode.LIST,
                 )
             ),
@@ -2183,6 +2189,9 @@ class HumidityIntelligenceOptionsFlow(VentilationGuidanceEditor, VocIndexEditor,
     def _sensor_editor_context(self):
         return self._effective_config(), self._options, self.async_step_options_telemetry
 
+    async def _async_leave_ventilation_guidance(self):
+        return await self.async_step_init()
+
     async def async_step_options_telemetry(self, user_input: Optional[Dict[str, Any]] = None):
         """Manage telemetry sensors in post-configuration options."""
         telemetry = list(self._section("telemetry", []))
@@ -2206,7 +2215,7 @@ class HumidityIntelligenceOptionsFlow(VentilationGuidanceEditor, VocIndexEditor,
             options.append(SelectOptionDict(value="manage", label="Edit or delete sensor"))
         options.append(SelectOptionDict(value="done", label="Back to settings"))
         schema = vol.Schema({
-            vol.Required("action", default="add"): selector.SelectSelector(
+            vol.Required("action", default="done"): selector.SelectSelector(
                 selector.SelectSelectorConfig(
                     options=options,
                     mode=selector.SelectSelectorMode.LIST,
@@ -2228,6 +2237,8 @@ class HumidityIntelligenceOptionsFlow(VentilationGuidanceEditor, VocIndexEditor,
 
         if user_input is not None:
             action = user_input.get("action", FORM_ACTION_SAVE)
+            if action == "back":
+                return await self.async_step_options_telemetry()
             if action == FORM_ACTION_CANCEL:
                 return await self._async_show_options_cancel_confirm("options_telemetry_add", user_input)
 
@@ -2272,7 +2283,7 @@ class HumidityIntelligenceOptionsFlow(VentilationGuidanceEditor, VocIndexEditor,
         schema = vol.Schema({
             vol.Optional("action", default=FORM_ACTION_SAVE): selector.SelectSelector(
                 selector.SelectSelectorConfig(
-                    options=_save_preview_cancel_options("Keep sensor changes"),
+                    options=_add_sensor_actions(),
                     mode=selector.SelectSelectorMode.LIST,
                 )
             ),

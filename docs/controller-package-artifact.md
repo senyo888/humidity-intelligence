@@ -16,8 +16,8 @@ approval.
 - Package contract: `hi-package-public-v20-conventional-1` for V2.0;
   `hi-package-public-v21-conventional-1` for V2.1.0 through V2.1.2 beta/rc/stable
   and the exact versions `2.1.3-beta.1`, `2.1.3-rc.1` and `2.1.3`.
-  The `2.2.0-beta.1` candidate uses `hi-package-public-v22-conventional-1`.
-  It includes the outdoor observer and its shared card renderer. External
+  The `2.2.0-beta.1` and `2.2.0-beta.2` candidates use `hi-package-public-v22-conventional-1`.
+  Both include the outdoor observer and its shared card renderer. Beta 2 also requires the standalone mini-card. External
   consumers must recognize that contract to accept the artifact.
 - Provenance subject: the strict `artifact-manifest.json` produced from the exact
   workflow commit

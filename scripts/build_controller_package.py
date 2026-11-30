@@ -32,6 +32,7 @@ V22_GUIDANCE_FILES = V22_OUTDOOR_FILES | {
     "ui/ventilation_card.py", "ui/ventilation_dialog.html",
     "ui/ventilation_header.js", "ui/ventilation_history.js",
 }
+V22_BETA2_GUIDANCE_FILES = V22_GUIDANCE_FILES | {"ui/ventilation_mini.js"}
 DOMAIN = "humidity_intelligence"
 MAX_PACKAGE_BYTES = 16_777_216
 SAFE_FILE_MODES = {"100644", "100755"}
@@ -211,7 +212,7 @@ def _write_new_file(path: Path, content: bytes) -> None:
 
 def _contract_for_version(version: str) -> str:
     """Select the public package contract for an admitted manifest version."""
-    if version == "2.2.0-beta.1":
+    if version in {"2.2.0-beta.1", "2.2.0-beta.2"}:
         return V22_CONTRACT_ID
     if SEMANTIC_VERSION.fullmatch(version) and version.startswith("2.0."):
         return CONTRACT_ID
@@ -307,10 +308,11 @@ def build_package(repository: Path, commitish: str, output: Path) -> dict[str, o
         contract_id = _contract_for_version(manifest_version)
 
         if contract_id == V22_CONTRACT_ID:
-            missing = sorted(V22_GUIDANCE_FILES - selected_paths)
+            required = V22_BETA2_GUIDANCE_FILES if manifest_version == "2.2.0-beta.2" else V22_GUIDANCE_FILES
+            missing = sorted(required - selected_paths)
             if missing:
                 raise PackageBuildError(f"Required guidance file is missing: {missing[0]}")
-        elif V22_GUIDANCE_FILES & selected_paths:
+        elif V22_BETA2_GUIDANCE_FILES & selected_paths:
             raise PackageBuildError("Guidance files require the V2.2 package contract")
 
         package_hash = _package_hash(package_files)

@@ -99,6 +99,94 @@ class NativeCancelTests(unittest.IsolatedAsyncioTestCase):
         flow.hass = self.hass
         return flow
 
+    def outdoor_pair(self):
+        registry = entity_registry.async_get(self.hass)
+        return {role: registry.async_get_or_create('sensor', 'example', 'outside_' + role)
+                for role in ('temperature', 'humidity')}
+
+    async def test_guidance_options_exit_and_save_without_adding_an_indoor_sensor(self):
+        from homeassistant import config_entries
+
+        sensors = self.outdoor_pair()
+        station = {role: record.entity_id for role, record in sensors.items()}
+        entry = ConfigEntry(domain='humidity_intelligence', version=1, minor_version=1,
+            title='Example HI', source='user', unique_id=None, discovery_keys=MappingProxyType({}),
+            subentries_data=[], data={'telemetry': [self.sensor]}, options={'custom_target_low': 48})
+        manager = self.hass.config_entries
+        manager._entries[entry.entry_id] = entry
+        for action in ('save', 'back', 'disable'):
+            with self.subTest(action=action):
+                before = dict(entry.options)
+                with patch.object(config_entries, '_async_get_flow_handler',
+                                  return_value=config_flow.HumidityIntelligenceConfigFlow):
+                    root = await manager.options.async_init(entry.entry_id)
+                post = partial(manager.options.async_configure, root['flow_id'])
+                await post({'next_step_id': 'options_sensors'})
+                await post({'action': 'ventilation_guidance'})
+                if action == 'save':
+                    invalid = await post({'temperature': station['temperature']})
+                    self.assertIn('humidity', invalid['errors'])
+                settings = await post(station if action == 'save' else {'action': action})
+                self.assertEqual(settings['step_id'], 'init')
+                self.assertIn('options_done', settings['menu_options'])
+                await post({'next_step_id': 'options_sensors'})
+                await post({'action': 'add'})
+                self.assertIn('entity_id', (await post({}))['errors'])
+                sensors_menu = await post({'action': 'back'})
+                self.assertEqual(sensors_menu['step_id'], 'options_telemetry')
+                settings = await post({})
+                self.assertEqual(settings['step_id'], 'init')
+                self.assertEqual(dict(entry.options), before)
+                self.assertEqual((await post({'next_step_id': 'options_done'}))['type'], 'create_entry')
+                guidance = entry.options['ventilation_guidance']
+                if action == 'disable':
+                    self.assertEqual(guidance, {})
+                else:
+                    self.assertEqual(guidance['temperature'], sensors['temperature'].id)
+                    self.assertEqual(guidance['humidity'], sensors['humidity'].id)
+                self.assertEqual(entry.options['custom_target_low'], 48)
+                self.assertEqual(entry.data['telemetry'], [self.sensor])
+                self.assertNotIn('telemetry', entry.options)
+
+    async def test_first_setup_keeps_guidance_until_first_sensor_and_final_save(self):
+        from homeassistant import config_entries
+
+        sensors = self.outdoor_pair()
+        station = {role: record.entity_id for role, record in sensors.items()}
+        manager = self.hass.config_entries
+        with patch.object(config_entries, '_async_get_flow_handler',
+                          return_value=config_flow.HumidityIntelligenceConfigFlow):
+            welcome = await manager.flow.async_init('humidity_intelligence', context={'source': 'user'})
+        post = partial(manager.flow.async_configure, welcome['flow_id'])
+        await post({})
+        await post({})
+        await post({'action': 'ventilation_guidance'})
+        picker = await post(station)
+        self.assertEqual(picker['step_id'], 'telemetry')
+        self.assertEqual(picker['data_schema']({})['action'], 'add')
+        await post({})
+        picker = await post({'action': 'back'})
+        self.assertEqual(picker['step_id'], 'telemetry')
+        await post({'action': 'add'})
+        picker = await post({'action': 'save', 'entity_id': self.sensor['entity_id'],
+                             'sensor_type': 'humidity', 'room': self.sensor['room']})
+        self.assertEqual(picker['data_schema']({})['action'], 'done')
+        await post({'action': 'ventilation_guidance'})
+        self.assertEqual((await post({}))['step_id'], 'telemetry')
+        self.assertEqual((await post({}))['step_id'], 'zones')
+        await post({'next_step_id': 'zones_done'})
+        await post({'next_step_id': 'humidifiers_done'})
+        await post({})
+        await post({'next_step_id': 'alerts_done'})
+        # Entry loading is outside the wizard. Keep the real HA entry creation.
+        with patch.object(manager, 'async_setup', return_value=True):
+            finished = await post({})
+        self.assertEqual(finished['type'], 'create_entry')
+        saved = finished['result'].data
+        self.assertEqual([row['entity_id'] for row in saved['telemetry']], [self.sensor['entity_id']])
+        for role, record in sensors.items():
+            self.assertEqual(saved['ventilation_guidance'][role], record.id)
+
     async def test_zone_thresholds_share_the_selected_zone_and_wait_for_final_save(self):
         from homeassistant import config_entries
 

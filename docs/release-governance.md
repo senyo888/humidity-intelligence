@@ -34,12 +34,12 @@ House review must assess these authority boundaries as well as internal consiste
 
 ## Canonical Version Model
 
-- `2.2.0-beta.1` is the V2.2 Beta 1 source candidate. **UI revision advanced**
-  from published `v2.1.3` (revision 27) to revision 34 on both V2 layouts.
-  Revision 34 fits the three logo lines to narrow cards across system fonts.
-  Both layouts supersede revisions 1–33
-  and retain stamp schema 1 and generator contract 1. The admin release check
-  and package builder admit this exact prerelease. [Beta notes](releases/v2.2.0-beta.1.md)
+- `2.2.0-beta.2` is the current source candidate. **UI revision advanced** from
+  the Beta 1 trial's revision 34 and the checkout's revision 35 to revision 36
+  for shared airing pause and alert-specific guidance. Both V2 layouts supersede
+  revisions 1–35. Stamp schema and generator contract remain 1. The controller
+  package builder and admin release check accept both exact beta versions.
+  [Beta 2 compatibility and upgrade](releases/v2.2.0-beta.2.md)
 
 - `2.1.3`: **UI revision advanced** against revision-26 Stable staging source `5dd67edfa00cc6c6040f83e8988518e59679d5bc`. Mobile and Tablet advance to revision 27 for AQ outage display, history recovery and accessible VOC preference recovery. Both supersede revisions 1–26, with stamp schema 1 and generator contract 1. Stable also corrects zone and AQ activation and legacy Options editing. The package builder and admin release check admit the exact Stable version. Published Stable at the preparation checkpoint is v2.1.2. [Stable source and upgrade guidance](releases/v2.1.3.md).
 
@@ -82,7 +82,7 @@ must remain aligned with the
 `custom_components/humidity_intelligence/manifest.json` version contained in the
 published GitHub Release/tag.
 
-Current Stable is **[v2.1.2](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.1.2)**,
+The preceding Stable release was **[v2.1.2](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.1.2)**,
 published on 8 November 2026 at 21:52:07 UTC. Its tag resolves to
 `7b578f5e1c862a798f9f7d90a0ea9b1c86c06c05`. The verified 80-file asset has SHA-256
 `e0460d79d673e0e21e5d0490044abbfaf133e68e819d5e1a8583bbc18155b407`.

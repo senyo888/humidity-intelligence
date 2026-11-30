@@ -175,6 +175,8 @@ class HIAutomationEngine:
         self._evaluate_pending = False
         self.guidance_sources: tuple[str, ...] = ()
         self._guidance_evaluated_inputs: tuple | None = None
+        self.guidance_alert_sources: tuple[tuple[str, str, str], ...] = ()
+        self._cycle_alert_sources: tuple[tuple[str, str, str], ...] = ()
         self._stopped = False
         self._humidifier_lane_demand: Dict[str, bool] = {}
         self._humidifier_output_records: Dict[str, Dict[str, Any]] = {}
@@ -387,6 +389,7 @@ class HIAutomationEngine:
     async def _evaluate(self) -> None:
         """Apply the highest-priority eligible control lane and refresh runtime telemetry."""
         inputs = self._guidance_control_inputs()
+        self._cycle_alert_sources = ()
         data = self.hass.data.get(DOMAIN, {}).get(self.entry.entry_id, {})
         previous_reason = data.get("runtime_display_reason")
         try:
@@ -635,8 +638,10 @@ class HIAutomationEngine:
             if self.guidance_sources:
                 reason = data.get("runtime_display_reason")
                 completed = inputs if reason is not None and reason is not previous_reason else None
-                if completed != self._guidance_evaluated_inputs:
+                alerts = self._cycle_alert_sources if completed is not None else ()
+                if completed != self._guidance_evaluated_inputs or alerts != self.guidance_alert_sources:
                     self._guidance_evaluated_inputs = completed
+                    self.guidance_alert_sources = alerts
                     # Identical reason text may generate no HA state-change event.
                     notify = data.get("ventilation_guidance_evaluated")
                     if callable(notify):
@@ -1113,6 +1118,8 @@ class HIAutomationEngine:
 
     def _record_alert_resolution(self, details: List[Dict[str, Any]]) -> None:
         data = self.hass.data.setdefault(DOMAIN, {}).setdefault(self.entry.entry_id, {})
+        if self.guidance_sources:
+            self._cycle_alert_sources = tuple(_alert_identity(detail) for detail in details)
         if not details:
             data["active_alert_context"] = "None"
             data["alert_telemetry"] = []
@@ -2974,11 +2981,12 @@ class HIAutomationEngine:
             if self._cfg("ventilation_guidance", {}) and self.alert_handling_enabled:
                 candidates = self._configured_alert_details()
                 candidates.extend(self._inferred_alert_details(candidates))
+                self._cycle_alert_sources = tuple(_alert_identity(detail) for detail in candidates)
                 if candidates:
                     first = min(candidates, key=lambda item: item["priority"])
                     label = self._presentation_label(first["companion"], "Environmental alert")
                     lines.append(ReasonLine("notice", "safety", "alert.manual_observation", "observed",
-                                            f"{label}. Window advice is paused while this alert is active."))
+                                            f"{label}. HI is observing the alert while Manual is on."))
         else:
             headline = "Automatic control disabled"
             family = "disabled"

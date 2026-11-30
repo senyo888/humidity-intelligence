@@ -1,9 +1,12 @@
 # Humidity Intelligence V2 UI
 
-V2.2 Beta 1 exports Mobile and Tablet at revision **34**, with stamp schema
+V2.2 Beta 2 exports Mobile and Tablet at revision **36**, with stamp schema
 **1** and generator contract **1**. Narrow cards use **Target** for the
-humidity target and keep all three logo lines visible. To update saved cards at revision 33 or earlier,
+humidity target and keep all three logo lines visible. The logo reflects active alerts
+and qualified room advice. To update saved cards at revision 35 or earlier,
 refresh the mappings, export each layout and replace the complete saved card.
+When guidance is enabled, the `ventilation_mini` export shares the same pause
+and alert messages. Its logo opens the compact graph and its body opens full guidance.
 See [Ventilation guidance](../../../docs/ventilation-guidance.md).
 
 Both v2.1.3 layouts use revision **27**, stamp schema **1** and generator

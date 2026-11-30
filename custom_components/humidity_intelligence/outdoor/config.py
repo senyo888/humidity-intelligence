@@ -46,7 +46,7 @@ class VentilationGuidanceEditor:
         return bool(source and source.id in (section.get("temperature"), section.get("humidity")))
 
     async def async_step_ventilation_guidance(self, user_input=None):
-        config, pending, back = self._sensor_editor_context()
+        config, pending, _ = self._sensor_editor_context()
         saved = config.get(SECTION) or {}
         rows = config.get("telemetry", [])
         rooms = inventory(rows)
@@ -68,10 +68,10 @@ class VentilationGuidanceEditor:
         if user_input is not None:
             action = user_input.get("action")
             if action == "back":
-                return await back()
+                return await self._async_leave_ventilation_guidance()
             if action == "disable":
                 pending[SECTION] = {}
-                return await back()
+                return await self._async_leave_ventilation_guidance()
             indoor = {row.get("entity_id") for row in rows}
             station = {}
             for role in ROLES:
@@ -105,7 +105,7 @@ class VentilationGuidanceEditor:
                     "representative": user_input.get("representative") is True,
                     EFFORT_VIEWS: system_effort_views({**saved, **user_input}),
                 }
-                return await back()
+                return await self._async_leave_ventilation_guidance()
 
         fields = {vol.Required("action", default="save"): selector.SelectSelector(selector.SelectSelectorConfig(
             options=[{"value": "save", "label": "Keep guidance settings"},

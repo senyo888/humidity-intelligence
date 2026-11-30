@@ -73,6 +73,8 @@ def main():
     wiring = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(wiring)
     layouts = {}
+    assert "ventilation_mini" not in cards
+    layouts["ventilation_mini"] = yaml.safe_load(guidance_cards["ventilation_mini"])
     for name in ('v2_mobile', 'v2_tablet'):
         layouts[name] = yaml.safe_load(cards[name])
         layouts[name + '_guidance'] = yaml.safe_load(guidance_cards[name])
@@ -116,6 +118,7 @@ def main():
                       'custom_components/humidity_intelligence/ui/ventilation_card.py',
                       'custom_components/humidity_intelligence/ui/ventilation_header.js',
                       'custom_components/humidity_intelligence/ui/ventilation_history.js',
+                      'custom_components/humidity_intelligence/ui/ventilation_mini.js',
                       'custom_components/humidity_intelligence/ui/ventilation_dialog.html',
                       'custom_components/humidity_intelligence/ui/cards/v2_mobile.yaml',
                       'custom_components/humidity_intelligence/ui/cards/v2_tablet.yaml',

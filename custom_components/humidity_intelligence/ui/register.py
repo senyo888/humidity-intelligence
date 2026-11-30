@@ -382,6 +382,23 @@ async def async_register_cards(hass: HomeAssistant, entry_id: str, mapping: Dict
         if not mapping.get(placeholder)
     ]
     unresolved_by_card: Dict[str, List[str]] = {}
+    guidance_enabled = entry and _entry_section(entry, "ventilation_guidance", {})
+    guidance_feed = None
+    mini_card = None
+    if guidance_enabled:
+        try:
+            from .ventilation_card import render, render_mini
+
+            registry = er.async_get(hass)
+            guidance_feed = registry.async_get_entity_id("sensor", DOMAIN, f"hi_{entry_id}_ventilation_guidance")
+            mode = registry.async_get_entity_id("sensor", DOMAIN, f"hi_{entry_id}_air_control_mode")
+            if not guidance_feed:
+                raise ValueError("The entry has no registered guidance sensor")
+            mini_card = await hass.async_add_executor_job(
+                render_mini, guidance_feed, ui_revision["entry"], mode
+            )
+        except Exception as exc:
+            _LOGGER.warning("Ventilation mini-card unavailable: %s", exc)
     for name, path in card_files.items():
         try:
             content = await hass.async_add_executor_job(path.read_text, "utf-8")
@@ -428,14 +445,11 @@ async def async_register_cards(hass: HomeAssistant, entry_id: str, mapping: Dict
         content = _prune_empty_card_lists(content)
 
         guidance_rendered = True
-        if name in {"v2_mobile", "v2_tablet"} and entry and _entry_section(entry, "ventilation_guidance", {}):
+        if name in {"v2_mobile", "v2_tablet"} and guidance_enabled:
             try:
-                from .ventilation_card import render
-
-                feed = er.async_get(hass).async_get_entity_id("sensor", DOMAIN, f"hi_{entry_id}_ventilation_guidance")
-                if not feed:
+                if not guidance_feed:
                     raise ValueError("The entry has no registered guidance sensor")
-                content = await hass.async_add_executor_job(render, content, feed, ui_revision["entry"])
+                content = await hass.async_add_executor_job(render, content, guidance_feed, ui_revision["entry"])
             except Exception as exc:
                 guidance_rendered = False
                 _LOGGER.warning("Using native Current Air Control in %s: %s", name, exc)
@@ -501,6 +515,8 @@ async def async_register_cards(hass: HomeAssistant, entry_id: str, mapping: Dict
             ui_revision["layouts"][name] = revision_target
         cards[name] = content
 
+    if mini_card is not None:
+        cards["ventilation_mini"] = mini_card
     hass.data.setdefault(DOMAIN, {}).setdefault(entry_id, {})
     hass.data[DOMAIN][entry_id]["level_labels"] = level_labels
     hass.data[DOMAIN][entry_id]["unresolved_placeholders_by_card"] = unresolved_by_card
