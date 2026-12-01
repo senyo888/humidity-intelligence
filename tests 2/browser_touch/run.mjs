@@ -65,12 +65,13 @@ for(const engine of (process.env.BROWSERS||'chromium,webkit').split(',')){
  for(const [layout,width,height] of [['v2_mobile',390,844],['v2_tablet',1024,1366]]){
   const context=await browser.newContext({viewport:{width,height},isMobile:true,hasTouch:true,userAgent:engine==='webkit'?`Mozilla/5.0 (${layout==='v2_tablet'?'iPad':'iPhone'}; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1`:'Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36'});
   await context.route('**/*',route=>route.request().url().startsWith(origin)?route.continue():route.abort());
-  const page=await context.newPage();page.setDefaultTimeout(7000);await page.clock.install();page.on('pageerror',error=>console.error('BROWSER '+error.message));const prefix=engine+'/'+layout;
+  const page=await context.newPage();page.setDefaultTimeout(7000);page.on('pageerror',error=>console.error('BROWSER '+error.message));const prefix=engine+'/'+layout;
   if (layout==='v2_mobile') await check(prefix+'/ventilation-safe-area', async () => {
-    await open(page, 'ventilation_mini');
-    try { await checkVentilationSafeArea(page); }
+    try { await checkVentilationSafeArea(page, open); }
     finally { await page.setViewportSize({width,height}); }
   },page);
+  // Safe-area taps use the browser's real rendering clock. Later cases advance HI's timers.
+  await page.clock.install();
   await check(prefix+'/ventilation-mini', async () => {
     await open(page, 'ventilation_mini');
     await checkVentilationMini(page, engine, layout, touchGesture);
