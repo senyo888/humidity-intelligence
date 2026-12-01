@@ -8,7 +8,6 @@
   :host([tone="rust"]) .hi-logo-art { filter:sepia(1) saturate(3) hue-rotate(330deg) brightness(.9); }
   :host([tone="red"]) .hi-logo-art { background:#ef4444; forced-color-adjust:none;
     -webkit-mask:var(--hi-logo-image) center / contain no-repeat; mask:var(--hi-logo-image) center / contain no-repeat; }
-  :host([tone="red"][data-native-alert]) .hi-logo-art { background-color:#f05252; }
   :host([tone="grey"]) .hi-logo-art { filter:grayscale(1); }
   :host([tone="purple"]) .hi-logo-art { filter:sepia(1) saturate(3.2) hue-rotate(255deg); }
   #logo { -webkit-touch-callout:none; user-select:none; }
@@ -27,7 +26,7 @@
   @media (forced-colors:active) { #logo:not([data-pointer-focus]):focus-visible { outline:2px solid Highlight; } }
   .face-lines { container-type:inline-size; }
   :host([data-hi-dashboard]) .face-lines { padding-bottom:8px; }
-  :host(:is([tone="gold"],[tone="blue"],[tone="rust"])) #source { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  :host(:is([tone="gold"],[tone="blue"],[tone="rust"])) #source, #source[data-room-scope] { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .face { margin:.22em 0; overflow-wrap:anywhere; }
   #caption { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .secondary { font-size:.85em; color:var(--secondary-text-color,inherit); }

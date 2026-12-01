@@ -17,7 +17,7 @@ guidance off, choose **Turn off ventilation guidance**, then **Save changes**.
 ## Reading the dashboard
 
 Use a fresh V2 Mobile or Tablet Manual-card export to see the centred logo,
-ventilation advice and the **Target humidity** line, such as **Target humidity · Winter · 49–60%**. A second line appears when HI has a detail to add, such as “Venting may help” during a moisture alert. Tap the logo for
+ventilation advice and the **Target humidity** line, such as **Target humidity · Winter · 49–60%**. A second line appears when HI has a detail to add, such as the room name beside **Window advice** when brief venting could help during a moisture alert. Tap the logo for
 **Whole house**, then choose a room. On narrow screens, the guidance headline
 stays above the round graph. Tap it to read the explanation. Below **Calculation
 and sample evidence**, expand **Compare room options** or **System effort** to
@@ -31,15 +31,17 @@ rooms if a different room loses its readings.
 
 The Mobile and Tablet panels use the slate-blue HI dashboard palette. The target graph uses a solid blue indoor marker and a grey or amber outdoor ring. The mini-card and its dialogs keep their teal palette.
 
-An active HI alert turns the logo red. Otherwise, the first applicable colour
+An active HI alert turns the logo the same red as the alert chips, dashboard badges and alert history. Otherwise, the first applicable colour
 in the table wins. Gold and rust name the rooms that share the highlighted advice. In **Whole house**, each row shows a room’s temperature, relative humidity and what opening a window could do. A **Last reported** label identifies room values that still need fresh evidence. Tap the room name to open its **Calculation and sample evidence**. When outdoor air could push a room at or beyond a temperature limit further from comfort, the Venting column explains the risk. **Compare room options** leads with the conclusion and gives warming and cooling estimates within the active comfort band.
 
 | Colour | What the qualified readings say |
 | --- | --- |
-| Gold | Opening windows may help move humidity towards target. Check outdoor conditions. |
-| Blue | Humidity is on target and venting can wait. |
-| Rust | Opening windows could move humidity away from target. |
+| Gold | **Window ventilation advised** means opening windows could move humidity towards target. Check outdoor conditions. |
+| Blue | **Venting can wait** means humidity is on target. |
+| Rust | **Hold off on venting** means opening windows could move humidity away from target. |
 | Frosted grey | HI is waiting for a clear comparison or a current control decision. |
+
+When room advice differs or house coverage is incomplete, a gold logo directs you to the room breakdown. Select a room to see its window advice. The Whole house window-opening reminder appears when the readings support ventilation throughout the house.
 
 Press and hold the logo on Mobile, Tablet or the mini-card, then release to
 pause ventilation advice for this HI installation. Repeat to resume. The same action is available as a

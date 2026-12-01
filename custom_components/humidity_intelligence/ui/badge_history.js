@@ -42,11 +42,12 @@ const hiBadgeHistory = (() => {
     return {records: unique.slice(omitted), status: unique.length ? 'ok' : 'empty', omitted, invalid};
   }
   // HI-MODE-PALETTE:START
+  const alertRed = '#ef4444';
   const modeColours = Object.freeze({
     normal: '#e5e7eb', cooking: '#38bdf8', bathroom: '#4ade80', bath: '#4ade80',
     air_quality: '#c084fc', global_gate: '#fbbf24', away: '#5eead4', paused: '#fde68a',
     manual_override: '#f9a8d4', disabled: '#a5b4fc', telemetry_unavailable: '#fdba74',
-    alert: '#f05252', danger: '#f87171', co_emergency: '#ef4444',
+    alert: alertRed, danger: alertRed, co_emergency: alertRed,
   });
   const modeColour = mode => Object.hasOwn(modeColours, mode) ? modeColours[mode] : '#64748b';
   // HI-MODE-PALETTE:END
@@ -206,7 +207,7 @@ const hiBadgeHistory = (() => {
         }
         html += '<p class="hi-history-note">Lines join recorded values. A recorded state such as Unavailable, or a change of unit, creates a break.</p>';
       } else if (item.kind !== 'reason') {
-        const colors = {ok:'#4ade80',watch:'#facc15',risk:'#fb923c',danger:'#f87171',unknown:'#64748b',neutral:'#7dd3fc'};
+        const colors = {ok:'#4ade80',watch:'#facc15',risk:'#fb923c',danger:alertRed,unknown:'#64748b',neutral:'#7dd3fc'};
         const colorFor = value => {
           if (item.kind === 'source') return sourceColor(value, document);
           if (item.kind === 'mode') return modeColour(value);

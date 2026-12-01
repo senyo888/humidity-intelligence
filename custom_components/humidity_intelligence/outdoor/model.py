@@ -239,36 +239,36 @@ def read_pair(sources, lookup, now, deadlines, missing, report_clock=None, *, ba
 
 
 CAPTIONS = {
-    "conditional": "Venting may help", "adverse": "Best to avoid venting",
+    "conditional": "Window ventilation advised", "adverse": "Hold off on venting",
     "steady": "Venting can wait", "uncertain": "Moisture difference unclear",
     "mixed": "Advice varies by room", "incomplete": "Readings incomplete",
     "manual": "Manual control active", "co": "CO emergency active", "alert": "HI alert active",
-    "priority": "Follow HI status", "unknown": "Ventilation guidance paused", "user_paused": "Ventilation advice paused",
+    "priority": "Window advice on hold", "unknown": "Window advice unavailable", "user_paused": "Ventilation advice paused",
 }
 
 # The compact dashboard face has room for two short lines. The dialog retains
 # the full caption, affected rooms, evidence and next steps.
 FACE_LINES = {
-    "conditional": ("Venting may help", "Check outdoor conditions"),
-    "adverse": ("Best to avoid venting", "Check room humidity"),
+    "conditional": ("Window ventilation advised", "Check outdoor conditions"),
+    "adverse": ("Hold off on venting", "Check room humidity"),
     "steady": ("Venting can wait", "Humidity is on target"),
     "uncertain": ("No clear venting benefit", "Compare room readings"),
     "mixed": ("Advice varies by room", "Choose a room"),
-    "incomplete": ("Set up venting advice", "Review room coverage"),
+    "incomplete": ("Review house coverage", "Check included rooms"),
     "manual": ("Manual control is on", "Ventilation advice paused"),
     "co": ("CO emergency active", "Follow the CO alert"),
-    "alert": ("HI alert active", "Check Current Air Control"),
-    "priority": ("Ventilation advice paused", "Check Current Air Control"),
+    "alert": ("HI alert active", ""),
+    "priority": ("Window advice on hold", ""),
     "user_paused": ("Ventilation advice paused", "Hold logo to resume"),
-    "unknown": ("Ventilation advice paused", "Control status unavailable"),
+    "unknown": ("Window advice unavailable", "Waiting for HI status"),
 }
 
 GAP_HEADLINES = {
-    "mapping": "Set up venting advice",
+    "mapping": "Set up window advice",
     "identity": "Confirm the sensor",
     "unavailable": "Sensor reading unavailable",
     "stale": "Waiting for fresh readings",
-    "metadata": "Venting needs sample info",
+    "metadata": "Sample details needed",
     "alignment": "Inconclusive readings",
     "invalid": "Check the sensor reading",
 }
@@ -278,14 +278,14 @@ TEXT = {
     "adverse": "Outdoor moisture could move humidity away from the active target.",
     "steady": "Humidity is on target. Venting can wait.",
     "uncertain": "The reported moisture levels are too similar to recommend opening a window.",
-    "mixed": "The rooms give different answers.",
+    "mixed": "Window advice depends on the room.",
     "incomplete": "A qualified comparison needs a complete indoor and outdoor pair.",
     "manual": "Manual control is active. Window advice is paused.",
     "co": "CO emergency protection is active. Follow the Current Air Control reason.",
-    "alert": "HI has an active environmental alert. Open Current Air Control for the alert and its source.",
-    "priority": "HI has an active control decision or gate. Follow the Current Air Control reason.",
+    "alert": "See Current Air Control for HI’s response to this alert.",
+    "priority": "Window advice is on hold. See the reason in Current Air Control.",
     "user_paused": "Ventilation advice is paused on all HI cards. Hold the logo to resume.",
-    "unknown": "Ventilation guidance is waiting for current HI control evidence. Window advice is paused.",
+    "unknown": "HI needs an up-to-date control status before it can give window advice.",
 }
 
 
@@ -756,7 +756,7 @@ def evaluate(
             if not first:
                 cause, caption = "mapping", "Ventilation guidance setup required"
                 source = "Indoor temperature and humidity · Room mappings"
-                face_headline, face_detail = "Set up venting advice", "Choose indoor sensors"
+                face_headline, face_detail = "Set up window advice", "Choose indoor sensors"
             summaries.append("Assign temperature and humidity sources to rooms in HI Sensors.")
         if excluded or unresolved_exclusions:
             names = [room.label for key, room in rooms.items() if key in excluded]
@@ -773,8 +773,8 @@ def evaluate(
     if status == "mixed":
         directions = {row["direction"] for row in results}
         reason = {
-            frozenset({"lower"}): "Outdoor air holds less moisture than the air in each room.",
-            frozenset({"higher"}): "Outdoor air holds more moisture than the air in each room.",
+            frozenset({"lower"}): "Outdoor air holds less moisture than the air in each room. Whether that helps depends on the room’s humidity.",
+            frozenset({"higher"}): "Outdoor air holds more moisture than the air in each room. Whether that helps depends on the room’s humidity.",
         }.get(frozenset(directions), "The moisture difference depends on the room.")
     house_note = reason
     house_caption = None
@@ -782,6 +782,8 @@ def evaluate(
         if qualified:
             house_caption = f"{qualified} of {len(results)} rooms ready"
             house_note = "You can use the advice for rooms with current, comparable readings."
+        elif out_gaps:
+            house_note = room_gap_note("Outdoor", out_gaps) + "."
         else:
             house_note = "HI is waiting for readings it can compare with outdoors."
     elif status == "conditional":

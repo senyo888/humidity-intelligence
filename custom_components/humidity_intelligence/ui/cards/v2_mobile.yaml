@@ -304,7 +304,7 @@ card:
                     if (state === 'below_target') return '2px solid rgba(56,189,248,0.75)';
                     if (state === 'in_target') return '2px solid rgba(74,222,128,0.70)';
                     if (state === 'above_target') return '2px solid rgba(250,204,21,0.75)';
-                    if (state === 'high_risk') return '2px solid rgba(239,68,68,0.85)';
+                    if (state === 'high_risk') return '1px solid rgba(239,68,68,0.85)';
                     return '2px solid rgba(148,163,184,0.22)';
                   ]]]
               - box-shadow: |
@@ -313,10 +313,12 @@ card:
                     if (state === 'below_target') return '0 3px 8px rgba(0,0,0,0.24), inset 0 1px 0 rgba(255,255,255,0.05), 0 0 24px rgba(56,189,248,0.20)';
                     if (state === 'in_target') return '0 3px 8px rgba(0,0,0,0.24), inset 0 1px 0 rgba(255,255,255,0.05), 0 0 24px rgba(74,222,128,0.20)';
                     if (state === 'above_target') return '0 3px 8px rgba(0,0,0,0.24), inset 0 1px 0 rgba(255,255,255,0.05), 0 0 24px rgba(250,204,21,0.22)';
-                    if (state === 'high_risk') return '0 3px 8px rgba(0,0,0,0.24), inset 0 1px 0 rgba(255,255,255,0.05), 0 0 24px rgba(239,68,68,0.22)';
+                    if (state === 'high_risk') return '0 0 13px color-mix(in srgb, #ef4444 45%, rgba(148,163,184,0.10))';
                     return '0 3px 8px rgba(0,0,0,0.24), inset 0 1px 0 rgba(255,255,255,0.05), 0 0 16px rgba(148,163,184,0.18)';
                   ]]]
             grid:
+              - position: relative
+              - z-index: 1
               - grid-template-areas: "\"i\" \"n\" \"s\""
               - grid-template-columns: 1fr
               - grid-template-rows: 32px min-content min-content
@@ -501,11 +503,12 @@ card:
                     return {records: unique.slice(omitted), status: unique.length ? 'ok' : 'empty', omitted, invalid};
                   }
                   // HI-MODE-PALETTE:START
+                  const alertRed = '#ef4444';
                   const modeColours = Object.freeze({
                     normal: '#e5e7eb', cooking: '#38bdf8', bathroom: '#4ade80', bath: '#4ade80',
                     air_quality: '#c084fc', global_gate: '#fbbf24', away: '#5eead4', paused: '#fde68a',
                     manual_override: '#f9a8d4', disabled: '#a5b4fc', telemetry_unavailable: '#fdba74',
-                    alert: '#f05252', danger: '#f87171', co_emergency: '#ef4444',
+                    alert: alertRed, danger: alertRed, co_emergency: alertRed,
                   });
                   const modeColour = mode => Object.hasOwn(modeColours, mode) ? modeColours[mode] : '#64748b';
                   // HI-MODE-PALETTE:END
@@ -665,7 +668,7 @@ card:
                         }
                         html += '<p class="hi-history-note">Lines join recorded values. A recorded state such as Unavailable, or a change of unit, creates a break.</p>';
                       } else if (item.kind !== 'reason') {
-                        const colors = {ok:'#4ade80',watch:'#facc15',risk:'#fb923c',danger:'#f87171',unknown:'#64748b',neutral:'#7dd3fc'};
+                        const colors = {ok:'#4ade80',watch:'#facc15',risk:'#fb923c',danger:alertRed,unknown:'#64748b',neutral:'#7dd3fc'};
                         const colorFor = value => {
                           if (item.kind === 'source') return sourceColor(value, document);
                           if (item.kind === 'mode') return modeColour(value);
@@ -957,7 +960,7 @@ card:
                   [[[
                     const r = variables.hi_risk.toLowerCase();
                     if (!r) return '2px solid rgba(148,163,184,0.22)';
-                    if (r.includes('danger') || r.includes('risk')) return '2px solid rgba(239,68,68,0.85)';
+                    if (r.includes('danger') || r.includes('risk')) return '1px solid rgba(239,68,68,0.85)';
                     if (r.includes('watch') || r.includes('elev')) return '2px solid rgba(250,204,21,0.75)';
                     if (r.includes('low') || r.includes('ok') || r.includes('safe')) return '2px solid rgba(74,222,128,0.70)';
                     return '2px solid rgba(148,163,184,0.22)';
@@ -966,12 +969,14 @@ card:
                   [[[
                     const r = variables.hi_risk.toLowerCase();
                     if (!r) return '0 3px 8px rgba(0,0,0,0.24), inset 0 1px 0 rgba(255,255,255,0.05), 0 0 16px rgba(148,163,184,0.18)';
-                    if (r.includes('danger') || r.includes('risk')) return '0 3px 8px rgba(0,0,0,0.24), inset 0 1px 0 rgba(255,255,255,0.05), 0 0 24px rgba(239,68,68,0.22)';
+                    if (r.includes('danger') || r.includes('risk')) return '0 0 13px color-mix(in srgb, #ef4444 45%, rgba(148,163,184,0.10))';
                     if (r.includes('watch') || r.includes('elev')) return '0 3px 8px rgba(0,0,0,0.24), inset 0 1px 0 rgba(255,255,255,0.05), 0 0 24px rgba(250,204,21,0.22)';
                     if (r.includes('low') || r.includes('ok') || r.includes('safe')) return '0 3px 8px rgba(0,0,0,0.24), inset 0 1px 0 rgba(255,255,255,0.05), 0 0 24px rgba(74,222,128,0.22)';
                     return '0 3px 8px rgba(0,0,0,0.24), inset 0 1px 0 rgba(255,255,255,0.05), 0 0 16px rgba(148,163,184,0.18)';
                   ]]]
             grid:
+              - position: relative
+              - z-index: 1
               - grid-template-areas: "\"i\" \"n\" \"s\""
               - grid-template-columns: 1fr
               - grid-template-rows: 32px min-content min-content
@@ -1155,11 +1160,12 @@ card:
                     return {records: unique.slice(omitted), status: unique.length ? 'ok' : 'empty', omitted, invalid};
                   }
                   // HI-MODE-PALETTE:START
+                  const alertRed = '#ef4444';
                   const modeColours = Object.freeze({
                     normal: '#e5e7eb', cooking: '#38bdf8', bathroom: '#4ade80', bath: '#4ade80',
                     air_quality: '#c084fc', global_gate: '#fbbf24', away: '#5eead4', paused: '#fde68a',
                     manual_override: '#f9a8d4', disabled: '#a5b4fc', telemetry_unavailable: '#fdba74',
-                    alert: '#f05252', danger: '#f87171', co_emergency: '#ef4444',
+                    alert: alertRed, danger: alertRed, co_emergency: alertRed,
                   });
                   const modeColour = mode => Object.hasOwn(modeColours, mode) ? modeColours[mode] : '#64748b';
                   // HI-MODE-PALETTE:END
@@ -1319,7 +1325,7 @@ card:
                         }
                         html += '<p class="hi-history-note">Lines join recorded values. A recorded state such as Unavailable, or a change of unit, creates a break.</p>';
                       } else if (item.kind !== 'reason') {
-                        const colors = {ok:'#4ade80',watch:'#facc15',risk:'#fb923c',danger:'#f87171',unknown:'#64748b',neutral:'#7dd3fc'};
+                        const colors = {ok:'#4ade80',watch:'#facc15',risk:'#fb923c',danger:alertRed,unknown:'#64748b',neutral:'#7dd3fc'};
                         const colorFor = value => {
                           if (item.kind === 'source') return sourceColor(value, document);
                           if (item.kind === 'mode') return modeColour(value);
@@ -1611,7 +1617,7 @@ card:
                   [[[
                     const r = variables.hi_risk.toLowerCase();
                     if (!r) return '2px solid rgba(148,163,184,0.22)';
-                    if (r.includes('danger') || r.includes('risk')) return '2px solid rgba(239,68,68,0.85)';
+                    if (r.includes('danger') || r.includes('risk')) return '1px solid rgba(239,68,68,0.85)';
                     if (r.includes('watch') || r.includes('elev')) return '2px solid rgba(250,204,21,0.75)';
                     if (r.includes('low') || r.includes('ok') || r.includes('safe')) return '2px solid rgba(74,222,128,0.70)';
                     return '2px solid rgba(148,163,184,0.22)';
@@ -1620,12 +1626,14 @@ card:
                   [[[
                     const r = variables.hi_risk.toLowerCase();
                     if (!r) return '0 3px 8px rgba(0,0,0,0.24), inset 0 1px 0 rgba(255,255,255,0.05), 0 0 16px rgba(148,163,184,0.18)';
-                    if (r.includes('danger') || r.includes('risk')) return '0 3px 8px rgba(0,0,0,0.24), inset 0 1px 0 rgba(255,255,255,0.05), 0 0 24px rgba(239,68,68,0.22)';
+                    if (r.includes('danger') || r.includes('risk')) return '0 0 13px color-mix(in srgb, #ef4444 45%, rgba(148,163,184,0.10))';
                     if (r.includes('watch') || r.includes('elev')) return '0 3px 8px rgba(0,0,0,0.24), inset 0 1px 0 rgba(255,255,255,0.05), 0 0 24px rgba(250,204,21,0.22)';
                     if (r.includes('low') || r.includes('ok') || r.includes('safe')) return '0 3px 8px rgba(0,0,0,0.24), inset 0 1px 0 rgba(255,255,255,0.05), 0 0 24px rgba(74,222,128,0.22)';
                     return '0 3px 8px rgba(0,0,0,0.24), inset 0 1px 0 rgba(255,255,255,0.05), 0 0 16px rgba(148,163,184,0.18)';
                   ]]]
             grid:
+              - position: relative
+              - z-index: 1
               - grid-template-areas: "\"i\" \"n\" \"s\""
               - grid-template-columns: 1fr
               - grid-template-rows: 32px min-content min-content
@@ -1949,7 +1957,7 @@ card:
                   [[[
                     const d = variables.hi_drift.kind === 'ready' ? Number(entity.state) : NaN;
                     if (isNaN(d)) return '2px solid rgba(148,163,184,0.22)';
-                    if (Math.abs(d) >= 6.5) return '2px solid rgba(239,68,68,0.85)';
+                    if (Math.abs(d) >= 6.5) return '1px solid rgba(239,68,68,0.85)';
                     if (Math.abs(d) < 0.5) return '2px solid rgba(148,163,184,0.35)';
                     if (d > 0) return '2px solid rgba(250,204,21,0.75)';
                     return '2px solid rgba(125,211,252,0.75)';
@@ -1958,12 +1966,14 @@ card:
                   [[[
                     const d = variables.hi_drift.kind === 'ready' ? Number(entity.state) : NaN;
                     if (isNaN(d)) return '0 3px 8px rgba(0,0,0,0.24), inset 0 1px 0 rgba(255,255,255,0.05), 0 0 16px rgba(148,163,184,0.18)';
-                    if (Math.abs(d) >= 5) return '0 3px 8px rgba(0,0,0,0.24), inset 0 1px 0 rgba(255,255,255,0.05), 0 0 24px rgba(239,68,68,0.22)';
+                    if (Math.abs(d) >= 5) return '0 0 13px color-mix(in srgb, #ef4444 45%, rgba(148,163,184,0.10))';
                     if (Math.abs(d) < 0.5) return '0 3px 8px rgba(0,0,0,0.24), inset 0 1px 0 rgba(255,255,255,0.05), 0 0 18px rgba(148,163,184,0.20)';
                     if (d > 0) return '0 3px 8px rgba(0,0,0,0.24), inset 0 1px 0 rgba(255,255,255,0.05), 0 0 22px rgba(250,204,21,0.22)';
                     return '0 3px 8px rgba(0,0,0,0.24), inset 0 1px 0 rgba(255,255,255,0.05), 0 0 22px rgba(125,211,252,0.22)';
                   ]]]
             grid:
+              - position: relative
+              - z-index: 1
               - grid-template-areas: "\"i\" \"n\" \"s\""
               - grid-template-columns: 1fr
               - grid-template-rows: |
@@ -2306,11 +2316,12 @@ card:
           [[[
             const rawMode = String(states['sensor.air_control_mode']?.state || '').trim().toLowerCase();
             // HI-LIVE-MODE-PALETTE:START
+            const alertRed = '#ef4444';
             const modeColours = Object.freeze({
               normal: '#e5e7eb', cooking: '#38bdf8', bathroom: '#4ade80', bath: '#4ade80',
               air_quality: '#c084fc', global_gate: '#fbbf24', away: '#5eead4', paused: '#fde68a',
               manual_override: '#f9a8d4', disabled: '#a5b4fc', telemetry_unavailable: '#fdba74',
-              alert: '#f05252', danger: '#f87171', co_emergency: '#ef4444',
+              alert: alertRed, danger: alertRed, co_emergency: alertRed,
             });
             const modeColour = mode => Object.hasOwn(modeColours, mode) ? modeColours[mode] : '#64748b';
             // HI-LIVE-MODE-PALETTE:END
@@ -2417,17 +2428,13 @@ card:
               const colour = modeColour(mode);
               if (mode === 'telemetry_unavailable') return ['TELEMETRY UNAVAILABLE', colour];
               if (!modeKnown) return ['UNKNOWN', colour];
-              if (red) {
-                // An independent alert or CO override retains its live warning colour.
-                const exactMode = mode === 'co_emergency' || (mode === 'alert' && !coE);
-                return ['ALERT', exactMode ? colour : '#ef4444'];
-              }
+              if (red) return ['ALERT', alertRed];
               if (gateActive) return ['GATE', colour];
               if (zone1) return ['ZONE 1', colour];
               if (zone2) return ['ZONE 2', colour];
               if (aqActive) {
                 if (mode === 'air_quality') return ['AQ', colour];
-                return ['AQ', mode === 'danger' ? '#ef4444' : '#a855f7'];
+                return ['AQ', mode === 'danger' ? alertRed : '#a855f7'];
               }
               if (ready) return ['READY', colour];
               return [mode.replace(/_/g,' ').toUpperCase(), colour];
@@ -2438,7 +2445,7 @@ card:
             out.push(chip(modeBadgeLabel, cMode, true));
             if (aqD) out.push(chip('AQ Downstairs', '#a855f7'));
             if (aqU) out.push(chip('AQ Upstairs', '#a855f7'));
-            if (coE) out.push(chip('CO EMERGENCY', '#ef4444', true));
+            if (coE) out.push(chip('CO EMERGENCY', alertRed, true));
             const alertContextId =
               Object.keys(states).find((id) => id === 'sensor.active_alert_context') ||
               Object.keys(states).find((id) => /^sensor\\..*active_alert_context$/.test(id));
@@ -2447,7 +2454,7 @@ card:
               const alertChipText = alertContext.startsWith('Humidity Danger · ')
                 ? (alertContext.replace(/\s*·\s*[^·]*\s>=\s.*$/, '').trim() || alertContext)
                 : alertContext;
-              out.push(chip(alertChipText, '#ef4444', true));
+              out.push(chip(alertChipText, alertRed, true));
             }
             if (timeGateActive) out.push(chip('Time Gate', '#f59e0b'));
             if (presenceGateActive) out.push(chip('Presence Gate', '#f59e0b'));
@@ -3084,11 +3091,12 @@ card:
                 return {records: unique.slice(omitted), status: unique.length ? 'ok' : 'empty', omitted, invalid};
               }
               // HI-MODE-PALETTE:START
+              const alertRed = '#ef4444';
               const modeColours = Object.freeze({
                 normal: '#e5e7eb', cooking: '#38bdf8', bathroom: '#4ade80', bath: '#4ade80',
                 air_quality: '#c084fc', global_gate: '#fbbf24', away: '#5eead4', paused: '#fde68a',
                 manual_override: '#f9a8d4', disabled: '#a5b4fc', telemetry_unavailable: '#fdba74',
-                alert: '#f05252', danger: '#f87171', co_emergency: '#ef4444',
+                alert: alertRed, danger: alertRed, co_emergency: alertRed,
               });
               const modeColour = mode => Object.hasOwn(modeColours, mode) ? modeColours[mode] : '#64748b';
               // HI-MODE-PALETTE:END
@@ -3248,7 +3256,7 @@ card:
                     }
                     html += '<p class="hi-history-note">Lines join recorded values. A recorded state such as Unavailable, or a change of unit, creates a break.</p>';
                   } else if (item.kind !== 'reason') {
-                    const colors = {ok:'#4ade80',watch:'#facc15',risk:'#fb923c',danger:'#f87171',unknown:'#64748b',neutral:'#7dd3fc'};
+                    const colors = {ok:'#4ade80',watch:'#facc15',risk:'#fb923c',danger:alertRed,unknown:'#64748b',neutral:'#7dd3fc'};
                     const colorFor = value => {
                       if (item.kind === 'source') return sourceColor(value, document);
                       if (item.kind === 'mode') return modeColour(value);
@@ -5020,11 +5028,12 @@ card:
                     return {records: unique.slice(omitted), status: unique.length ? 'ok' : 'empty', omitted, invalid};
                   }
                   // HI-MODE-PALETTE:START
+                  const alertRed = '#ef4444';
                   const modeColours = Object.freeze({
                     normal: '#e5e7eb', cooking: '#38bdf8', bathroom: '#4ade80', bath: '#4ade80',
                     air_quality: '#c084fc', global_gate: '#fbbf24', away: '#5eead4', paused: '#fde68a',
                     manual_override: '#f9a8d4', disabled: '#a5b4fc', telemetry_unavailable: '#fdba74',
-                    alert: '#f05252', danger: '#f87171', co_emergency: '#ef4444',
+                    alert: alertRed, danger: alertRed, co_emergency: alertRed,
                   });
                   const modeColour = mode => Object.hasOwn(modeColours, mode) ? modeColours[mode] : '#64748b';
                   // HI-MODE-PALETTE:END
@@ -5184,7 +5193,7 @@ card:
                         }
                         html += '<p class="hi-history-note">Lines join recorded values. A recorded state such as Unavailable, or a change of unit, creates a break.</p>';
                       } else if (item.kind !== 'reason') {
-                        const colors = {ok:'#4ade80',watch:'#facc15',risk:'#fb923c',danger:'#f87171',unknown:'#64748b',neutral:'#7dd3fc'};
+                        const colors = {ok:'#4ade80',watch:'#facc15',risk:'#fb923c',danger:alertRed,unknown:'#64748b',neutral:'#7dd3fc'};
                         const colorFor = value => {
                           if (item.kind === 'source') return sourceColor(value, document);
                           if (item.kind === 'mode') return modeColour(value);

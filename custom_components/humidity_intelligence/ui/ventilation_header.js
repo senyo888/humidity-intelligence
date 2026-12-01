@@ -1,12 +1,12 @@
 /* Embedded in the enabled V2 layout. The sensor owns every advisory decision. */
-const tag = 'hi-ventilation-header-v25';
+const tag = 'hi-ventilation-header-v27';
 if (!customElements.get(tag)) {
   __HI_HISTORY__
   customElements.define(tag, class extends HTMLElement {
     // button-card recompiles the outer expression on each update. Keep the Lit
     // template site stable so a live observation preserves the open room dialog.
     static view(hass, feed, mode) {
-      return html`<hi-ventilation-header-v25 data-hi-dashboard .connection=${hass.connection} .frame=${{hass,feed,mode}}></hi-ventilation-header-v25>`;
+      return html`<hi-ventilation-header-v27 data-hi-dashboard .connection=${hass.connection} .frame=${{hass,feed,mode}}></hi-ventilation-header-v27>`;
     }
     get effortView() { return "full"; }
     get targetRangeLabel() {
@@ -307,7 +307,6 @@ if (!customElements.get(tag)) {
       const tone = coEmergency || value?.cause === 'alert' || alert ? 'red' : this.paused ? 'purple' : value?.logo_tone ||
         ({conditional:'gold',steady:'blue',adverse:'rust'}[state] || 'grey');
       this.setAttribute('tone', tone);
-      this.toggleAttribute('data-native-alert', alert === 'alert' && !coEmergency);
       if (previous && previous !== 'gold' && tone === 'gold' && !matchMedia('(prefers-reduced-motion:reduce)').matches) {
         this.logo.animate([{transform:'none'}, {transform:'translateY(-2px) scale(1.035)'}, {transform:'none'}],
           {duration:260, easing:'ease-out'});
@@ -315,13 +314,13 @@ if (!customElements.get(tag)) {
       let headline = value?.logo_headline || value?.face_headline, detail = value?.logo_detail ?? value?.face_detail;
       if (coEmergency) [headline,detail] = ['CO emergency active','Follow the CO alert'];
       else if (alert || value?.cause === 'alert') [headline,detail] = ['HI alert active',
-        this.paused ? 'Ventilation advice paused' : value?.alert_airing ? 'Venting may help' : ''];
+        this.paused ? 'Ventilation advice paused' : value?.alert_airing ? this.alertWindowDetail(value) : ''];
       else if (this.paused) [headline,detail] = ['Ventilation advice paused','Hold logo to resume'];
       if (!headline || detail == null) {
         // Saved exports can outlive a backend downgrade or a disconnected feed.
         if (state === 'manual') [headline,detail] = ['Manual control is on','Ventilation advice paused'];
         else if (value) [headline,detail] = ['See ventilation guidance','Tap the logo'];
-        else [headline,detail] = ['Venting advice unavailable','Check HI connection'];
+        else [headline,detail] = ['Window advice unavailable','Check HI connection'];
       }
       // The native reason already appears on the panel. Older feeds also supply this generic prompt.
       if (detail === 'Check Current Air Control') detail = '';
@@ -333,6 +332,7 @@ if (!customElements.get(tag)) {
       const source = this.shadowRoot.querySelector('#source');
       source.textContent = detail;
       source.title = detail;
+      source.toggleAttribute('data-room-scope', tone === 'red' && !coEmergency && !this.paused && !!value?.alert_airing);
       source.hidden = !detail;
       this.shadowRoot.querySelector('#target-value').textContent = this.targetRangeLabel || 'Unavailable';
       const rows = value?.rooms || [];
@@ -346,6 +346,15 @@ if (!customElements.get(tag)) {
       if (this.dialog.open || this.quick.open) this.renderDialog();
       this.history.update();
     }
+    alertWindowDetail(value) {
+      const rooms = value.alert_airing.rooms || [];
+      if (rooms.length === 1) {
+        const row = value.rooms?.find(room => room.key === rooms[0].key);
+        const name = row?.display_name || row?.room || rooms[0].room;
+        if (name) return 'Window advice · ' + name;
+      }
+      return rooms.length > 1 ? 'Window advice · ' + rooms.length + ' rooms' : 'Window advice available';
+    }
     renderDialog() {
       const data = this.data;
       const room = data?.rooms.find(row => row.key === this.location.value);
@@ -355,7 +364,7 @@ if (!customElements.get(tag)) {
       const name = room?.display_name || room?.room || 'Whole house';
       const nativeCaption = this.alertMode === 'co_emergency' ? 'CO emergency active' : 'HI alert active';
       const nativeReason = this.alertMode === 'co_emergency' ? 'Follow the CO alert in Current Air Control.' :
-        'Open Current Air Control for the alert and its source.';
+        'See Current Air Control for HI’s response to this alert.';
       const houseCaption = data?.house_caption || data?.caption;
       const caption = room?.caption || houseCaption || (this.alertMode ? nativeCaption : 'Ventilation guidance unavailable');
       f.scope.textContent = name + ' · ' + caption;
@@ -365,10 +374,19 @@ if (!customElements.get(tag)) {
       const moistureAdvice = !co && this.paused === false && data?.status === 'priority' && data.cause === 'alert';
       const corrective = moistureAdvice ? data.alert_airing : null;
       const advice = room ? corrective?.rooms?.find(row => row.key === room.key)?.text : corrective?.text;
-      f.correction.textContent = advice || '';
-      f.correction.hidden = !advice;
+      let correction = advice || '';
+      if (!this.alertMode && this.getAttribute('tone') === 'gold') {
+        if (scope?.status === 'conditional' && (room || data.whole_house_qualified === true)) {
+          correction = 'Before opening windows, check the room temperature, outdoor air quality and rain.';
+        } else if (!room && ['mixed', 'incomplete'].includes(data?.status) &&
+                   data.rooms.some(row => row.status === 'conditional')) {
+          correction = 'Choose a room to see its window advice.';
+        }
+      }
+      f.correction.textContent = correction;
+      f.correction.hidden = !f.correction.textContent;
       f.pauseNote.textContent = this.paused && this.getAttribute('tone') === 'red' ? this.pausedAlertMessage :
-        (this.pauseFeed ? 'This setting applies to window advice on all HI cards. HI manages equipment through automated air control.' : 'The ventilation advice control is unavailable.');
+        (this.pauseFeed ? 'This setting applies to window advice on all HI cards. Equipment follows its own control settings.' : 'The ventilation advice control is unavailable.');
       f.houseTone.hidden = !room;
       f.houseTone.textContent = 'Whole house · ' + (houseCaption || 'Unavailable');
 
@@ -464,7 +482,7 @@ if (!customElements.get(tag)) {
       const equivalent = room?.equivalent;
       f.incoming.textContent = Array.isArray(equivalent) && equivalent.length === 2 && equivalent.every(numerical)
         ? room.comparison
-        : room ? 'An indoor and an outdoor pair with aligned, qualified samples are needed for this estimate.'
+        : room ? 'For this estimate, HI needs indoor and outdoor temperature and humidity readings it can compare.'
                : estimates.length ? 'Estimated humidity of outdoor air once it reaches each room’s temperature. The room itself changes as the air mixes.'
                : data?.comparison || 'Select a room to compare indoor and outdoor moisture.';
       f.sample.textContent = room?.evidence || (!room && !data?.whole_house_qualified && data?.reason) || data?.outdoor_evidence ||
@@ -476,7 +494,7 @@ if (!customElements.get(tag)) {
         ha_report: 'HI checks all four report times at both the bridge and Home Assistant. Each report must be at most 15 minutes old, with no more than five minutes between the first and last.',
         physical_sample: 'HI uses the times of all four physical samples. They must be no more than 15 minutes old and taken within five minutes of each other.',
       };
-      f.timingBasis.textContent = timingNotes[basis] || timingNotes.physical_sample;
+      f.timingBasis.textContent = timingNotes[basis] || 'The timing source for these readings is unavailable.';
       this.evidencePanel.querySelector('summary').textContent = (room ? name + ' · ' : '') + 'Calculation and sample evidence';
       const notes = new Set((room ? [room] : rows).flatMap(row => Array.isArray(row.timing_details) ? row.timing_details : []));
       f.clockNotes.replaceChildren(...Array.from(notes, note => {

@@ -737,7 +737,7 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
         mixed, _ = compare()
         self.assertEqual(mixed["status"], "mixed")
         self.assertEqual((logo(mixed)["logo_tone"], logo(mixed)["logo_headline"], logo(mixed)["logo_detail"]),
-                         ("gold", "Venting may help", "a"))
+                         ("gold", "Window ventilation advised", "a"))
         excluded = [mixed["rooms"][0]["key"]]
         partial, _ = compare(excluded=excluded)
         self.assertEqual((partial["status"], logo(partial)["logo_tone"], logo(partial)["logo_detail"]),
@@ -757,7 +757,7 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
         all_rust, _ = compare()
         self.assertEqual((all_rust["status"], logo(all_rust)["logo_tone"]), ("adverse", "rust"))
         self.assertEqual((logo(all_rust)["logo_headline"], logo(all_rust)["logo_detail"]),
-                         ("Best to avoid venting", "a, b, c"))
+                         ("Hold off on venting", "a, b, c"))
         self.assertEqual(all_rust["rooms"][0]["airing_note"], "Could get even drier")
         missing_house = {**all_rust, "whole_house_qualified": False, "status": "incomplete", "cause":"unavailable"}
         self.assertEqual(logo(missing_house)["logo_detail"], "a, b, c")
@@ -949,7 +949,7 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
         states["sensor.example_a_humidity"].attributes.pop("sampled_at")
         result, _ = compare()
         self.assertEqual((result["face_headline"], result["face_detail"]),
-                         ("Venting needs sample info", "Indoor humidity"))
+                         ("Sample details needed", "Indoor humidity"))
         for gate in ("co", "priority", "unknown"):
             result, _ = compare(authority=gate)
             self.assertEqual((result["face_headline"], result["face_detail"]), model.FACE_LINES[gate])
@@ -990,6 +990,8 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
         _, _, compare = self.guidance_fixture()
         result, _ = compare(representative=False)
         self.assertEqual(result["cause"], "coverage")
+        self.assertEqual((result["face_headline"], result["face_detail"]),
+                         ("Review house coverage", "Confirm outdoor coverage"))
         self.assertIn("outdoor exposure", result["reason"])
         self.assertEqual(result["qualified_rooms"], 2)
         result, _ = compare(excluded=[result["rooms"][1]["key"]])

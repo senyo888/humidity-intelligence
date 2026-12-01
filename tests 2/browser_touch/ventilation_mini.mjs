@@ -1,8 +1,68 @@
 import assert from 'node:assert/strict';
 import {checkOutdoorMarker} from './outdoor_marker.mjs';
 
+async function checkRoomAdviceScope(page, cards) {
+  const feedId = 'sensor.hi_ventilation_guidance';
+  const original = await page.evaluate(id => fixture.hass.states[id], feedId);
+  const viewport = page.viewportSize();
+  const roomName = 'Ground floor multipurpose family room with a separate seating area';
+  const rooms = [
+    {key:'one',room:roomName,status:'conditional'},
+    {key:'two',room:'Second room',status:'adverse'},
+  ];
+  const prompt = 'Before opening windows, check the room temperature, outdoor air quality and rain.';
+  async function publish(status, attrs) {
+    await page.evaluate(({id, base, status, attrs}) => {
+      fixture.setState(id, status, {...base, status, ...attrs});
+    }, {id:feedId, base:original.attributes, status, attrs});
+  }
+  try {
+    for (const [card, open] of cards) {
+      await page.setViewportSize(viewport);
+      await publish('conditional', {rooms:[rooms[0]], whole_house_qualified:true, logo_tone:'gold'});
+      await open.tap();
+      const full = card.getByRole('dialog',{name:'Indoor and outdoor air'});
+      const location = full.getByRole('combobox',{name:'Location'});
+      const correction = full.locator('[data-field=correction]');
+      await correction.getByText(prompt,{exact:true}).waitFor();
+      for (const status of ['mixed','incomplete']) {
+        await publish(status, {rooms, whole_house_qualified:status === 'mixed', logo_tone:'gold'});
+        await correction.getByText('Choose a room to see its window advice.',{exact:true}).waitFor();
+        await location.selectOption('one');
+        await correction.getByText(prompt,{exact:true}).waitFor();
+        await location.selectOption('two');
+        await correction.waitFor({state:'hidden'});
+        await location.selectOption('');
+      }
+      await full.getByRole('button',{name:'Close',exact:true}).tap();
+      await page.setViewportSize({width:320,height:viewport.height});
+      const text = 'Briefly opening a window may help lower humidity in ' + roomName + '.';
+      await publish('priority', {cause:'alert',logo_tone:'red',rooms,
+        alert_airing:{text,rooms:[{key:'one',room:roomName,text}]}});
+      const source = card.locator('#source').filter({hasText:roomName});
+      await source.waitFor();
+      const size = await source.evaluate(el => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        return {lines:new Set(Array.from(range.getClientRects(), rect => rect.top)).size,
+          width:el.clientWidth, textWidth:el.scrollWidth, overflow:getComputedStyle(el).textOverflow};
+      });
+      assert.ok(size.textWidth > size.width && size.lines === 1,
+        'long alert scope stays on one line: ' + JSON.stringify(size));
+      assert.equal(size.overflow, 'ellipsis');
+      assert.ok((await card.locator('#logo').getAttribute('aria-label')).includes(roomName));
+      await open.tap();
+      await correction.getByText(text,{exact:true}).waitFor();
+      await full.getByRole('button',{name:'Close',exact:true}).tap();
+    }
+  } finally {
+    await page.setViewportSize(viewport);
+    await publish(original.state, original.attributes);
+  }
+}
+
 export async function checkVentilationMini(page, engine, layout, touchGesture) {
-  const mini = page.locator('hi-ventilation-mini-v25');
+  const mini = page.locator('hi-ventilation-mini-v27');
   const logo = mini.getByRole('button', {name:/^Open whole-house indoor target graph/});
   const body = mini.getByRole('button', {name:'Open full ventilation guidance'});
   async function holdLogo() {
@@ -20,11 +80,13 @@ export async function checkVentilationMini(page, engine, layout, touchGesture) {
   }
   await page.evaluate(() => {
     fixture.setState('sensor.hi_ventilation_guidance','conditional',{
-      schema:1,entry:fixture.entry,status:'conditional',caption:'Open windows may help',reason:'Check outdoor conditions.',
+      schema:1,entry:fixture.entry,status:'conditional',caption:'Window ventilation advised',
+      face_headline:'Window ventilation advised', face_detail:'Check outdoor conditions',reason:'Check outdoor conditions.',
       airing_advice_paused:false,target:'Winter · 49–60% RH',target_band:[49,60],temperature_band:[20,22],
       indoor:[21,50],observed_outdoor:[12,60],outdoor:[12,60],rooms:[],
     });
   });
+  await mini.locator('#caption').filter({hasText:'Window ventilation advised'}).waitFor();
   await mini.locator('.hi-mini-readings').getByText('21 °C · 50% RH').waitFor();
   await mini.locator('.hi-mini-readings').getByText('12 °C · 60% RH').waitFor();
   await logo.tap();
@@ -56,8 +118,9 @@ export async function checkVentilationMini(page, engine, layout, touchGesture) {
   assert.deepEqual(await page.evaluate(() => fixture.events.services), []);
 
   await page.evaluate(layout => fixture.duplicate(layout + '_guidance'), layout);
-  const main = page.locator('hi-ventilation-header-v25');
+  const main = page.locator('hi-ventilation-header-v27');
   const mainDialog = main.getByRole('dialog',{name:'Indoor and outdoor air'});
+  await checkRoomAdviceScope(page, [[mini, body], [main, main.locator('#logo')]]);
   // A verified alert can coexist with Manual before the native mode becomes alert.
   const beforeAlert = await page.evaluate(() => {
     const id = 'sensor.hi_ventilation_guidance';
@@ -69,9 +132,10 @@ export async function checkVentilationMini(page, engine, layout, touchGesture) {
   for (const [mode, headline] of [['manual_override','HI alert active'], ['co_emergency','CO emergency active'], ['alert','HI alert active']]) {
     await page.evaluate(mode => fixture.setState('sensor.air_control_mode', mode), mode);
     const chip = page.locator('#status .cv-chip').filter({hasText:/^\s*ALERT\s*$/}).first();
+    const chipRed = await chip.evaluate(el => getComputedStyle(el).getPropertyValue('--cv').trim());
+    assert.equal(chipRed, '#ef4444', mode + ' uses the alert-detail chip red');
     for (const card of [main, mini]) {
       await card.locator('#caption').filter({hasText:headline}).waitFor();
-      const chipRed = await chip.evaluate(el => getComputedStyle(el).getPropertyValue('--cv').trim());
       const logoReds = await card.locator('.hi-logo-art').evaluateAll(marks => {
         const canvas = document.createElement('canvas').getContext('2d');
         return marks.map(mark => {
@@ -81,6 +145,23 @@ export async function checkVentilationMini(page, engine, layout, touchGesture) {
       });
       assert.deepEqual(logoReds, [chipRed, chipRed], mode + ' face and dialog must match the ALERT chip');
     }
+  }
+  // Drive each badge with its own telemetry. An unrelated equipment alert cannot paint a healthy badge red.
+  await page.evaluate(() => {
+    fixture.setState('sensor.house_humidity_state','high_risk');
+    fixture.setState('sensor.house_average_humidity','70');
+    for (const risk of ['condensation','mould']) {
+      fixture.setState('sensor.worst_room_' + risk, 'Example room', {risk:'Danger'});
+    }
+    fixture.setState('sensor.house_humidity_drift_7d','7',{});
+  });
+  const panelBorder = await page.locator('button-card[data-hi-name="Current Air Control"] #card')
+    .evaluate(el => getComputedStyle(el).borderTop);
+  for (const name of ['Humidity','Condensation','Mould','7 Day Drift']) {
+    const badge = page.locator('button-card[data-hi-name="' + name + '"]');
+    const colour = await badge.locator('#icon').evaluate(el => getComputedStyle(el).color);
+    assert.equal(colour, 'rgb(239, 68, 68)', name + ' alert colour');
+    assert.equal(await badge.locator('#card').evaluate(el => getComputedStyle(el).borderTop), panelBorder, name + ' alert rim');
   }
   await page.evaluate(feed => {
     fixture.setState('switch.example_alert_1_active','off');

@@ -62,6 +62,8 @@ from ..helpers.seasonal import (
 CO_EMERGENCY_START = 15
 CO_EMERGENCY_CLEAR = 10
 CO_EMERGENCY_CLEAR_HOLD = timedelta(minutes=2)
+_MONITORING_REASON = "HI is monitoring."
+_PARTIAL_MONITORING_REASON = "HI is monitoring the available readings."
 _RISK_ORDER = {"OK": 0, "Watch": 1, "Risk": 2, "Danger": 3, "Unknown": -1}
 _RISK_DISPLAY_BY_LEVEL = {
     rank: "Normal" if label == "OK" else label
@@ -444,10 +446,14 @@ class HIAutomationEngine:
             if self._co_emergency_triggered():
                 await self._sync_visual_alert_tasks([])
                 await self._apply_co_emergency()
+                if self._fan_outputs_isolated():
+                    response = "Fan control is isolated, so HI is not sending emergency ventilation commands."
+                elif self._co_emergency_settings()[2]:
+                    response = "HI selected 100% for the configured emergency ventilation."
+                else:
+                    response = "No emergency ventilation output is configured."
                 await self._set_runtime_reason(
-                    self._with_isolation_notice(
-                        "CO emergency protection is active, so all configured ventilation outputs are forced to 100%."
-                    ),
+                    self._with_isolation_notice(f"CO emergency protection is active. {response}"),
                     display_facts_factory=self._co_display_facts,
                 )
                 return
@@ -608,6 +614,9 @@ class HIAutomationEngine:
             elif aq_active:
                 runtime_mode = "air_quality"
                 runtime_display = "AIR QUALITY"
+            monitoring_reason = _MONITORING_REASON
+            if runtime_mode == "normal" and not (alert_details or humidifier_details or self.alert_only_mode):
+                monitoring_reason = self._normal_monitoring_reason(data)
             await self._set_runtime_mode(runtime_mode, runtime_display)
             await self._set_runtime_reason(
                 self._with_isolation_notice(
@@ -621,6 +630,7 @@ class HIAutomationEngine:
                         zone2_detail=zone2_detail,
                         aq_details=aq_details,
                         humidifier_details=humidifier_details,
+                        monitoring_reason=monitoring_reason,
                     )
                 ),
                 display_facts_factory=lambda: self._runtime_display_facts(
@@ -629,6 +639,7 @@ class HIAutomationEngine:
                     zone_detail=zone1_detail if zone1_active else zone2_detail,
                     aq_details=aq_details,
                     humidifier_details=humidifier_details,
+                    monitoring_reason=monitoring_reason,
                 ),
             )
         except Exception:
@@ -2893,6 +2904,101 @@ class HIAutomationEngine:
             )
         return matches[0][1], matches[0][2]
 
+    def _room_alert_reading_gap(self) -> Optional[str]:
+        """Name the first enabled room alert whose required readings are missing."""
+        if not self.alert_handling_enabled or not self.alerts:
+            return None
+        for alert in self.alerts:
+            room = self._alert_room_scope(alert)
+            if not room or not alert.get("enabled", True):
+                continue
+            required = ("humidity",) if alert["trigger_type"] == "humidity_danger" else ("temperature", "humidity")
+            missing = [
+                kind for kind in required
+                if not self._collect_values(kind, room, require_reported=True)
+            ]
+            if missing:
+                label = self._presentation_label(room, "the configured room")
+                reading = f"a {missing[0]} reading" if len(missing) == 1 else "temperature and humidity readings"
+                kind = alert["trigger_type"].split("_", 1)[0]
+                check = "check for high humidity" if kind == "humidity" else f"assess {kind} risk"
+                return f"HI needs {reading} from {label} to {check}."
+            if len(required) == 2 and self._worst_spread(room) is None:
+                return _PARTIAL_MONITORING_REASON
+        return None
+
+    def _normal_monitoring_reason(self, data: Dict[str, Any]) -> str:
+        """Describe an idle decision only when its readings and equipment support it."""
+        if data.get("humidifier_status", {}).get("overall") != "inactive":
+            return _MONITORING_REASON
+        aq = data.get("stability_current_air_quality", {})
+        if not aq.get("configured_trigger_count") and any(
+            level.get("enabled") and level.get("triggers") for level in self.aq.values()
+        ):
+            return _PARTIAL_MONITORING_REASON
+        if aq.get("crossed_trigger_count"):
+            # A saved or optimistic value can contribute to the controller's threshold count.
+            # Only describe a crossing that is also supported by reported readings.
+            reported = [
+                row for row in self.telemetry if row.get("entity_id")
+                and row.get("sensor_type") in AQ_CANONICAL_UNITS
+                and _state_is_reported(self.hass.states.get(row["entity_id"]))
+            ]
+            observed = capture_configured_aq_evidence(self.hass, {"telemetry": reported, "aq": self.aq})
+            if observed["bad_trigger_count"]:
+                return "An air quality reading has reached its threshold. HI has not selected an equipment response."
+            return _PARTIAL_MONITORING_REASON
+        room_gap = self._room_alert_reading_gap()
+        if room_gap:
+            return room_gap
+        if aq.get("evaluated_trigger_count") != aq.get("configured_trigger_count") or any(
+            _get_float(
+                self.hass, row.get("entity_id"), sensor_type=row.get("sensor_type"), require_reported=True
+            ) is None
+            for row in self.telemetry
+        ):
+            return _PARTIAL_MONITORING_REASON
+        for zone in self.zones.values():
+            if not zone.get("enabled"):
+                continue
+            triggers = zone.get("triggers", [])
+            if not triggers or not zone.get("outputs"):
+                return _MONITORING_REASON
+            if "humidity_high" in triggers and self._rooms_avg("humidity", zone.get("rooms", [])) is None:
+                return "HI is monitoring. A zone needs a humidity reading before HI can assess it."
+            if "air_quality_bad" in triggers and self._level_avg("iaq", zone.get("level")) is None:
+                return "HI is monitoring. A zone needs an indoor air quality reading before HI can assess it."
+            if ("mould_risk" in triggers or "condensation_risk" in triggers) and self._worst_spread() is None:
+                return "HI needs temperature and humidity readings from the same room to assess moisture risk."
+            if any(_to_float(zone.get("thresholds", {}).get(trigger)) is None
+                   for trigger in triggers if trigger != "condensation_risk"):
+                return _MONITORING_REASON
+        # Normal control resets zone outputs, while disabled AQ levels own no response.
+        outputs = set(self._all_zone_outputs())
+        for level in self.aq.values():
+            if level.get("enabled"):
+                outputs.update(level.get("outputs", []))
+        for entity_id in outputs:
+            state = self.hass.states.get(entity_id)
+            if not _state_is_reported(state):
+                return _MONITORING_REASON
+            if entity_id.startswith("switch.") and state.state == "off":
+                continue
+            if (
+                entity_id.startswith("fan.") and state.state in {"on", "off"}
+                and str(state.attributes.get("preset_mode", "")).lower() == "auto"
+            ):
+                continue
+            return _MONITORING_REASON
+        for level in self.humidifiers.values():
+            if isinstance(level, dict) and level.get("enabled") and any(
+                entity_id.partition(".")[0] not in _HUMIDIFIER_OUTPUT_DOMAINS
+                or not _state_is_reported(self.hass.states.get(entity_id))
+                for entity_id in level.get("outputs") or []
+            ):
+                return _MONITORING_REASON
+        return "HI is monitoring. No automated intervention is required."
+
     def _build_runtime_reason(
         self,
         *,
@@ -2905,6 +3011,7 @@ class HIAutomationEngine:
         zone2_detail: Optional[Dict[str, Any]],
         aq_details: List[Dict[str, Any]],
         humidifier_details: List[Dict[str, Any]],
+        monitoring_reason: str = _MONITORING_REASON,
     ) -> str:
         base_reason = ""
         if runtime_mode == "alert" and alert_labels:
@@ -2925,23 +3032,9 @@ class HIAutomationEngine:
             base_reason = self._format_aq_detail(aq_details)
         else:
             house_humidity = self._level_avg("humidity", None)
+            base_reason = monitoring_reason
             if house_humidity is not None:
-                lane_text = (
-                    "no ventilation lane currently needs to run"
-                    if humidifier_details
-                    else "no lane currently needs to run"
-                )
-                base_reason = (
-                    "System is armed and monitoring telemetry. "
-                    f"Current house humidity is {house_humidity:.1f}% and {lane_text}."
-                )
-            else:
-                lane_text = (
-                    "No ventilation lane currently needs to run."
-                    if humidifier_details
-                    else "No automation lane currently needs to run."
-                )
-                base_reason = f"System is armed and monitoring telemetry. {lane_text}"
+                base_reason += f" House humidity is {house_humidity:.1f}%."
 
         notices: List[str] = []
         humidifier_reason = self._format_humidifier_detail(humidifier_details) if humidifier_details else ""
@@ -3295,6 +3388,7 @@ class HIAutomationEngine:
         zone_detail: Optional[Dict[str, Any]],
         aq_details: List[Dict[str, Any]],
         humidifier_details: List[Dict[str, Any]],
+        monitoring_reason: str = _MONITORING_REASON,
     ) -> ReasonFacts:
         if runtime_mode == "alert" and alert_details:
             family = "alert"
@@ -3308,7 +3402,7 @@ class HIAutomationEngine:
                 zone_detail.get("ui_label"),
                 "Configured zone",
             )
-            headline = f"{zone_label} response lane selected"
+            headline = f"Selected equipment response · {zone_label}"
             lines = self._zone_display_lines(zone_detail)
         elif runtime_mode == "air_quality" and aq_details:
             family = "air_quality"
@@ -3318,7 +3412,7 @@ class HIAutomationEngine:
                 if any(detail.get("trigger_active") for detail in aq_details)
                 else "run_window_active"
             )
-            headline = "Air quality response lane selected"
+            headline = "Selected equipment response · Air quality"
             lines = self._aq_display_lines(aq_details)
         elif self.alert_only_mode:
             family = "normal"
@@ -3348,7 +3442,7 @@ class HIAutomationEngine:
                     "system",
                     "normal.no_higher_priority_lane",
                     "selected",
-                    "HI is monitoring, and no ventilation response is selected.",
+                    monitoring_reason,
                 )
             ]
 
@@ -3369,8 +3463,8 @@ class HIAutomationEngine:
                     "alert.degraded_candidate_not_selected",
                     "unmapped",
                     (
-                        "Another active alert has no usable zone-output mapping, so HI "
-                        "did not select an automatic boost for it."
+                        "HI detected an alert but could not match it to equipment in its zone. "
+                        "It could not select a boost for that alert."
                     ),
                     {"candidate_count": len(degraded)},
                 )
@@ -3403,7 +3497,7 @@ class HIAutomationEngine:
             generic="configured zone ventilation output",
         )
         action_text = (
-            f"So for {zone_label}, HI selected {output_level} for {output_summary}."
+            f"For {zone_label}, HI selected {output_level} for {output_summary}."
         )
         if len(action_text) > DISPLAY_REASON_MAX_LINE_TEXT:
             output_summary = (
@@ -3412,7 +3506,7 @@ class HIAutomationEngine:
                 else "configured zone ventilation output"
             )
             action_text = (
-                f"So for {zone_label}, HI selected {output_level} for "
+                f"For {zone_label}, HI selected {output_level} for "
                 f"{output_summary}."
             )
         if self._fan_outputs_isolated():
@@ -3465,7 +3559,7 @@ class HIAutomationEngine:
                         line.scope,
                         line.code,
                         line.truth,
-                        f"{level_label} {line.text}",
+                        f"{level_label} · {line.text}",
                         line.args,
                     )
                 )
@@ -3477,8 +3571,7 @@ class HIAutomationEngine:
                         "air_quality.run_window_active",
                         "selected",
                         (
-                            f"{level_label} air-quality response remains selected while "
-                            "its run window is active."
+                            f"The air quality timer for {level_label} is still running."
                         ),
                     )
                 )
@@ -3498,13 +3591,13 @@ class HIAutomationEngine:
             else:
                 if facts:
                     action_text = (
-                        f"So for {level_label}, HI selected {output_level} for "
+                        f"For {level_label}, HI selected {output_level} for "
                         f"{output_summary}."
                     )
                 else:
                     action_text = (
-                        f"For {level_label}, HI keeps {output_level} selected for "
-                        f"{output_summary} while the run window remains active."
+                        f"For {level_label}, HI is keeping {output_level} selected for "
+                        f"{output_summary} until the timer ends."
                     )
                 if len(action_text) > DISPLAY_REASON_MAX_LINE_TEXT:
                     if len(outputs) > 1:
@@ -3519,13 +3612,13 @@ class HIAutomationEngine:
                         output_summary = "configured air-quality ventilation output"
                     if facts:
                         action_text = (
-                            f"So for {level_label}, HI selected {output_level} for "
+                            f"For {level_label}, HI selected {output_level} for "
                             f"{output_summary}."
                         )
                     else:
                         action_text = (
-                            f"For {level_label}, HI keeps {output_level} selected for "
-                            f"{output_summary} while the run window remains active."
+                            f"For {level_label}, HI is keeping {output_level} selected for "
+                            f"{output_summary} until the timer ends."
                         )
                 truth = "selected"
                 code = "air_quality.output_level_selected"
@@ -3695,7 +3788,7 @@ class HIAutomationEngine:
                     "safety",
                     "alert.conflict_resolved",
                     "selected",
-                    "HI selected this alert using the fixed alert and zone priority order.",
+                    "This alert takes priority under HI’s fixed alert and zone order.",
                     {"candidate_count": len(details)},
                 )
             )
@@ -3705,8 +3798,7 @@ class HIAutomationEngine:
         if fact.code == "humidity_delta":
             text = (
                 f"Humidity is {fact.measured:.1f} percentage points above the home "
-                f"average, meeting the configured {fact.threshold:g} percentage-point "
-                "response threshold."
+                f"average. HI responds when the difference reaches {fact.threshold:g} points."
             )
         elif fact.code == "condensation_risk":
             profile = self._presentation_label(fact.profile_label, "active profile")
@@ -3757,8 +3849,8 @@ class HIAutomationEngine:
             )
         elif fact.code == "iaq_bad":
             text = (
-                f"IAQ is {fact.measured:g}, at or below the "
-                f"response point of {fact.threshold:g}."
+                f"The indoor air quality index is {fact.measured:g}. "
+                f"HI responds at {fact.threshold:g} or below."
             )
         else:
             text = (
@@ -4372,7 +4464,7 @@ class HIAutomationEngine:
         run_level = _fan_level_text(detail.get("output_level"))
         trigger_summary = "; ".join(detail.get("triggers", [])) or "configured trigger condition met"
         return (
-            f"{zone_label} is active at {run_level} on {outputs}. "
+            f"For {zone_label}, HI selected {run_level} for {outputs}. "
             f"Trigger detail: {trigger_summary}."
         )
 
@@ -4473,12 +4565,12 @@ class HIAutomationEngine:
             return "Air-quality assist is active."
         segments: List[str] = []
         for item in details:
-            level = "Downstairs" if item.get("level") == "level1" else "Upstairs"
+            level = self._presentation_level_label(item.get("level"))
             outputs = self._format_output_entities(item.get("outputs", []))
             run_level = _fan_level_text(item.get("output_level"))
             triggers = "; ".join(item.get("triggers", []))
             segments.append(
-                f"{level} AQ is active at {run_level} on {outputs}. Trigger detail: {triggers}."
+                f"For air quality in {level}, HI selected {run_level} for {outputs}. Trigger detail: {triggers}."
             )
         return " ".join(segments)
 
@@ -4825,7 +4917,9 @@ class HIAutomationEngine:
             outputs.extend(cfg.get("outputs", []))
         return list(set(outputs))
 
-    def _collect_values(self, sensor_type: str, room_scope: Optional[str] = None) -> List[float]:
+    def _collect_values(
+        self, sensor_type: str, room_scope: Optional[str] = None, *, require_reported: bool = False
+    ) -> List[float]:
         values: List[float] = []
         room_filter = room_scope.lower().strip() if room_scope else None
         for item in self.telemetry:
@@ -4835,7 +4929,7 @@ class HIAutomationEngine:
                 item_room = str(item.get("room") or "").strip().lower()
                 if item_room != room_filter:
                     continue
-            val = _get_float(self.hass, item.get("entity_id"), sensor_type=sensor_type)
+            val = _get_float(self.hass, item.get("entity_id"), sensor_type=sensor_type, require_reported=require_reported)
             if val is not None:
                 values.append(val)
         return values
@@ -4874,10 +4968,12 @@ class HIAutomationEngine:
         mean = sum(vals) / len(vals)
         return mean if sensor_type in AQ_CANONICAL_UNITS else round(mean, 1)
 
-    def _worst_spread(self) -> Optional[float]:
+    def _worst_spread(self, room_scope: Optional[str] = None) -> Optional[float]:
         spreads: List[float] = []
         rooms = _room_map(self.telemetry)
         for room, sensors in rooms.items():
+            if room_scope and room.strip().lower() != room_scope.strip().lower():
+                continue
             rh = _get_float(self.hass, sensors.get("humidity"), sensor_type="humidity")
             temp = _get_float(self.hass, sensors.get("temperature"), sensor_type="temperature")
             if rh is None or temp is None:
@@ -4914,16 +5010,24 @@ class HIAutomationEngine:
         return config
 
 
+def _state_is_reported(state: Any) -> bool:
+    return (
+        state is not None and state.state not in {"unknown", "unavailable"}
+        and not state.attributes.get("restored") and not state.attributes.get("assumed_state")
+    )
+
+
 def _get_float(
     hass: HomeAssistant,
     entity_id: Optional[str],
     *,
     sensor_type: Optional[str] = None,
+    require_reported: bool = False,
 ) -> Optional[float]:
     if not entity_id:
         return None
     state = hass.states.get(entity_id)
-    if state is None:
+    if state is None or (require_reported and not _state_is_reported(state)):
         return None
     raw_state = str(state.state).strip()
     if raw_state.lower() in ("unknown", "unavailable"):

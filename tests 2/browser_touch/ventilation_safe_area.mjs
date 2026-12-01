@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 
 export async function checkVentilationSafeArea(page, open) {
-  const header = page.locator('hi-ventilation-header-v25');
-  const mini = page.locator('hi-ventilation-mini-v25');
+  const header = page.locator('hi-ventilation-header-v27');
+  const mini = page.locator('hi-ventilation-mini-v27');
   // Desktop WebKit has no camera cutout. Inject the corresponding HA host
   // insets, including an asymmetric landscape where only one edge is obscured.
   const profiles = [

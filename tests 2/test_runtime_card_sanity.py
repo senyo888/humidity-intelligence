@@ -2010,7 +2010,7 @@ async def _run_runtime_assertions(engine_mod) -> None:
     assert hass_label.data["humidity_intelligence"][ENTRY_ID].get("runtime_mode_display") == "Kitchen Extract"
     assert (
         hass_label.data["humidity_intelligence"][ENTRY_ID]["runtime_display_reason"]["headline"]
-        == "Kitchen Extract response lane selected"
+        == "Selected equipment response · Kitchen Extract"
     )
     assert any(
         domain == "fan"
@@ -2095,7 +2095,7 @@ async def _run_runtime_assertions(engine_mod) -> None:
     )
     assert hass_aq.data["humidity_intelligence"][ENTRY_ID].get("runtime_mode") == "air_quality"
     aq_reason = hass_aq.data["humidity_intelligence"][ENTRY_ID].get("runtime_reason", "")
-    assert "AQ is active" in aq_reason or "Air-quality assist is active" in aq_reason
+    assert "HI selected 66%" in aq_reason
     assert "Trigger detail:" in aq_reason
 
     # AQ auto level should use fan preset mode instead of percentage service.
@@ -2605,7 +2605,7 @@ def _contains_v2_status_chip_and_border_guards(yaml_text: str) -> bool:
         "const zone1 =",
         "const zone2 =",
         "const aqActive =",
-        "return ['ALERT', exactMode",
+        "if (red) return ['ALERT', alertRed]",
         "if (gateActive) return ['GATE', colour]",
         "if (zone1) return ['ZONE 1', colour]",
         "if (zone2) return ['ZONE 2', colour]",
@@ -4014,7 +4014,7 @@ def test_v21_publication_preserves_stable_and_candidate_history():
     assert "export" in notes.lower()
     highlights = readme.split("## Current Release Highlights", 1)[1].split("## Installation", 1)[0]
     assert "`refresh_ui`" in highlights and "`view_cards`" in highlights and "`dump_cards`" in highlights
-    assert "revision 52" in highlights and "superseding 1–51" in highlights
+    assert "revision 53" in highlights and "superseding 1–52" in highlights
     assert "**revision 27**" in notes
     assert "**revision 16**" in previous
     stable_history = previous.split("### v2.1.1 (Previous Stable)", 1)[1].split("### ", 1)[0]
