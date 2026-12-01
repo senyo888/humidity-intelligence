@@ -1630,7 +1630,7 @@ async def _run_runtime_assertions(engine_mod) -> None:
     await engine_zone_alert._evaluate()
     assert hass_zone_alert.data["humidity_intelligence"][ENTRY_ID].get("runtime_mode") == "alert"
     assert hass_zone_alert.data["humidity_intelligence"][ENTRY_ID].get("active_alert_context") == (
-        "Humidity Danger · Kitchen · Zone 1 · 72.0% >= 62% threshold"
+        "Humidity Danger · Kitchen · Zone 1 · 72.0% >= 68% threshold"
     )
     assert any(
         domain == "fan"
@@ -1867,7 +1867,7 @@ async def _run_runtime_assertions(engine_mod) -> None:
     hass_room_alert_dynamic = _FakeHass(
         entry_room_alert_dynamic,
         {
-            "sensor.kitchen_h": _FakeState(64),  # winter high-risk default is 62
+            "sensor.kitchen_h": _FakeState(68),  # Winter humidity danger starts at 68% RH.
             "sensor.hall_h": _FakeState(45),
             "sensor.bed_h": _FakeState(50),
             "sensor.kitchen_t": _FakeState(23),
@@ -2508,9 +2508,9 @@ async def _run_runtime_assertions(engine_mod) -> None:
     hass_humid_band = _FakeHass(
         entry6,
         {
-            "sensor.kitchen_h": _FakeState(50),
-            "sensor.hall_h": _FakeState(50),
-            "sensor.bed_h": _FakeState(50),
+            "sensor.kitchen_h": _FakeState(53),
+            "sensor.hall_h": _FakeState(53),
+            "sensor.bed_h": _FakeState(53),
             "sensor.kitchen_t": _FakeState(23),
             "sensor.hall_t": _FakeState(22),
             "sensor.bed_t": _FakeState(21),
@@ -2519,7 +2519,7 @@ async def _run_runtime_assertions(engine_mod) -> None:
             "humidifier.l1": _FakeState("on"),
         },
     )
-    # Simulate humidifier already running; at 50% in winter, it should now shut off at low+4.
+    # Simulate humidifier already running; at 53% in winter, it should now shut off at low+4.
     hass_humid_band.data["humidity_intelligence"][ENTRY_ID]["hi_input_booleans"]["air_downstairs_humidifier_active"].is_on = True
     engine_humid_band = HIAutomationEngine(hass_humid_band, entry6)
     await engine_humid_band._evaluate()
@@ -3914,7 +3914,7 @@ def test_readme_keeps_current_stable_visible_with_older_releases_collapsed():
     release_notes = readme_source.split("## Release Notes", 1)[1]
     visible_notes, previous_releases = release_notes.split("<details>", 1)
 
-    assert "### v2.2.0-beta.2 — V2.2 Beta 2 (Unpublished candidate)" in visible_notes
+    assert "### v2.2.0-beta.3 — V2.2 Beta 3 (Unpublished candidate)" in visible_notes
     assert "### v2.1.3 — Air Quality in Focus (Current Stable)" in visible_notes
     assert "### v2.1.3-rc.1" not in visible_notes
     assert "### v2.1.3-rc.1 (Earlier unpublished candidate)" in previous_releases
@@ -4014,7 +4014,7 @@ def test_v21_publication_preserves_stable_and_candidate_history():
     assert "export" in notes.lower()
     highlights = readme.split("## Current Release Highlights", 1)[1].split("## Installation", 1)[0]
     assert "`refresh_ui`" in highlights and "`view_cards`" in highlights and "`dump_cards`" in highlights
-    assert "revision 37" in highlights and "superseding 1–36" in highlights
+    assert "revision 48" in highlights and "superseding 1–47" in highlights
     assert "**revision 27**" in notes
     assert "**revision 16**" in previous
     stable_history = previous.split("### v2.1.1 (Previous Stable)", 1)[1].split("### ", 1)[0]
@@ -5878,7 +5878,7 @@ def test_v205_release_check_service_is_documented_and_registered():
     assert "wiki/Services-Reference" in readme_source
     assert "wiki/Release-Validation-for-Users" in readme_source
     assert "humidity_intelligence_v205_release_check.json" in services_yaml
-    assert manifest["version"] == "2.2.0-beta.2"
+    assert manifest["version"] == "2.2.0-beta.3"
 
 
 def test_owned_ui_path_discovery_and_legacy_cleanup_guidance_is_explicit():
@@ -7157,8 +7157,9 @@ def test_release_check_rejects_unsupported_or_malformed_v21_versions():
     assert services._release_check_manifest_status("2.1.3")[0] == "pass"
     assert services._release_check_manifest_status("2.2.0-beta.1")[0] == "pass"
     assert services._release_check_manifest_status("2.2.0-beta.2")[0] == "pass"
+    assert services._release_check_manifest_status("2.2.0-beta.3")[0] == "pass"
     for version in ("2.1.3-beta.2", "2.1.3-rc.2", "2.1.3-rc.01", "2.1.4",
-                    "2.2.0-beta.3", "2.2.0-rc.1", "2.2.0", "2.1.2-beta.0",
+                    "2.2.0-beta.4", "2.2.0-rc.1", "2.2.0", "2.1.2-beta.0",
                     "2.1.0-beta.01", "2.1.0-alpha.1", "2.1.0-beta.1extra"):
         status, _ = services._release_check_manifest_status(version)
         assert status == "fail", version

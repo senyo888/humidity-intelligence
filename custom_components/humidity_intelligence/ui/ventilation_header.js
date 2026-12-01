@@ -1,14 +1,24 @@
 /* Embedded in the enabled V2 layout. The sensor owns every advisory decision. */
-const tag = 'hi-ventilation-header-v10';
+const tag = 'hi-ventilation-header-v21';
 if (!customElements.get(tag)) {
   __HI_HISTORY__
   customElements.define(tag, class extends HTMLElement {
     // button-card recompiles the outer expression on each update. Keep the Lit
     // template site stable so a live observation preserves the open room dialog.
     static view(hass, feed, mode) {
-      return html`<hi-ventilation-header-v10 .connection=${hass.connection} .frame=${{hass,feed,mode}}></hi-ventilation-header-v10>`;
+      return html`<hi-ventilation-header-v21 data-hi-dashboard .connection=${hass.connection} .frame=${{hass,feed,mode}}></hi-ventilation-header-v21>`;
     }
     get effortView() { return "full"; }
+    outdoorReading(room) {
+      const qualified = typeof room?.outdoor_qualified === 'boolean'
+        ? (room.outdoor_qualified ? this.data.observed_outdoor : null) : this.data?.outdoor;
+      if (Array.isArray(qualified) && qualified.length === 2 && qualified.every(Number.isFinite)) {
+        return {pair:qualified, lastReported:false};
+      }
+      const observed = this.data?.observed_outdoor;
+      const pair = Array.isArray(observed) && observed.length === 2 ? observed : null;
+      return {pair, lastReported:pair?.some(Number.isFinite) === true};
+    }
     get logoActionLabel() { return 'Open indoor and outdoor air'; }
     constructor() {
       super();
@@ -33,8 +43,6 @@ if (!customElements.get(tag)) {
       // WebKit may retain :focus-visible after a touch-opened modal restores focus.
       this.clearPointerFocus = () => this.logo.removeAttribute('data-pointer-focus');
       root.addEventListener('pointerdown', () => this.logo.setAttribute('data-pointer-focus', ''));
-      this.logo.querySelector('img').src = 'data:image/png;base64,__HI_LOGO__';
-      root.querySelector('.hi-window-mark').src = this.logo.querySelector('img').src;
       this.dialog = root.querySelector('dialog');
       this.fields = Object.fromEntries([...root.querySelectorAll('[data-field]')].map(el => [el.dataset.field, el]));
       const measures = root.querySelector('.hi-eff-measures');
@@ -279,30 +287,36 @@ if (!customElements.get(tag)) {
       this.data = value;
       const state = value?.status;
       const alert = this.link?.connected === false ? null : this.alertMode;
-      const tone = state === 'co' || value?.cause === 'alert' || alert ? 'red' : this.paused ? 'purple' : value?.logo_tone ||
+      const coEmergency = state === 'co' || alert === 'co_emergency';
+      const tone = coEmergency || value?.cause === 'alert' || alert ? 'red' : this.paused ? 'purple' : value?.logo_tone ||
         ({conditional:'gold',steady:'blue',adverse:'rust'}[state] || 'grey');
       this.setAttribute('tone', tone);
+      this.toggleAttribute('data-native-alert', alert === 'alert' && !coEmergency);
       if (previous && previous !== 'gold' && tone === 'gold' && !matchMedia('(prefers-reduced-motion:reduce)').matches) {
         this.logo.animate([{transform:'none'}, {transform:'translateY(-2px) scale(1.035)'}, {transform:'none'}],
           {duration:260, easing:'ease-out'});
       }
-      let headline = value?.logo_headline || value?.face_headline, detail = value?.logo_detail || value?.face_detail;
-      if (state === 'co' || alert === 'co_emergency') [headline,detail] = ['CO emergency active','Follow the CO alert'];
+      let headline = value?.logo_headline || value?.face_headline, detail = value?.logo_detail ?? value?.face_detail;
+      if (coEmergency) [headline,detail] = ['CO emergency active','Follow the CO alert'];
       else if (alert || value?.cause === 'alert') [headline,detail] = ['HI alert active',
-        this.paused ? 'Airing advice paused' : value?.alert_airing ? 'Airing may help' : 'Check Current Air Control'];
+        this.paused ? 'Airing advice paused' : value?.alert_airing ? 'Airing may help' : ''];
       else if (this.paused) [headline,detail] = ['Airing advice paused','Hold logo to resume'];
-      if (!headline || !detail) {
+      if (!headline || detail == null) {
         // Saved exports can outlive a backend downgrade or a disconnected feed.
         if (state === 'manual') [headline,detail] = ['Manual control is on','Airing advice paused'];
         else if (value) [headline,detail] = ['See airing details','Tap the logo'];
         else [headline,detail] = ['Airing advice unavailable','Check HI connection'];
       }
-      this.logo.setAttribute('aria-label',this.logoActionLabel + '. ' + headline + '. ' + detail);
+      // The native reason already appears on the panel. Older feeds also supply this generic prompt.
+      if (detail === 'Check Current Air Control') detail = '';
+      this.logo.setAttribute('aria-label',[this.logoActionLabel, headline, detail].filter(Boolean).join('. '));
       this.logo.title = this.pauseFeed ? 'Tap for details. Hold to ' + (this.paused ? 'resume' : 'pause') + ' airing advice.' : 'Open airing advice';
       this.syncPauseButton();
       const caption = this.shadowRoot.querySelector('#caption');
       caption.textContent = headline;
-      this.shadowRoot.querySelector('#source').textContent = detail;
+      const source = this.shadowRoot.querySelector('#source');
+      source.textContent = detail;
+      source.hidden = !detail;
       this.shadowRoot.querySelector('#target-value').textContent = value?.target || 'Unavailable';
       const rows = value?.rooms || [];
       const selected = this.location.value;
@@ -338,7 +352,7 @@ if (!customElements.get(tag)) {
       f.houseTone.textContent = 'Whole house · ' + (data?.caption || 'Unavailable');
 
       const indoor = room ? room.observed_indoor || room.indoor : data?.indoor;
-      const outdoor = data?.observed_outdoor || data?.outdoor;
+      const {pair:outdoor, lastReported} = this.outdoorReading(room);
       const humidity = data?.target_band;
       const temperature = data?.temperature_band;
       const format = new Intl.NumberFormat(undefined,{maximumFractionDigits:1});
@@ -352,26 +366,31 @@ if (!customElements.get(tag)) {
       f.band.textContent = (data?.target || 'Humidity target unavailable') + ' · ' + bandLabel;
       f.where.textContent = room?.room || 'HI house average';
       f.indoor.textContent = (room && !room.indoor && indoor?.some(numerical) ? 'Last reported · ' : '') + pairLabel(indoor);
-      f.outdoor.textContent = (!data?.outdoor && outdoor?.some(numerical) ? 'Last reported · ' : '') + pairLabel(outdoor);
+      f.outdoor.textContent = pairLabel(outdoor);
+      this.targetView.toggleAttribute('data-last-reported', lastReported);
 
       const plot = this.shadowRoot.querySelector('.hi-lens');
       plot.hidden = !completeBand(humidity) || !completeBand(temperature);
       this.zoom.hidden = plot.hidden;
-      plot.setAttribute('aria-label', name + ' · ' + f.indoor.textContent + '. Outdoors · ' + f.outdoor.textContent);
-      for (const [selector,pair] of [['.hi-in',room ? room.indoor : data?.indoor],['.hi-out',data?.outdoor]]) {
+      let indoorInTarget = false;
+      for (const [selector,pair] of [['.hi-in',room ? room.indoor : data?.indoor],['.hi-out',outdoor]]) {
         const dot = plot.querySelector(selector);
         dot.hidden = plot.hidden || !numerical(pair?.[0]) || !numerical(pair?.[1]);
         if (dot.hidden) continue;
-        // Map either comfort-band edge onto the green circle. Compress outlying readings into the outer ring.
+        // Map either comfort-band edge onto the inner circle. Compress outlying readings into the outer ring.
         const x = 2 * (pair[1] - humidity[0]) / (humidity[1] - humidity[0]) - 1;
         const y = 1 - 2 * (pair[0] - temperature[0]) / (temperature[1] - temperature[0]);
         const magnitude = Math.max(Math.abs(x), Math.abs(y));
+        if (selector === '.hi-in') indoorInTarget = magnitude <= 1;
         const length = Math.hypot(x,y) || 1;
         // The outer centre limit (41% of the plate) leaves room for the 25px marker and the rim.
         const radius = magnitude <= 1 ? 23 * magnitude : 23 + 18 * (1 - 1 / magnitude);
         dot.style.left = (50 + radius*x/length) + '%';
         dot.style.top = (50 + radius*y/length) + '%';
       }
+      plot.toggleAttribute('data-indoor-in-target', indoorInTarget);
+      plot.setAttribute('aria-label', name + ' · ' + f.indoor.textContent + (indoorInTarget ? ' · Within indoor target' : '') +
+        '. Outdoors · ' + (lastReported ? 'Last reported · ' : '') + f.outdoor.textContent + '. Indoor target · ' + f.band.textContent);
       const equivalent = room?.equivalent;
       f.incoming.textContent = Array.isArray(equivalent) && equivalent.length === 2 && equivalent.every(numerical)
         ? room.comparison
@@ -379,7 +398,15 @@ if (!customElements.get(tag)) {
                : data?.comparison || 'Select a room to see how outdoor moisture compares at that room’s temperature.';
       f.sample.textContent = room?.evidence || (!room && !data?.whole_house_qualified && data?.reason) || data?.outdoor_evidence ||
         (room?.direction ? 'This room’s four samples qualified for the moisture comparison.' : scope?.reason || 'Sample evidence unavailable.');
-      const directionText = {lower:'Outdoor air contains less moisture', higher:'Outdoor air contains more moisture', overlap:'Moisture ranges overlap'};
+      const basis = room?.timing_basis || data?.timing_basis;
+      const timingNotes = {
+        mixed: 'Timing varies by room. Select a room to see whether HI uses sample times, verified reports or value changes for its four readings.',
+        value_change: 'Based on value changes. HI uses when Home Assistant saw each temperature or humidity value change. All four changes must be within the last 15 minutes and within five minutes of each other.',
+        ha_report: 'HI checks all four report times at both the bridge and Home Assistant. Each report must be at most 15 minutes old, with no more than five minutes between the first and last.',
+        physical_sample: 'HI uses the times of all four physical samples. They must be no more than 15 minutes old and taken within five minutes of each other.',
+      };
+      f.timingBasis.textContent = timingNotes[basis] || timingNotes.physical_sample;
+      const directionText = {lower:'Outdoor air contains less moisture', higher:'Outdoor air contains more moisture', overlap:'Moisture levels are similar'};
       f.comparison.textContent = room?.direction ? directionText[room.direction] : room ? room.comparison || '' : '';
       f.thermal.textContent = room?.thermal || '';
       const pm = scope?.pm25;

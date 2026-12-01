@@ -28,6 +28,8 @@ V22_OUTDOOR_FILES = {
     "outdoor/__init__.py", "outdoor/comfort.py", "outdoor/config.py", "outdoor/effort.py",
     "outdoor/membership.py", "outdoor/model.py", "outdoor/physics.py", "outdoor/sensor.py",
 }
+V22_REPORT_FILE = "outdoor/reports.py"
+OUTDOOR_PACKAGE_FILES = V22_OUTDOOR_FILES | {V22_REPORT_FILE}
 V22_GUIDANCE_FILES = V22_OUTDOOR_FILES | {
     "ui/ventilation_card.py", "ui/ventilation_dialog.html",
     "ui/ventilation_header.js", "ui/ventilation_history.js",
@@ -212,7 +214,7 @@ def _write_new_file(path: Path, content: bytes) -> None:
 
 def _contract_for_version(version: str) -> str:
     """Select the public package contract for an admitted manifest version."""
-    if version in {"2.2.0-beta.1", "2.2.0-beta.2"}:
+    if version in {"2.2.0-beta.1", "2.2.0-beta.2", "2.2.0-beta.3"}:
         return V22_CONTRACT_ID
     if SEMANTIC_VERSION.fullmatch(version) and version.startswith("2.0."):
         return CONTRACT_ID
@@ -242,7 +244,7 @@ def build_package(repository: Path, commitish: str, output: Path) -> dict[str, o
     for mode, object_type, object_id, source_path in _parse_tree(repository, commit):
         package_path = _project_path(source_path)
         is_selected = package_path is not None and (
-            package_path in INCLUDE_FILES or package_path in V22_OUTDOOR_FILES or _under(package_path, INCLUDE_DIRECTORIES)
+            package_path in INCLUDE_FILES or package_path in OUTDOOR_PACKAGE_FILES or _under(package_path, INCLUDE_DIRECTORIES)
         )
         is_allowed_non_runtime = source_path in ALLOWED_NON_RUNTIME_FILES or _under(
             source_path, ALLOWED_NON_RUNTIME_DIRECTORIES
@@ -308,11 +310,15 @@ def build_package(repository: Path, commitish: str, output: Path) -> dict[str, o
         contract_id = _contract_for_version(manifest_version)
 
         if contract_id == V22_CONTRACT_ID:
-            required = V22_BETA2_GUIDANCE_FILES if manifest_version == "2.2.0-beta.2" else V22_GUIDANCE_FILES
+            required = V22_BETA2_GUIDANCE_FILES if manifest_version != "2.2.0-beta.1" else V22_GUIDANCE_FILES
+            # Earlier Beta 2 commits predate the optional report-time receiver.
+            observer = package_root / "outdoor/sensor.py"
+            if manifest_version == "2.2.0-beta.3" or (observer.is_file() and b"from .reports import" in observer.read_bytes()):
+                required = required | {V22_REPORT_FILE}
             missing = sorted(required - selected_paths)
             if missing:
                 raise PackageBuildError(f"Required guidance file is missing: {missing[0]}")
-        elif V22_BETA2_GUIDANCE_FILES & selected_paths:
+        elif (V22_BETA2_GUIDANCE_FILES | {V22_REPORT_FILE}) & selected_paths:
             raise PackageBuildError("Guidance files require the V2.2 package contract")
 
         package_hash = _package_hash(package_files)

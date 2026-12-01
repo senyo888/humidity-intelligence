@@ -6,6 +6,38 @@ All notable changes to Humidity Intelligence will be documented in this file.
 
 This project follows a practical changelog format for Home Assistant and HACS users. Add new entries under a fresh `Unreleased` section before publishing a future release.
 
+## v2.2.0-beta.3 — V2.2 Beta 3 (unpublished candidate)
+
+- Raise the winter humidity target from 45–55% to 49–60% RH for both automatic winter selection and the Winter preset. Humidity danger starts at 68% RH in every season. Custom thresholds still follow the selected band.
+
+- Revision 48 uses the main ALERT chip’s red for the HI logo on Mobile, Tablet and the mini-card.
+
+- Revision 47 fits the expanded mini-card title bar to the panel’s rounded edges and keeps it in place while scrolling on a phone.
+
+- Revision 46 lights the centre ring when the indoor bubble is within both target bands. The temperature and humidity ranges stay beneath the graph.
+
+- Revision 45 shows the last-reported outdoor reading with a solid grey ring. It turns amber when the outdoor pair qualifies.
+
+- Revision 44 brings HI’s slate, sky-blue and warm highlights into the Mobile and Tablet guidance panels. Subtle shading gives the round graph depth in both the full and compact views. The standalone mini-card keeps its own palette. [Beta 3 notes](docs/releases/v2.2.0-beta.3.md)
+
+- Show the second logo line only when it adds guidance. Revision 43 lets the humidity target sit directly below an ordinary alert.
+
+- Fit the full guidance panel and compact target graph inside phone safe areas. Revision 42 keeps the close control reachable in portrait and landscape.
+
+- Add automatic **Based on value changes** timing. HI can compare a room and outdoors without a bridge extension when all four values change within the last 15 minutes and within five minutes of one another. Mobile, Tablet and mini exports show the timing source in revision 41.
+
+- Show available outdoor temperature and humidity on the round graph for Mobile,
+  Tablet and the ventilation mini-card. A dimmed ring labelled **Last reported**
+  distinguishes an outdoor pair that is still awaiting qualification. Mobile and
+  Tablet exports advance to revision 38.
+
+- Select one clock automatically for each room. HI prefers four physical sample
+  times and otherwise checks four verified measurement reports received by Home
+  Assistant. Revision 39 shows which clock each room uses. Each of the
+  four reports must be at most 15 minutes old and within five minutes of the
+  others. Revision 40 uses the reported values directly for airing estimates.
+  Sensor accuracy specifications are no longer required. [Setup and supported sources](docs/ventilation-guidance.md#automatic-timing-for-each-room)
+
 ## v2.2.0-beta.2 — V2.2 Beta 2 (unpublished candidate)
 
 - Keep qualified window advice available alongside normal extraction and in Manual

@@ -7,6 +7,7 @@ from math import isfinite
 
 from homeassistant.components.sensor import SensorEntity
 from homeassistant.core import callback
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_track_point_in_utc_time, async_track_state_change_event
 from homeassistant.util import dt as dt_util
@@ -19,6 +20,7 @@ from ..ui.revision import revision_metadata
 from .config import EFFORT_VIEWS, SECTION, system_effort_views
 from .effort import EffortWindow
 from .membership import exclusions
+from .reports import ChangeSource, ReportClock, report_source
 from .model import ROLES, SourceGap, evaluate, inventory, logo_presentation
 
 _LOGGER = logging.getLogger(__name__)
@@ -181,6 +183,7 @@ class VentilationGuidance(SensorEntity):
         self._section = section
         self._config = {**entry.data, **entry.options}
         self._effort = EffortWindow(self._config)
+        self._reports = ReportClock(self._refresh)
         self._particle_pins = {}
         self._binding = revision_metadata(entry.entry_id)["entry"]
         self._watch = set()
@@ -194,10 +197,12 @@ class VentilationGuidance(SensorEntity):
         self._active = True
         self.hass.data[DOMAIN][self._entry.entry_id]["ventilation_guidance_evaluated"] = self._refresh
         self.async_on_remove(self.hass.bus.async_listen(er.EVENT_ENTITY_REGISTRY_UPDATED, self._registry_changed))
+        self.async_on_remove(self.hass.bus.async_listen(dr.EVENT_DEVICE_REGISTRY_UPDATED, self._device_changed))
         self._refresh()
 
     async def async_will_remove_from_hass(self):
         self._active = False
+        self._reports.close()
         if self._cancel_timer:
             self._cancel_timer()
         if self._unwatch:
@@ -216,12 +221,24 @@ class VentilationGuidance(SensorEntity):
             self._refresh()
 
     @callback
+    def _device_changed(self, event):
+        if any(source.device_id == event.data["device_id"] for source in self._reports.sources.values()):
+            self._refresh()
+
+    @callback
+    def _state_changed(self, event):
+        self._reports.state_changed(event.data["entity_id"], event.data.get("new_state"), event.time_fired.timestamp(),
+                                    old_state=event.data.get("old_state"))
+        self._refresh()
+
+    @callback
     def _refresh(self, *_):
         if not self._active:
             return
         if self._cancel_timer:
             self._cancel_timer()
             self._cancel_timer = None
+        current_section = self._entry.options.get(SECTION, self._entry.data.get(SECTION)) or {}
         try:
             self._observe()
         except Exception:
@@ -238,7 +255,6 @@ class VentilationGuidance(SensorEntity):
             self.hass.data[DOMAIN][self._entry.entry_id]["ventilation_guidance_summary"] = {"status": "unknown"}
         else:
             self._fault = False
-        current_section = self._entry.options.get(SECTION, self._entry.data.get(SECTION)) or {}
         self._attr_extra_state_attributes[AIRING_ADVICE_PAUSED] = self._entry.data.get(AIRING_ADVICE_PAUSED, False)
         if self._attr_extra_state_attributes[AIRING_ADVICE_PAUSED] is not False:
             self._attr_extra_state_attributes.pop("alert_airing", None)
@@ -265,11 +281,39 @@ class VentilationGuidance(SensorEntity):
         if engine:
             watch.update(engine.guidance_sources)
             watch.discard(self.entity_id)
+        registry_devices = {}
+        devices = dr.async_get(self.hass)
+        # An excluded room or unsupported companion entity can still be an
+        # alias of the same physical device. Identity checks need no subscription.
+        all_pins = {**pins, **{eid: self._section[role] for role, eid in zip(ROLES, outdoor) if eid}}
+        for eid, pin in all_pins.items():
+            record = reg.async_get(eid)
+            if record and record.id == pin and record.device_id:
+                registry_devices[eid] = record.device_id
+        skipped, _ = exclusions(rooms, self._section, reg)
+        report_inputs = [(eid, role, pins.get(eid)) for key, room in rooms.items() if key not in skipped
+                         for role, eids in room.channels.items() for eid in eids]
+        report_inputs.extend((eid, role, self._section[role]) for role, eid in zip(ROLES, outdoor) if eid)
+        bindings, change_sources = {}, {}
+        for eid, role, pin in report_inputs:
+            record = reg.async_get(eid)
+            if (not record or record.id != pin or record.disabled_by or record.platform == DOMAIN
+                    or record.domain != "sensor"
+                    or any(kind not in (None, role) for kind in (record.device_class, record.original_device_class))):
+                continue
+            change_sources[eid] = ChangeSource(record.id, record.device_id, role, record.platform)
+            if record.device_id:
+                source = report_source(record, devices.async_get(record.device_id), role)
+                if source:
+                    bindings[eid] = source
+        self._reports.bind(self.hass, bindings, change_sources)
+        physical_devices = {source.device_id for source in bindings.values()}
+        report_devices = {eid: uid for eid, uid in registry_devices.items() if uid in physical_devices}
         if watch != self._watch:
             if self._unwatch:
                 self._unwatch()
             self._watch = watch
-            self._unwatch = async_track_state_change_event(self.hass, sorted(watch), self._refresh) if watch else None
+            self._unwatch = async_track_state_change_event(self.hass, sorted(watch), self._state_changed) if watch else None
 
         def lookup(entity_id):
             record = reg.async_get(entity_id)
@@ -297,7 +341,8 @@ class VentilationGuidance(SensorEntity):
             rooms, skipped, outdoor, self._section.get("representative") is True, lookup, now.timestamp(),
             unassigned=[row.get("entity_id") for row in rows if row.get("sensor_type") in ROLES and not row.get("room")],
             unresolved_exclusions=len(unresolved), profile=resolve_target_profile(self._config),
-            gate=gate, temperature_band=(temperature.low, temperature.high),
+            report_clock=self._reports, registry_devices=report_devices, change_devices=registry_devices, gate=gate,
+            temperature_band=(temperature.low, temperature.high),
             alert_sources=_corrective_alert_sources(states, engine, self._config.get("alert_only_mode") is True)
             if gate == "alert" and paused is False else (),
         )

@@ -36,13 +36,16 @@ class TemperatureComfortProfile:
     warm_high: float
 
 
+SEASONAL_HUMIDITY_DANGER_RH = 68.0
+
+
 SEASONAL_PROFILES: dict[str, TargetProfile] = {
     "spring": TargetProfile(
         key="spring",
         label="Spring",
         low=47.0,
         high=58.0,
-        high_risk=64.0,
+        high_risk=SEASONAL_HUMIDITY_DANGER_RH,
         condensation_danger_spread=2.2,
         condensation_risk_spread=4.2,
         condensation_watch_spread=6.2,
@@ -56,7 +59,7 @@ SEASONAL_PROFILES: dict[str, TargetProfile] = {
         label="Summer",
         low=51.0,
         high=60.0,
-        high_risk=68.0,
+        high_risk=SEASONAL_HUMIDITY_DANGER_RH,
         condensation_danger_spread=1.8,
         condensation_risk_spread=3.4,
         condensation_watch_spread=5.4,
@@ -70,7 +73,7 @@ SEASONAL_PROFILES: dict[str, TargetProfile] = {
         label="Autumn",
         low=50.0,
         high=60.0,
-        high_risk=64.0,
+        high_risk=SEASONAL_HUMIDITY_DANGER_RH,
         condensation_danger_spread=2.3,
         condensation_risk_spread=4.3,
         condensation_watch_spread=6.3,
@@ -82,9 +85,9 @@ SEASONAL_PROFILES: dict[str, TargetProfile] = {
     "winter": TargetProfile(
         key="winter",
         label="Winter",
-        low=45.0,
-        high=55.0,
-        high_risk=62.0,
+        low=49.0,
+        high=60.0,
+        high_risk=SEASONAL_HUMIDITY_DANGER_RH,
         condensation_danger_spread=2.6,
         condensation_risk_spread=4.8,
         condensation_watch_spread=6.8,

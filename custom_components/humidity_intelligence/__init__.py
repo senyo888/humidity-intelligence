@@ -649,11 +649,12 @@ async def _async_options_updated(hass: HomeAssistant, entry: ConfigEntry) -> Non
         return
     if (callable(refresh_guidance) and isinstance(previous_section, dict) and previous_section
             and isinstance(next_section, dict) and next_section and previous_section != next_section):
-        # A display-only choice should preserve the running engine and its observed hour.
+        # Advisory timing and display preferences belong to the observer.
         updated = previous_section.copy()
-        updated.pop("system_effort_views", None)
-        if "system_effort_views" in next_section:
-            updated["system_effort_views"] = next_section["system_effort_views"]
+        for key in ("system_effort_views", "use_ha_report_times"):
+            updated.pop(key, None)
+            if key in next_section:
+                updated[key] = next_section[key]
         if {**previous_cfg, "ventilation_guidance": updated} == next_cfg:
             runtime["config"] = next_cfg
             refresh_guidance()

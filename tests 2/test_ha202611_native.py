@@ -180,6 +180,7 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
             form = await flow.async_step_ventilation_guidance()
             field = next(key for key in form["data_schema"].schema if str(key) == config.EFFORT_VIEWS)
             self.assertEqual(field.default(), ["full"])
+            self.assertNotIn("use_ha_report_times", {str(key) for key in form["data_schema"].schema})
             for choice in (["full", "mini"], ["mini"], [], ["full"]):
                 await flow.async_step_ventilation_guidance({"action": "save", **station, config.EFFORT_VIEWS: choice})
                 effective, _, _ = flow._sensor_editor_context()
@@ -191,7 +192,8 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
 
     def guidance_fixture(self, rooms=(("a", 21, 70), ("b", 21, 38))):
         model = importlib.import_module(PACKAGE + ".outdoor.model")
-        profile = SimpleNamespace(low=45, high=55, label="Winter")
+        seasonal = importlib.import_module(PACKAGE + ".helpers.seasonal")
+        profile = seasonal.resolve_target_profile({"target_profile": "winter"})
         rows, states = [], {}
         for name, temperature, humidity in (*rooms, ("outside", 5, 90)):
             for role, value, unit, error in (("temperature", temperature, "°C", 0.2), ("humidity", humidity, "%", 1)):
@@ -203,13 +205,278 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
                 if name != "outside":
                     rows.append({"room": name, "sensor_type": role, "entity_id": source})
 
-        def compare(now=1001, authority=None, representative=True, excluded=(), alert_sources=()):
+        def compare(now=1001, authority=None, representative=True, excluded=(), alert_sources=(),
+                    report_clock=None, registry_devices=None, unassigned=()):
             return model.evaluate(model.inventory(rows), set(excluded),
                                   ["sensor.example_outside_temperature", "sensor.example_outside_humidity"],
                                   representative, states.get, now, profile=profile, gate=authority,
-                                  temperature_band=(18, 25), alert_sources=alert_sources)
+                                  temperature_band=(18, 25), alert_sources=alert_sources, report_clock=report_clock,
+                                  registry_devices=registry_devices, unassigned=unassigned)
 
         return rows, states, compare
+
+    async def test_report_times_qualify_without_accuracy_and_preserve_gate_boundaries(self):
+        reports = importlib.import_module(PACKAGE + ".outdoor.reports")
+        rows, states, evaluate = self.guidance_fixture(rooms=(("a", 21, 70),))
+        clock = reports.ReportClock(lambda: None)
+        for eid, state in states.items():
+            role = state.attributes["device_class"]
+            unit = eid.rsplit("_", 1)[0]
+            clock.sources[eid] = reports.ReportSource(eid, unit, eid, role)
+            state.attributes.pop("sample_exposure")
+            state.attributes.pop("sample_uncertainty")
+            # A recent physical stamp cannot silently stand in for receipt timing.
+            self.assertEqual(state.attributes["sampled_at"], 1000)
+            clock.receipts[eid] = reports.Receipt(float(state.state), 1000, (1000000, 1))
+        wet = "sensor.example_a_humidity"
+        states[wet].attributes.pop("sampled_at")
+        def result(now=1600, **kw):
+            return evaluate(now=now, report_clock=clock, **kw)[0]
+        def received(eid, at):
+            clock.receipts[eid] = reports.Receipt(float(states[eid].state), at, (int(at*1000), 2))
+
+        received(wet, 700)
+        uncalibrated = result()
+        self.assertEqual(uncalibrated["rooms"][0]["report_timing"], "aligned")
+        self.assertEqual(uncalibrated["qualified_rooms"], 1)
+        self.assertIn("reported temperature and humidity", uncalibrated["rooms"][0]["evidence"])
+        self.assertEqual(uncalibrated["status"], "conditional")
+        self.assertIsNotNone(result(authority="alert", alert_sources=[("humidity_danger", wet, "a")])["alert_airing"])
+
+        for state in states.values():
+            state.attributes["sample_uncertainty"] = 1 if state.attributes["device_class"] == "humidity" else 0.2
+        self.assertEqual(result()["status"], "conditional")
+        self.assertEqual(result(authority="co")["status"], "co")
+        self.assertEqual(result(authority="user_paused")["cause"], "user_paused")
+        self.assertEqual(result(representative=False)["whole_house_qualified"], False)
+        alias = "sensor.example_companion"
+        shared = {alias: "same_station", "sensor.example_outside_temperature": "same_station"}
+        self.assertEqual(result(registry_devices=shared, unassigned=[alias])["qualified_rooms"], 0)
+        rows.append({"room": "spare", "sensor_type": "humidity", "entity_id": alias})
+        excluded_key = result()["rooms"][-1]["key"]
+        excluded = result(registry_devices=shared, excluded=[excluded_key])
+        self.assertEqual(excluded["qualified_rooms"], 0)
+        self.assertIn("outdoor exposure also mapped indoors", excluded["rooms"][0]["evidence"])
+        rows.pop()
+        self.assertEqual(result(now=1600.01)["rooms"][0]["report_timing"], "stale")
+        received(wet, 699.99)
+        bad = result(now=1500)
+        self.assertEqual(bad["rooms"][0]["report_timing"], "misaligned")
+        self.assertEqual(bad["qualified_rooms"], 0)
+        clock.receipts[wet] = reports.Receipt(float(states[wet].state), 1000, (699999, 3))
+        backlog = result(now=1500)
+        self.assertEqual(backlog["rooms"][0]["report_timing"], "delayed")
+        self.assertEqual(backlog["qualified_rooms"], 0)
+        self.assertEqual(result(now=1600)["rooms"][0]["report_timing"], "stale")
+        clock.invalidate(wet)
+        self.assertEqual(result()["rooms"][0]["report_timing"], "waiting")
+        self.assertEqual(result()["qualified_rooms"], 0)
+        self.assertIn("listener on your existing bridge", result()["rooms"][0]["evidence"])
+        clock.order[wet] = (1000000, 1)
+        self.assertIn("next matching Zigbee2MQTT", result()["rooms"][0]["evidence"])
+        clock.sources.pop(wet)
+        evidence = result()["rooms"][0]["evidence"]
+        self.assertIn("this source needs a physical sample time", evidence)
+        self.assertNotIn("listener on your existing bridge", evidence)
+
+    async def test_each_room_selects_one_clock_before_checking_eligibility(self):
+        reports = importlib.import_module(PACKAGE + ".outdoor.reports")
+        _, states, evaluate = self.guidance_fixture()
+        clock = reports.ReportClock(lambda: None)
+        for eid, state in states.items():
+            role = state.attributes["device_class"]
+            clock.sources[eid] = reports.ReportSource(eid, eid.rsplit("_", 1)[0], eid, role)
+            clock.receipts[eid] = reports.Receipt(float(state.state), 1000, (1000000, 1))
+        def snapshot():
+            return evaluate(now=1001, report_clock=clock)[0]
+        self.assertEqual(snapshot()["timing_basis"], "physical_sample")
+        one = states["sensor.example_b_humidity"].attributes
+        one.pop("sampled_at")
+        result = snapshot()
+        self.assertEqual([r["timing_basis"] for r in result["rooms"]], ["physical_sample", "ha_report"])
+        self.assertEqual(result["timing_basis"], "mixed")
+        self.assertEqual(result["qualified_rooms"], 2)
+        self.assertTrue(result["whole_house_qualified"])
+        # A receipt for the one missing physical timestamp cannot complete a hybrid quartet.
+        clock.invalidate("sensor.example_outside_temperature")
+        missing = snapshot()
+        self.assertEqual(missing["qualified_rooms"], 1)
+        self.assertFalse(missing["whole_house_qualified"])
+        self.assertFalse(missing["rooms"][1]["outdoor_qualified"])
+        self.assertTrue(missing["rooms"][0]["outdoor_qualified"])
+        for bad_time in (100, 699, 1002):
+            with self.subTest(time=bad_time):
+                one["sampled_at"] = bad_time
+                clock.receipts["sensor.example_outside_temperature"] = reports.Receipt(5, 1000, (1000000, 2))
+                result = snapshot()
+                self.assertEqual(result["rooms"][1]["timing_basis"], "physical_sample")
+                self.assertIsNone(result["rooms"][1]["direction"])
+                self.assertEqual(result["qualified_rooms"], 1)
+        one["sampled_at"] = 1000
+        one.pop("sample_uncertainty")
+        self.assertEqual(snapshot()["qualified_rooms"], 2)
+
+    async def test_value_changes_use_one_clock_and_expire_without_new_numeric_values(self):
+        reports = importlib.import_module(PACKAGE + ".outdoor.reports")
+        _, states, evaluate = self.guidance_fixture(rooms=(("a", 21, 70),))
+        clock = reports.ReportClock(lambda: None)
+        sources = {}
+        for eid, st in states.items():
+            role = st.attributes["device_class"]
+            sources[eid] = reports.ChangeSource(eid, st.attributes.pop("sample_exposure"), role, "sensor_provider")
+            st.attributes.pop("sampled_at")
+        clock.bind(self.hass, {}, sources)
+        def room(now):
+            return evaluate(now=now, report_clock=clock)[0]["rooms"][0]
+        def transition(eid, text, at):
+            old = states[eid]
+            new = SimpleNamespace(state=text, attributes=dict(old.attributes))
+            states[eid] = new
+            clock.state_changed(eid, new, at, old_state=old)
+
+        for eid, st in states.items():
+            transition(eid, str(float(st.state) + 1), 600)
+        self.assertEqual((room(1000)["timing_basis"], room(1000)["change_timing"]), ("value_change", "waiting"))
+        for i, (eid, st) in enumerate(states.items()):
+            transition(eid, str(float(st.state) - 1), 700 if i == 0 else 1000)
+        self.assertEqual((room(1600)["change_timing"], room(1600)["status"]), ("aligned", "conditional"))
+        for eid, st in states.items():
+            transition(eid, f"{float(st.state):.2f}", 1600)
+        self.assertEqual(room(1600.001)["change_timing"], "stale")
+        wet = "sensor.example_a_humidity"
+        transition(wet, "69", 1601)
+        self.assertEqual(room(1601)["change_timing"], "stale")
+        for eid, st in states.items():
+            transition(eid, str(float(st.state) + 1), 1650)
+        self.assertEqual(room(1650)["change_timing"], "aligned")
+        for eid, st in states.items():
+            src = sources[eid]
+            clock.sources[eid] = reports.ReportSource(eid, src.device_id, eid, src.role)
+            clock.receipts[eid] = reports.Receipt(float(st.state), 600, (600000, 1))
+        self.assertEqual((room(1650)["timing_basis"], room(1650)["report_timing"]), ("ha_report", "stale"))
+        clock.invalidate(wet)
+        self.assertEqual(room(1650)["timing_basis"], "value_change")
+        transition(wet, "unavailable", 1660)
+        transition(wet, "70", 1661)
+        self.assertEqual(room(1661)["change_timing"], "waiting")
+        transition(wet, "71", 1960)
+        self.assertEqual(room(1960)["change_timing"], "misaligned")
+        self.assertIsNone(room(1960)["direction"])
+        clock.close()
+
+    async def test_registered_exposure_qualifies_on_either_clock_without_accuracy(self):
+        reports = importlib.import_module(PACKAGE + ".outdoor.reports")
+        _, states, evaluate = self.guidance_fixture(rooms=(("a", 21, 70),))
+        clock = reports.ReportClock(lambda: None)
+        for eid, state in states.items():
+            role = state.attributes["device_class"]
+            device = state.attributes.pop("sample_exposure")
+            state.attributes.pop("sample_uncertainty")
+            clock.sources[eid] = reports.ReportSource(eid, device, eid, role)
+            clock.receipts[eid] = reports.Receipt(float(state.state), 1000, (1000000, 1))
+        def result():
+            return evaluate(now=1001, report_clock=clock)[0]
+        self.assertTrue(result()["whole_house_qualified"])
+        wet = "sensor.example_a_humidity"
+        states[wet].attributes.pop("sampled_at")
+        self.assertEqual(result()["timing_basis"], "ha_report")
+        self.assertTrue(result()["whole_house_qualified"])
+        states[wet].attributes["sampled_at"] = 1000
+        clock.invalidate(wet)
+        self.assertEqual(result()["timing_basis"], "physical_sample")
+        self.assertTrue(result()["whole_house_qualified"])
+
+    async def test_report_receiver_binds_channels_and_clears_cached_frames(self):
+        import json
+        from datetime import UTC, datetime
+        from unittest.mock import Mock, patch
+        from homeassistant import components
+
+        reports = importlib.import_module(PACKAGE + ".outdoor.reports")
+        role = "humidity"
+        ieee = "0x" + "0" * 16
+        record = SimpleNamespace(id="pin", device_id="device", platform="mqtt", disabled_by=None,
+                                 device_class=None, original_device_class=role, unique_id=f"{ieee}_{role}_zigbee2mqtt")
+        device = SimpleNamespace(id="device", identifiers={("mqtt", "zigbee2mqtt_" + ieee)},
+                                 manufacturer="Aqara", model_id="PS-S04D")
+        source = reports.report_source(record, device, role)
+        self.assertEqual(source.device_id, device.id)
+        self.assertIsNone(reports.report_source(record, device, "temperature"))
+        device.model_id = "WSDCGQ11LM"
+        self.assertEqual(reports.report_source(record, device, role), source)
+        device.identifiers = set()
+        self.assertIsNone(reports.report_source(record, device, role))
+
+        subscribers = {}
+        async def subscribe(hass, topic, handler, qos):
+            subscribers[topic] = handler
+            return lambda: subscribers.pop(topic)
+        connection = Mock(return_value=lambda: None)
+        mqtt = SimpleNamespace(is_connected=lambda hass: True, async_subscribe=subscribe,
+                               async_subscribe_connection_status=connection)
+        clock = reports.ReportClock(Mock())
+        eid = "sensor.example_humidity"
+        now = 1000
+        self.hass.config.components.add("mqtt")
+        def packet(seq, ms, value=55, retained=False, delay=0):
+            return SimpleNamespace(topic=source.topic, timestamp=50-delay, qos=0, retain=retained, payload=json.dumps(
+                {"value": value, "received_ms": ms, "sequence": seq}))
+        with patch.object(components, "mqtt", mqtt, create=True), patch.object(reports, "monotonic", return_value=50), patch.object(
+                reports.dt_util, "utcnow", side_effect=lambda: datetime.fromtimestamp(now, UTC)):
+            clock.bind(self.hass, {eid: source}, {eid: reports.ChangeSource("pin", "device", role, "mqtt")})
+            await self.hass.async_block_till_done()
+            handler = subscribers[source.topic]
+            now = 1001
+            handler(packet(1, 999000))
+            handler(packet(1, 1001000, retained=True))
+            handler(packet(1, 1002000))
+            self.assertFalse(clock.receipts)
+            handler(packet(1, 1001000))
+            now = 1002
+            handler(packet(1, 1001000))
+            self.assertEqual(clock.receipts[eid].arrived, 1001)
+            handler(packet(2, 1002000))  # Same humidity, separately reported.
+            self.assertEqual(clock.receipts[eid].arrived, 1002)
+            now = 1010
+            handler(packet(3, 1004000, delay=5))
+            self.assertEqual(clock.receipts[eid].arrived, 1005)
+
+            def native(value):
+                return SimpleNamespace(state=value, attributes={"device_class": role, "unit_of_measurement": "%"})
+
+            clock.state_changed(eid, native("unavailable"), 1010)
+            handler(packet(4, 1009000))  # Older than the outage, delivered late.
+            self.assertFalse(clock.receipts)
+            now = 1011
+            handler(packet(5, 1011000))  # Recovery report reaches HA before its native sensor update.
+            clock.state_changed(eid, native("55"), 1011.01)
+            self.assertEqual(clock.receipts[eid].arrived, 1011)
+            clock.state_changed(eid, native("54"), 1012)
+            clock.state_changed(eid, native("55"), 1013)
+            self.assertFalse(clock.receipts)  # A return to the old value cannot restore its report.
+            now = 1014
+            handler(packet(6, 1014000))  # A real repeat also works after the native update.
+            self.assertEqual(clock.receipts[eid].arrived, 1014)
+            def change(old, new, at):
+                clock.state_changed(eid, native(new), at, old_state=native(old))
+            change("54", "55", 1014)
+            change("55", "54", 1015)
+            self.assertIn(eid, clock._changes)
+            connection.call_args.args[1](False)
+            handler(packet(3, 1002000))
+            self.assertFalse(clock.receipts)
+            now = 1003
+            connection.call_args.args[1](True)
+            change("54", "56", 1016)
+            self.assertNotIn(eid, clock._changes)
+            change("56", "57", 1017)
+            self.assertIn(eid, clock._changes)
+            handler(packet(3, 1002000))
+            self.assertFalse(clock.receipts)
+            clock.close()
+            handler(packet(4, 1003000))
+            self.assertFalse(clock.receipts)
+            self.assertFalse(subscribers)
 
     async def test_alert_airing_is_tied_to_the_affected_room_and_qualified_drying(self):
         model = importlib.import_module(PACKAGE + ".outdoor.model")
@@ -241,7 +508,7 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(observed()["alert_airing"])
         outdoor_t.state = "5"
         states["sensor.example_outside_temperature"].attributes.pop("sample_uncertainty")
-        self.assertIsNone(observed()["alert_airing"])
+        self.assertIsNotNone(observed()["alert_airing"])
         _, _, both = self.guidance_fixture((("a", 21, 70), ("b", 21, 68)))
         witnesses = [source, ("mould_risk", source[1], "A"), ("mould_danger", "sensor.example_b_humidity", "b")]
         multi = both(authority="alert", alert_sources=witnesses)[0]["alert_airing"]
@@ -544,7 +811,7 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
         states["sensor.example_outside_temperature"].state = "5"
         states["sensor.example_outside_humidity"].state = "90"
         attrs = states["sensor.example_a_temperature"].attributes
-        for field, value in [("sampled_at", None), ("sampled_at", 10**350), ("sample_uncertainty", 10**350),
+        for field, value in [("sampled_at", None), ("sampled_at", 10**350),
                              ("sample_exposure", "wrong exposure"), ("unit_of_measurement", "K")]:
             with self.subTest(field=field, value=value):
                 old = attrs[field]
@@ -554,17 +821,32 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(snapshot["rooms"][1]["status"], "adverse")
                 attrs[field] = old
 
+    async def test_identical_displayed_moisture_gives_no_open_window_prompt(self):
+        _, states, compare = self.guidance_fixture(rooms=(("a", 21, 70),))
+        states["sensor.example_outside_temperature"].state = "21"
+        states["sensor.example_outside_humidity"].state = "69.99"
+        for state in states.values():
+            state.attributes["sample_uncertainty"] = 10**350
+        result, _ = compare()
+        room = result["rooms"][0]
+        self.assertEqual((result["qualified_rooms"], room["direction"], room["status"]), (1, "overlap", "uncertain"))
+        self.assertEqual(room["equivalent"], [70, 70])
+        states["sensor.example_a_humidity"].state = "35.05"
+        states["sensor.example_outside_humidity"].state = "35.051"
+        room = compare()[0]["rooms"][0]
+        self.assertEqual((room["equivalent"], room["direction"], room["status"]), ([35.1, 35.1], "overlap", "uncertain"))
+        self.assertIn("about 35.1% RH", room["comparison"])
+
     async def test_guidance_room_projections_and_reported_values_have_separate_eligibility(self):
         _, states, compare = self.guidance_fixture()
         result, _ = compare()
         room = result["rooms"][0]
         self.assertEqual(result["temperature_band"], [18, 25])
-        self.assertEqual(room["equivalent"], [30.4, 32.8])
-        self.assertIn("30.4–32.8% RH", result["comparison"])
-        self.assertIn("Warming could bring humidity closer", room["option_summary"])
-        self.assertIn("24.8 °C", room["options"]["warming"])
-        self.assertIn("55.6% RH", room["options"]["warming"])
-        self.assertIn("53.5–57.8% RH", room["options"]["warming"])
+        self.assertEqual(room["equivalent"], [31.6, 31.6])
+        self.assertIn("about 31.6% RH", result["comparison"])
+        self.assertIn("Warming could meet both targets", room["option_summary"])
+        self.assertIn("23.6 °C", room["options"]["warming"])
+        self.assertIn("59.8% RH", room["options"]["warming"])
         self.assertIn("away from target", room["options"]["cooling"])
         self.assertIn("past the target", room["options"]["airing"])
         self.assertIn("cool this room", room["thermal"])
@@ -579,7 +861,7 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["cause"], "alignment")
         self.assertEqual(result["rooms"][0]["indoor"], [21, 70])
         self.assertIsNone(result["rooms"][0]["equivalent"])
-        self.assertIn("24.8 °C", result["rooms"][0]["options"]["warming"])
+        self.assertIn("23.6 °C", result["rooms"][0]["options"]["warming"])
         for role in ("temperature", "humidity"):
             states["sensor.example_outside_" + role].attributes["sampled_at"] = 1000
 
@@ -590,7 +872,7 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(result["outdoor"])
         self.assertIsNone(room["equivalent"])
         self.assertIn("outside the model range", result["outdoor_evidence"])
-        self.assertIn("24.8 °C", room["options"]["warming"])
+        self.assertIn("23.6 °C", room["options"]["warming"])
         self.assertIn("unknown", room["thermal"])
 
         states["sensor.example_outside_humidity"].state = "unavailable"

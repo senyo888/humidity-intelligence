@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
+import {checkOutdoorMarker} from './outdoor_marker.mjs';
 
 export async function checkVentilationMini(page, engine, layout, touchGesture) {
-  const mini = page.locator('hi-ventilation-mini-v10');
+  const mini = page.locator('hi-ventilation-mini-v21');
   const logo = mini.getByRole('button', {name:/^Open whole-house indoor target graph/});
   const body = mini.getByRole('button', {name:'Open full ventilation guidance'});
   async function holdLogo() {
@@ -20,7 +21,7 @@ export async function checkVentilationMini(page, engine, layout, touchGesture) {
   await page.evaluate(() => {
     fixture.setState('sensor.hi_ventilation_guidance','conditional',{
       schema:1,entry:fixture.entry,status:'conditional',caption:'Open windows may help',reason:'Check outdoor conditions.',
-      airing_advice_paused:false,target:'Winter · 45–55% RH',target_band:[45,55],temperature_band:[20,22],
+      airing_advice_paused:false,target:'Winter · 49–60% RH',target_band:[49,60],temperature_band:[20,22],
       indoor:[21,50],observed_outdoor:[12,60],outdoor:[12,60],rooms:[],
     });
   });
@@ -30,6 +31,7 @@ export async function checkVentilationMini(page, engine, layout, touchGesture) {
   const compact = mini.getByRole('dialog', {name:'Indoor target graph'});
   assert.ok(await compact.isVisible());
   assert.ok(await compact.locator('.hi-band').isVisible());
+  await checkOutdoorMarker(page, compact);
   assert.equal(await mini.locator('#hi-full').isVisible(), false);
   await compact.getByRole('button',{name:'Close graph'}).tap();
 
@@ -38,6 +40,7 @@ export async function checkVentilationMini(page, engine, layout, touchGesture) {
   await page.touchscreen.tap(reading.x + 8, reading.y + 8);
   const full = mini.getByRole('dialog', {name:'Indoor and outdoor air'});
   assert.ok(await full.isVisible());
+  await checkOutdoorMarker(page, full);
   assert.equal(await full.locator('.hi-effort').isVisible(), false);
   await page.evaluate(() => {
     const id = 'sensor.hi_ventilation_guidance';
@@ -53,12 +56,39 @@ export async function checkVentilationMini(page, engine, layout, touchGesture) {
   assert.deepEqual(await page.evaluate(() => fixture.events.services), []);
 
   await page.evaluate(layout => fixture.duplicate(layout + '_guidance'), layout);
-  const main = page.locator('hi-ventilation-header-v10');
+  const main = page.locator('hi-ventilation-header-v21');
   const mainDialog = main.getByRole('dialog',{name:'Indoor and outdoor air'});
-  await page.evaluate(() => fixture.setState('sensor.air_control_mode','alert'));
-  await mini.locator('#caption').filter({hasText:'HI alert active'}).waitFor();
+  // A verified alert can coexist with Manual before the native mode becomes alert.
+  const beforeAlert = await page.evaluate(() => {
+    const id = 'sensor.hi_ventilation_guidance';
+    const feed = fixture.hass.states[id];
+    fixture.setState('switch.example_alert_1_active','on',{alert_index:1,trigger_type:'humidity_danger'});
+    fixture.setState(id,'priority',{...feed.attributes,status:'priority',cause:'alert'});
+    return feed;
+  });
+  for (const [mode, headline] of [['manual_override','HI alert active'], ['co_emergency','CO emergency active'], ['alert','HI alert active']]) {
+    await page.evaluate(mode => fixture.setState('sensor.air_control_mode', mode), mode);
+    const chip = page.locator('#status .cv-chip').filter({hasText:/^\s*ALERT\s*$/}).first();
+    for (const card of [main, mini]) {
+      await card.locator('#caption').filter({hasText:headline}).waitFor();
+      const chipRed = await chip.evaluate(el => getComputedStyle(el).getPropertyValue('--cv').trim());
+      const logoReds = await card.locator('.hi-logo-art').evaluateAll(marks => {
+        const canvas = document.createElement('canvas').getContext('2d');
+        return marks.map(mark => {
+          canvas.fillStyle = getComputedStyle(mark).backgroundColor;
+          return canvas.fillStyle;
+        });
+      });
+      assert.deepEqual(logoReds, [chipRed, chipRed], mode + ' face and dialog must match the ALERT chip');
+    }
+  }
+  await page.evaluate(feed => {
+    fixture.setState('switch.example_alert_1_active','off');
+    fixture.setState('sensor.hi_ventilation_guidance',feed.state,feed.attributes);
+  }, beforeAlert);
   assert.equal(await mini.getAttribute('tone'), 'red');
-  await main.locator('#caption').filter({hasText:'HI alert active'}).waitFor();
+  assert.equal(await mini.locator('#source').boundingBox(), null);
+  assert.ok(await mini.locator('.hi-mini-readings').isVisible());
   await holdLogo();
   await mini.locator('.hi-pause-notice').filter({hasText:'The logo stays red until the alert clears'}).waitFor();
   assert.equal(await mini.getAttribute('tone'), 'red');
@@ -68,6 +98,7 @@ export async function checkVentilationMini(page, engine, layout, touchGesture) {
   assert.equal(writes[0].service, 'set_airing_advice_paused');
   assert.equal(writes[0].data.paused, true);
   await main.locator('#source').filter({hasText:'Airing advice paused'}).waitFor();
+  await mini.locator('#source').filter({hasText:'Airing advice paused'}).waitFor();
   assert.equal(await main.getAttribute('tone'), 'red');
   await main.locator('#logo').tap();
   await mainDialog.getByText('The logo stays red until the alert clears', {exact:false}).waitFor();

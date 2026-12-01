@@ -34,10 +34,13 @@ House review must assess these authority boundaries as well as internal consiste
 
 ## Canonical Version Model
 
-- `2.2.0-beta.2` is the current source candidate. **UI revision advanced** from
+- `2.2.0-beta.3` is the current source candidate. **UI revision advanced** from the Beta 2 trial’s revision 43 to revision 44 for the Mobile and Tablet guidance panels. Revision 45 uses a solid grey last-reported outdoor marker. Revision 46 lights the centre ring when the indoor reading is in range. Revision 47 aligns the mini-card’s expanded title bar with the rounded panel edges. Revision 48 matches the guidance logo to the main ALERT chip’s red. Both layouts supersede 1–47. Stamp schema and generator contract remain 1. The package and admin release check accept the exact Beta 3 version. [Beta 3 compatibility and upgrade](releases/v2.2.0-beta.3.md)
+
+- `2.2.0-beta.2` is an earlier unpublished candidate. **UI revision advanced** from
   the Beta 1 trial's revision 34 to revision 36 for shared airing pause and
-  alert-specific guidance. Revision 37 shortens the pause message on both layouts,
-  superseding revisions 1–36. Stamp schema and generator contract remain 1. The controller
+  alert-specific guidance. Revision 37 shortens the pause message. Revision 38 shows the
+  last-reported outdoor pair on all guidance graphs. Revision 39 shows the clock selected for each room. Revision 40 explains estimates using reported values. Revision 41 labels comparisons based on value changes. Revision 42 fits both guidance dialogs within the phone’s safe area. Revision 43 collapses the second logo line when its guidance would be redundant and
+  supersedes revisions 1–42 on both layouts. Stamp schema and generator contract remain 1. The controller
   package builder and admin release check accept both exact beta versions.
   [Beta 2 compatibility and upgrade](releases/v2.2.0-beta.2.md)
 

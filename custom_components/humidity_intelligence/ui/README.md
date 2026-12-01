@@ -1,9 +1,9 @@
 # Humidity Intelligence V2 UI
 
-V2.2 Beta 2 exports Mobile and Tablet at revision **37**, with stamp schema
+V2.2 Beta 3 exports Mobile and Tablet at revision **48**, with stamp schema
 **1** and generator contract **1**. Narrow cards use **Target** for the
-humidity target and keep all three logo lines visible. The logo reflects active alerts
-and qualified room advice. To update saved cards at revision 36 or earlier,
+humidity target. The second logo line appears when there is a useful detail to show. The logo reflects active alerts
+and qualified room advice. To update saved cards at revision 47 or earlier,
 refresh the mappings, export each layout and replace the complete saved card.
 When guidance is enabled, the `ventilation_mini` export shares the same pause
 and alert messages. Its logo opens the compact graph and its body opens full guidance.
@@ -294,8 +294,8 @@ Temperature chips:
 - show room slope chips only for configured temperature slope sources or provided slope sensors
 - resolve calculated slope chips through diagnostics/backend slope mapping so Home Assistant registry-assigned entity IDs stay truthful
 
-Current humidity context uses backend target and high-risk bounds. The beta.12 autumn
-default is inclusive 50–60%: above 60% is above target, and 64% or higher is high risk.
+Current humidity context uses backend target and high-risk bounds. The autumn
+band is inclusive 50–60% RH. All four seasonal profiles reach high risk at 68% RH.
 Custom profiles retain their existing derivation; a custom 50–60% band gives 67.5%
 high risk. These profile boundaries are not universal safe cutoffs.
 Missing or invalid high-risk bounds leave the affected humidity context neutral.

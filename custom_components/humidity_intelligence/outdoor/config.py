@@ -105,6 +105,7 @@ class VentilationGuidanceEditor:
                     "representative": user_input.get("representative") is True,
                     EFFORT_VIEWS: system_effort_views({**saved, **user_input}),
                 }
+                pending[SECTION].pop("use_ha_report_times", None)  # Retired Beta 2 preference.
                 return await self._async_leave_ventilation_guidance()
 
         fields = {vol.Required("action", default="save"): selector.SelectSelector(selector.SelectSelectorConfig(

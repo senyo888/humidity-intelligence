@@ -411,7 +411,7 @@
       },
       "ventilation_guidance": {
         "title": "Ventilation guidance",
-        "description": "Select temperature and humidity from the same outdoor exposure. HI includes existing and future rooms unless excluded. A comparison needs documented sample times, exposure and instrument uncertainty.\n\nKeep guidance settings returns to Sensors. Add your first indoor sensor or continue setup with your existing sensors.",
+        "description": "Select temperature and humidity from the same outdoor exposure. HI includes existing and future rooms unless excluded. HI checks that the four readings are recent and close together in time.\n\nKeep guidance settings returns to Sensors. Add your first indoor sensor or continue setup with your existing sensors.",
         "data": {
           "action": "Action",
           "temperature": "Outdoor temperature",
@@ -936,7 +936,7 @@
       },
       "ventilation_guidance": {
         "title": "Ventilation guidance",
-        "description": "Select temperature and humidity from the same outdoor exposure. HI includes existing and future rooms unless excluded. A comparison needs documented sample times, exposure and instrument uncertainty.\n\nKeep guidance settings returns to Settings. Choose Save changes there to apply your edits.",
+        "description": "Select temperature and humidity from the same outdoor exposure. HI includes existing and future rooms unless excluded. HI checks that the four readings are recent and close together in time.\n\nKeep guidance settings returns to Settings. Choose Save changes there to apply your edits.",
         "data": {
           "action": "Action",
           "temperature": "Outdoor temperature",

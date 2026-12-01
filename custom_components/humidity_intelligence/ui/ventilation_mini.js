@@ -1,9 +1,9 @@
 // The compact card shares the guidance observer, gestures and dialogs with both V2 layouts.
-const miniTag = 'hi-ventilation-mini-v10';
+const miniTag = 'hi-ventilation-mini-v21';
 if (!customElements.get(miniTag)) {
   customElements.define(miniTag, class extends customElements.get(tag) {
     static view(hass, feed, mode) {
-      return html`<hi-ventilation-mini-v10 .connection=${hass.connection} .frame=${{hass,feed,mode}}></hi-ventilation-mini-v10>`;
+      return html`<hi-ventilation-mini-v21 .connection=${hass.connection} .frame=${{hass,feed,mode}}></hi-ventilation-mini-v21>`;
     }
     get effortView() { return 'mini'; }
     get logoActionLabel() { return 'Open whole-house indoor target graph'; }
@@ -54,8 +54,8 @@ if (!customElements.get(miniTag)) {
       super.observation = value;
       const [house, outside] = this.miniReadings.children;
       const data = this.data;
-      const outdoor = data?.observed_outdoor || data?.outdoor;
-      outside.firstChild.textContent = !data?.outdoor && outdoor?.some(Number.isFinite) ? 'Outdoors (last reported)' : 'Outdoors';
+      const {pair:outdoor, lastReported} = this.outdoorReading();
+      outside.firstChild.textContent = lastReported ? 'Outdoors (last reported)' : 'Outdoors';
       for (const [row,pair] of [[house,data?.indoor], [outside,outdoor]]) {
         const [t,h] = Array.isArray(pair) ? pair : [];
         row.lastChild.textContent = Number.isFinite(t) || Number.isFinite(h) ?

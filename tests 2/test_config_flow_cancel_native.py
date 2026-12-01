@@ -104,6 +104,31 @@ class NativeCancelTests(unittest.IsolatedAsyncioTestCase):
         return {role: registry.async_get_or_create('sensor', 'example', 'outside_' + role)
                 for role in ('temperature', 'humidity')}
 
+    async def test_retired_clock_preferences_disappear_on_save(self):
+        from homeassistant import config_entries
+        sensors = self.outdoor_pair()
+        for legacy in (True, False):
+            with self.subTest(legacy=legacy):
+                station = {role: record.id for role, record in sensors.items()}
+                old = {**station, 'use_ha_report_times': legacy, 'system_effort_views': []}
+                entry = ConfigEntry(domain='humidity_intelligence', version=1, minor_version=1,
+                    title='Example HI', source='user', unique_id=None, discovery_keys=MappingProxyType({}),
+                    subentries_data=[], data={'telemetry': [self.sensor]}, options={'ventilation_guidance': old})
+                manager = self.hass.config_entries
+                manager._entries[entry.entry_id] = entry
+                with patch.object(config_entries, '_async_get_flow_handler', return_value=config_flow.HumidityIntelligenceConfigFlow):
+                    root = await manager.options.async_init(entry.entry_id)
+                post = partial(manager.options.async_configure, root['flow_id'])
+                await post({'next_step_id': 'options_sensors'})
+                form = await post({'action': 'ventilation_guidance'})
+                self.assertNotIn('use_ha_report_times', {str(k) for k in form['data_schema'].schema})
+                await post({role: record.entity_id for role, record in sensors.items()})
+                await post({'next_step_id': 'options_done'})
+                saved = entry.options['ventilation_guidance']
+                self.assertNotIn('use_ha_report_times', saved)
+                self.assertEqual(saved['system_effort_views'], [])
+                self.assertEqual(saved['temperature'], station['temperature'])
+
     async def test_guidance_options_exit_and_save_without_adding_an_indoor_sensor(self):
         from homeassistant import config_entries
 
@@ -139,6 +164,8 @@ class NativeCancelTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(dict(entry.options), before)
                 self.assertEqual((await post({'next_step_id': 'options_done'}))['type'], 'create_entry')
                 guidance = entry.options['ventilation_guidance']
+                if action == 'save':
+                    self.assertNotIn('use_ha_report_times', guidance)
                 if action == 'disable':
                     self.assertEqual(guidance, {})
                 else:

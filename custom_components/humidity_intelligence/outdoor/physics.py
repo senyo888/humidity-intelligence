@@ -1,7 +1,8 @@
-"""Conservative liquid-water comparison at approximately common pressure."""
+"""Reported moisture comparison over liquid water at approximately common pressure."""
 
 import math
 from dataclasses import dataclass
+from decimal import Decimal, ROUND_HALF_UP
 
 MAX_AGE = 15 * 60
 MAX_SPREAD = 5 * 60
@@ -13,7 +14,11 @@ class Channel:
     unit: str
     exposure: str
     sample_s: float | None
-    error: float | None
+    bridge_s: float | None = None
+
+    @property
+    def oldest_stamp(self):
+        return self.bridge_s if self.bridge_s is not None else self.sample_s
 
 
 @dataclass(frozen=True)
@@ -36,21 +41,27 @@ def finite(value):
         return False
 
 
-def vapour_bounds(pair):
-    """kPa interval for a qualified, co-located pair of measurements."""
-    t, h = pair.temperature, pair.humidity
-    return (
-        vapour(t.value - t.error, max(0, h.value - h.error)),
-        vapour(t.value + t.error, min(100, h.value + h.error)),
-    )
+def rh_at_temperature(pair, temperature):
+    """Estimate the RH of the reported air at a different temperature."""
+    if pair.temperature.value == temperature:
+        return pair.humidity.value
+    return 100 * vapour(pair.temperature.value, pair.humidity.value) / vapour(temperature, 100)
 
 
-def compare(room, outdoor, indoor_bounds, outdoor_bounds):
+def displayed_rh(value):
+    """Match the card's one-decimal Intl.NumberFormat for nonnegative RH."""
+    return float(Decimal(str(value)).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP))
+
+
+def compare(room, outdoor):
     times = [c.sample_s for pair in (room, outdoor) for c in (pair.temperature, pair.humidity)]
     if max(times) - min(times) > MAX_SPREAD:
         return None, f"The four physical sample times span more than {MAX_SPREAD // 60} minutes."
-    if indoor_bounds[0] > outdoor_bounds[1]:
+    # Compare at the RH precision shown in the guidance panel.
+    incoming = displayed_rh(rh_at_temperature(outdoor, room.temperature.value))
+    indoor = displayed_rh(room.humidity.value)
+    if incoming < indoor:
         return "lower", None
-    if outdoor_bounds[0] > indoor_bounds[1]:
+    if incoming > indoor:
         return "higher", None
     return "overlap", None

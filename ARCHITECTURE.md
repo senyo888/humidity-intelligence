@@ -171,13 +171,14 @@ of physical moisture production.
 
 Humidity danger and comfort interpretation are profile-relative. Runtime thresholds
 must be derived from the active seasonal or custom target profile, not from stale static
-alert values. The built-in autumn band is inclusive 50–60%; readings above 60% are
-above target, and 64% or higher meets its humidity-danger threshold. Beta.12 adds no
-danger-threshold override. Custom profiles keep their existing derivation: a 50–60%
-custom band produces high risk at 67.5%. These are control-profile boundaries, not
-universal safe cutoffs. Target bounds also affect humidifier start/recovery and
-target-relative mould interpretation; other seasons retain their own bounds. Generated humidity
-context requires an authoritative high-risk bound and degrades neutrally when it is
+alert values. The built-in seasonal profiles share an inclusive humidity-danger threshold of
+68% RH. Each has its own target band, including 49–60% RH in winter and
+50–60% RH in autumn. Custom profiles derive danger from their chosen band.
+A custom band of 50–60% gives a high-risk threshold of 67.5%. The target band
+also determines humidifier start and recovery. Mould assessment uses humidity
+above the upper bound and the dew-point spread. Reaching the high-risk humidity
+threshold sets a minimum mould classification of Risk when both inputs are present.
+Generated humidity context requires an authoritative high-risk bound and degrades neutrally when it is
 missing or invalid.
 
 Temperature comfort display follows the same principle: UI colors and chips should use
@@ -562,7 +563,19 @@ subscriptions and physical-sample expiry timer and removes them on unload. The
 control engine, zone averages, humidifiers and Stability consume their existing
 indoor inputs. Only the observer computes house and room advisory status. Each
 comparison accepts physical samples up to 15 minutes old whose earliest and
-latest timestamps are at most five minutes apart.
+latest timestamps are at most five minutes apart. When any timestamp in a room’s quartet is missing, that room uses HA
+receipt times for all four channels from live, role-specific measurement reports.
+The same limits apply. A complete stronger clock takes precedence even when stale or misaligned.
+When both stronger sets are incomplete, the observer can time all four numeric
+changes on pinned room and outdoor sensors. It holds only in-memory evidence.
+Equal numeric values and attribute-only updates retain the previous change time.
+The first usable value after a binding change, restart, or observed disconnect
+establishes a baseline. Changes are timed at the HA event, separately from
+physical and verified-report times. All clocks use the same age and spread limits.
+An optional Zigbee2MQTT extension publishes only allowlisted raw measurement
+reports. HI subscribes to the mapped channels and drops its in-memory timing
+evidence on disconnect or rebinding. Airing estimates use reported temperature and humidity directly.
+Indoor and incoming RH that match to one decimal place at the room temperature give no directional benefit. The receiver owns no equipment output.
 
 The observer can offer window advice alongside a current zone or air-quality
 decision. A native alert takes priority. A paused, disabled or unverified

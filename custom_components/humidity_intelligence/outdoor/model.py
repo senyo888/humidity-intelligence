@@ -4,12 +4,11 @@ import json
 from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime
-from math import ceil, floor
 
 from ..const import ROOM_SCOPED_ALERT_TRIGGERS
 from .comfort import (airing_effect, humidity_path, incoming_estimate, room_options,
                       thermal_context, valid_temperature_band)
-from .physics import MAX_AGE, MAX_SPREAD, Channel, Pair, compare, finite, vapour_bounds
+from .physics import MAX_AGE, MAX_SPREAD, Channel, Pair, compare, displayed_rh, finite
 
 
 @dataclass
@@ -99,13 +98,11 @@ def channel(state, kind):
     exposure = attrs.get("sample_exposure")
     if not isinstance(exposure, str):
         exposure = ""
-    # The metadata contract uses °C or RH percentage points for uncertainty.
     return Channel(
         value,
         unit,
         exposure.strip(),
         sample_time(attrs.get("sampled_at")),
-        attrs.get("sample_uncertainty"),
     )
 
 
@@ -131,7 +128,7 @@ def mapped_exposures(entity_ids, lookup):
     return exposures
 
 
-def read_pair(sources, lookup, now, deadlines, missing):
+def read_pair(sources, lookup, now, deadlines, missing, report_clock=None, *, basis="physical_sample"):
     """Name every affected channel and expire each observable sample independently."""
     readings = []
     observed = dict.fromkeys(ROLES)
@@ -162,6 +159,8 @@ def read_pair(sources, lookup, now, deadlines, missing):
         if reading is None:
             gaps.append(SourceGap("invalid value or device class", "invalid", kind))
             continue
+        if report_clock is not None:
+            reading = report_clock.channel(entity_id, reading, basis=basis, state=state)
         readings.append(reading)
         upper = 50 if kind == "temperature" else 100
         unit = "°C" if kind == "temperature" else "% RH"
@@ -174,36 +173,33 @@ def read_pair(sources, lookup, now, deadlines, missing):
             gaps.append(SourceGap("value is outside the model range", "invalid", kind))
         if not reading.exposure:
             gaps.append(SourceGap("exposure is unknown", "metadata", kind))
-        if not finite(reading.error) or reading.error < 0:
-            gaps.append(SourceGap("measurement uncertainty is unknown", "metadata", kind))
-        elif kind == "humidity" and reading.error > 100:
-            gaps.append(SourceGap("uncertainty exceeds the RH range", "invalid", kind))
-        elif (
-            kind == "temperature"
-            and finite(reading.value)
-            and 0 <= reading.value <= upper
-            and not reading.error <= reading.value <= upper - reading.error
-        ):
-            gaps.append(SourceGap("uncertainty extends outside the model range", "invalid", kind))
         stamp = reading.sample_s
         if not finite(stamp):
-            gaps.append(SourceGap("physical sample time is unknown", "metadata", kind))
+            reason = "physical sample time is unknown"
+            if basis == "ha_report":
+                reason = report_clock.waiting_reason(entity_id)
+            elif basis == "value_change":
+                reason = "waiting for a numeric value change in Home Assistant"
+            gaps.append(SourceGap(reason, "metadata", kind))
         elif stamp > now:
-            gaps.append(SourceGap("physical sample time is in the future", "alignment", kind))
-        elif now - stamp > MAX_AGE:
-            gaps.append(SourceGap(f"sample expired (older than {MAX_AGE // 60} minutes)", "stale", kind))
+            label = TIMING_LABEL[basis]
+            gaps.append(SourceGap(f"{label} is in the future", "alignment", kind))
+        elif now - reading.oldest_stamp > MAX_AGE:
+            label = TIMING_LABEL[basis]
+            gaps.append(SourceGap(f"{label} expired (older than {MAX_AGE // 60} minutes)", "stale", kind))
         else:
-            deadlines.append(stamp + MAX_AGE + 0.000001)
+            deadlines.append(reading.oldest_stamp + MAX_AGE + 0.000001)
     pair = Pair(*readings) if len(readings) == 2 else None
     if pair:
         t, h = readings
         if t.exposure and h.exposure and t.exposure != h.exposure:
             gaps.append(SourceGap("channels do not share a documented exposure", "alignment"))
-        if (
-            all(finite(c.sample_s) for c in readings)
-            and abs(t.sample_s - h.sample_s) > MAX_SPREAD
-        ):
-            gaps.append(SourceGap(f"channel sample times span more than {MAX_SPREAD // 60} minutes", "alignment"))
+        if all(finite(c.sample_s) for c in readings):
+            if abs(t.sample_s - h.sample_s) > MAX_SPREAD:
+                label = TIMING_LABEL[basis]
+                gaps.append(SourceGap(f"channel {label} times span more than {MAX_SPREAD // 60} minutes", "alignment"))
+            elif basis == "ha_report" and abs(t.bridge_s - h.bridge_s) > MAX_SPREAD:
+                gaps.append(SourceGap(f"bridge report times span more than {MAX_SPREAD // 60} minutes", "alignment"))
     return pair, gaps, list(observed.values())
 
 
@@ -238,7 +234,7 @@ GAP_HEADLINES = {
     "unavailable": "Sensor reading unavailable",
     "stale": "Waiting for fresh readings",
     "metadata": "Airing advice needs details",
-    "alignment": "Readings don’t match up",
+    "alignment": "Inconclusive readings",
     "invalid": "Check the sensor reading",
 }
 
@@ -246,7 +242,7 @@ TEXT = {
     "conditional": "Outdoor moisture could move humidity toward target. Outdoor air quality and opening conditions are unmonitored. Check both before considering a short airing.",
     "adverse": "Outdoor moisture could move humidity away from the active target.",
     "steady": "Humidity is in range. There is no humidity reason to air.",
-    "uncertain": "The measurement ranges do not establish a clear moisture benefit.",
+    "uncertain": "The reported moisture levels are too similar to suggest airing.",
     "mixed": "The rooms give different answers.",
     "incomplete": "A qualified comparison needs a complete indoor and outdoor pair.",
     "manual": "Manual control is active. Airing prompts are paused.",
@@ -296,7 +292,7 @@ GAP_ACTION = {
     "stale": "Check when the provider last measured a fresh sample.",
     "metadata": "Check the missing sample attributes on the provider's Home Assistant entities.",
     "alignment": "Check the physical sample times and co-located exposures at the provider.",
-    "invalid": "Check the reading, device class, unit and uncertainty at the provider.",
+    "invalid": "Check the reading, device class and unit at the provider.",
 }
 
 
@@ -337,6 +333,61 @@ def gap_detail(location, gaps):
     return f"{location}: {'. '.join(lines)}." if lines else ""
 
 
+TIMING_LABEL = {"physical_sample": "sample", "ha_report": "HA report", "value_change": "value change"}
+CHANGE_TIMING_TEXT = {
+    "waiting": "Based on value changes. Waiting for a numeric change on each of the four readings.",
+    "stale": "Based on value changes. At least one reading last changed over 15 minutes ago.",
+    "misaligned": "Based on value changes. The four readings last changed more than 5 minutes apart.",
+    "aligned": "Based on value changes. All four readings changed within the last 15 minutes and within 5 minutes of each other.",
+}
+REPORT_TIMING_TEXT = {
+    "waiting": "Waiting for all four measurement reports to reach Home Assistant.",
+    "stale": "One or more measurement reports are over 15 minutes old at the bridge or Home Assistant.",
+    "misaligned": "The four HA measurement reports arrived more than 5 minutes apart.",
+    "delayed": "The four reports arrived together at HA, but their bridge receipt times are over 5 minutes apart.",
+    "aligned": "All four HA measurement reports arrived within 5 minutes of each other and within the last 15 minutes.",
+}
+
+
+def timing_status(room, outdoor, now, basis):
+    """Describe timing independently of the resulting window advice."""
+    if not room or not outdoor:
+        return "waiting"
+    readings = [c for pair in (room, outdoor) for c in (pair.temperature, pair.humidity)]
+    times = [c.sample_s for c in readings]
+    if not all(finite(t) and t <= now for t in times):
+        return "waiting"
+    if now - min(c.oldest_stamp for c in readings) > MAX_AGE:
+        return "stale"
+    if max(times) - min(times) > MAX_SPREAD:
+        return "misaligned"
+    if basis == "value_change":
+        return "aligned"
+    bridge = [c.bridge_s for c in readings]
+    return "delayed" if max(bridge) - min(bridge) > MAX_SPREAD else "aligned"
+
+
+def has_sample_times(pair):
+    return pair is not None and all(finite(c.sample_s) for c in (pair.temperature, pair.humidity))
+
+
+REPORT_GAP_ACTION = {
+    **GAP_ACTION,
+    "metadata": "Check the measurement report source and the location of the sensor.",
+    "stale": "Wait for a new temperature or humidity report from the device.",
+    "alignment": "Wait for reports closer together and check that each pair shares an exposure.",
+}
+
+
+CHANGE_GAP_ACTION = {
+    **GAP_ACTION,
+    "metadata": "Check the sensor locations and wait for a numeric change on each reading.",
+    "stale": "Wait for the older reading to change again.",
+    "alignment": "Wait for the four readings to change closer together and check their sensor locations.",
+}
+TIMING_ACTIONS = {"physical_sample": GAP_ACTION, "ha_report": REPORT_GAP_ACTION, "value_change": CHANGE_GAP_ACTION}
+
+
 def evaluate(
     rooms,
     excluded,
@@ -351,6 +402,9 @@ def evaluate(
     unresolved_exclusions=0,
     temperature_band=None,
     alert_sources=(),
+    report_clock=None,
+    registry_devices=None,
+    change_devices=None,
 ):
     """Produce one bounded-by-configuration snapshot and the next physical expiry."""
     rh_band = (profile.low, profile.high)
@@ -366,42 +420,71 @@ def evaluate(
     )
     counts.update(unassigned)
     deadlines = []
-    outdoor, out_gaps, observed_outdoor = read_pair(
-        [(eid,) if eid else () for eid in outdoor_ids],
-        lookup,
-        now,
-        deadlines,
-        SourceGap("configured source is missing from the entity registry", "unavailable"),
-    )
-    out_bounds = vapour_bounds(outdoor) if not out_gaps else None
-    if any(counts[e] for e in outdoor_ids if e):
-        out_gaps.append(SourceGap("outdoor source also mapped indoors", "mapping"))
-    pairs, reasons, observed_rooms = {}, {}, {}
-    for key, room in rooms.items():
+    station_roles = [(eid,) if eid else () for eid in outdoor_ids]
+    station_gap = SourceGap("configured source is missing from the entity registry", "unavailable")
+    room_gap = SourceGap("sensor role has no mapping", "mapping")
+    stations = {}
+
+    def station_for(basis):
+        if basis not in stations:
+            stations[basis] = read_pair(station_roles, lookup, now, deadlines, station_gap, report_clock, basis=basis)
+        return stations[basis]
+
+    station, _, observed_outdoor = station_for("physical_sample")
+    pairs, reasons, observed_rooms, room_clocks = {}, {}, {}, {}
+    for key, room in selected.items():
         roles = [room.channels.get(role, ()) for role in ROLES]
-        pair, gaps, observed_rooms[key] = read_pair(
-            roles,
-            lookup,
-            now,
-            deadlines if key in selected else [],
-            SourceGap("sensor role has no mapping", "mapping"),
-        )
-        if pair:
-            pairs[key] = pair
+        pair, gaps, observed_rooms[key] = read_pair(roles, lookup, now, deadlines, room_gap, report_clock)
+        # Select a complete stronger clock before checking its age or spread.
+        basis = "physical_sample"
+        if report_clock is not None and not (has_sample_times(pair) and has_sample_times(station)):
+            basis = "ha_report"
+            station_reports = station_for(basis)[0]
+            pair, gaps, _ = read_pair(roles, lookup, now, deadlines, room_gap, report_clock, basis=basis)
+            if not (has_sample_times(pair) and has_sample_times(station_reports)):
+                channels = [*roles, *station_roles]
+                if all(len(ids) == 1 and next(iter(ids)) in report_clock.change_sources for ids in channels):
+                    basis = "value_change"
+                    station_for(basis)
+                    pair, gaps, _ = read_pair(roles, lookup, now, deadlines, room_gap, report_clock, basis=basis)
+        room_clocks[key] = basis
         if any(counts[e] != 1 for values in roles for e in values):
             gaps.append(SourceGap("indoor source reused across roles or rooms", "mapping"))
-        reasons[key] = gaps
+        pairs[key], reasons[key] = pair, gaps
+    bases = set(room_clocks.values())
+    if not bases:
+        bases.add("ha_report" if report_clock is not None and not has_sample_times(station) else "physical_sample")
+    station_basis = next(b for b in TIMING_LABEL if b in bases)
+    station_for(station_basis)
+    timing_basis = "mixed" if len(bases) > 1 else station_basis
     indoor_exposures = {key: mapped_exposures((e for ids in room.channels.values() for e in ids), lookup)
                         for key, room in rooms.items()}
+    devices = dict(registry_devices or {})
+    if change_devices and "value_change" in bases:
+        change_inputs = {eid for key, room in selected.items() if room_clocks[key] == "value_change"
+                         for ids in room.channels.values() for eid in ids}
+        change_inputs.update(outdoor_ids)
+        relevant = {change_devices[eid] for eid in change_inputs if eid in change_devices}
+        devices.update((eid, uid) for eid, uid in change_devices.items() if uid in relevant)
+    for key, room in rooms.items():
+        indoor_exposures[key].update(devices[e] for values in room.channels.values() for e in values if e in devices)
     exposures = Counter(name for names in indoor_exposures.values() for name in names)
+    exposures.update({devices[e] for e in unassigned if e in devices})
     shared_exposures = mapped_exposures(outdoor_ids, lookup).intersection(exposures)
-    if shared_exposures:
-        out_gaps.append(SourceGap("outdoor exposure also mapped indoors", "mapping"))
+    shared_exposures.update(devices[e] for e in outdoor_ids if e in devices and devices[e] in exposures)
+    for _, gaps, _ in stations.values():
+        if any(counts[e] for e in outdoor_ids if e):
+            gaps.append(SourceGap("outdoor source also mapped indoors", "mapping"))
+        if shared_exposures:
+            gaps.append(SourceGap("outdoor exposure also mapped indoors", "mapping"))
     results = []
     house_estimates = []
     grouped_rooms = {}
     for key, room in selected.items():
-        pair = pairs.get(key)
+        basis = room_clocks[key]
+        outdoor, out_gaps, _ = stations[basis]
+        gap_action = TIMING_ACTIONS[basis]
+        pair = pairs[key]
         indoor_gaps = reasons[key]
         if any(exposures[name] > 1 for name in indoor_exposures[key]):
             indoor_gaps.append(SourceGap("indoor exposure mapped to multiple rooms", "mapping"))
@@ -409,15 +492,22 @@ def evaluate(
             e in outdoor_ids for ids in room.channels.values() for e in ids
         ):
             indoor_gaps.append(SourceGap("room source or exposure also mapped outdoors", "mapping"))
-        indoor_bounds = vapour_bounds(pair) if pair and not indoor_gaps else None
         direction = None
         room_gaps = list(indoor_gaps)
-        if not (indoor_gaps or out_gaps):
-            direction, detail = compare(pair, outdoor, indoor_bounds, out_bounds)
+        timing = None
+        if basis != "physical_sample":
+            timing = timing_status(pair, outdoor, now, basis)
+            timing_text = CHANGE_TIMING_TEXT if basis == "value_change" else REPORT_TIMING_TEXT
+            if timing in ("misaligned", "delayed"):
+                room_gaps.append(SourceGap(timing_text[timing].rstrip("."), "alignment"))
+        if not (room_gaps or out_gaps):
+            direction, detail = compare(pair, outdoor)
             if direction is None:
                 room_gaps.append(SourceGap(detail.rstrip("."), "alignment"))
+        if timing_basis == "mixed" and out_gaps:
+            grouped_rooms.setdefault(("Outdoor", tuple(out_gaps)), []).append(room.label)
         if room_gaps:
-            grouped_rooms.setdefault(tuple(room_gaps), []).append(room.label)
+            grouped_rooms.setdefault(("Indoor", tuple(room_gaps)), []).append(room.label)
         gaps = [*out_gaps, *room_gaps]
         cause = gaps[0].cause if gaps else None
         location = "Outdoor" if out_gaps else "Indoor"
@@ -431,10 +521,12 @@ def evaluate(
         equivalent_range = None
         airing = evidence or comparison
         if direction:
-            need, impact, equivalent = humidity_path(pair, out_bounds, rh_band, direction)
+            need, impact, equivalent = humidity_path(pair, outdoor, rh_band, direction)
             status = {"toward": "conditional", "past": "conditional", "away": "adverse",
                       "steady": "steady", "uncertain": "uncertain"}[impact]
-            equivalent_range = [min(100, floor(equivalent[0] * 10) / 10), min(100, ceil(equivalent[1] * 10) / 10)]
+            # Schema 1 cards expect two endpoints. A point estimate has equal endpoints.
+            estimate_rh = min(100, displayed_rh(equivalent))
+            equivalent_range = [estimate_rh, estimate_rh]
             estimate = incoming_estimate(pair, equivalent)
             comparison = (estimate + " if it exchanges no moisture as its temperature changes. "
                           "The resulting room humidity depends on how much air mixes.")
@@ -442,15 +534,16 @@ def evaluate(
             airing = airing_effect(need, impact)
             moisture = {"lower": "Outdoor air contains less water vapour than this room.",
                         "higher": "Outdoor air contains more water vapour than this room.",
-                        "overlap": "Indoor and outdoor water vapour ranges overlap."}[direction]
-            evidence = (moisture + " "
-                        f"Indoor measurement uncertainty is ±{pair.temperature.error:g} °C and ±{pair.humidity.error:g} RH points.")
+                        "overlap": "Indoor and outdoor moisture levels are similar."}[direction]
+            evidence = moisture + " This estimate uses the reported temperature and humidity."
+        if timing:
+            evidence = timing_text[timing] + " " + evidence
         if key in alert_rooms and direction == "lower" and status == "conditional":
             caution = " Continued airing could take humidity below target." if impact == "past" else ""
             corrective.append({"key": key, "room": room.label,
                                "text": f"A short airing may help lower humidity in {room.label} during this alert. "
                                        f"Check outdoor air quality and opening conditions first.{caution} Recheck humidity after airing."})
-        qualified_indoor = pair if indoor_bounds else None
+        qualified_indoor = pair if not indoor_gaps else None
         thermal = thermal_context(qualified_indoor, outdoor if direction else None, temperature_band)
         if qualified_indoor and temperature_band:
             thermal += " Warming and cooling estimates assume unchanged water vapour. Air conditioning can also remove moisture."
@@ -459,13 +552,15 @@ def evaluate(
             caption, source = gap_heading(location, out_gaps or room_gaps)
             if not out_gaps:
                 source += " · " + room.label
-        options, option_summary = room_options(qualified_indoor, indoor_bounds, rh_band, temperature_band,
+        options, option_summary = room_options(qualified_indoor, rh_band, temperature_band,
                                                airing, TEXT[gate] if gate else None)
         results.append({
+            "timing_basis": basis, "outdoor_qualified": not out_gaps,
+            **({"change_timing" if basis == "value_change" else "report_timing": timing} if timing else {}),
             "key": key, "room": room.label, "direction": direction, "indoor": readings,
             "status": "priority" if gate in ("alert", "user_paused") else gate or status, "cause": gate or cause,
             "caption": caption, "source": source,
-            "reason": TEXT[gate] if gate else (evidence + " " + GAP_ACTION[cause] if cause else TEXT[status]),
+            "reason": TEXT[gate] if gate else (evidence + " " + gap_action[cause] if cause else TEXT[status]),
             "evidence": evidence, "observed_indoor": observed_rooms[key],
             "equivalent": equivalent_range, "comparison": comparison, "thermal": thermal,
             "options": options, "option_summary": option_summary,
@@ -490,27 +585,32 @@ def evaluate(
     reason = TEXT[status]
     cause = gate
     source = "Ventilation guidance · Indoor and outdoor moisture"
+    outdoor, station_gaps, _ = stations[station_basis]
+    out_gaps = [] if timing_basis == "mixed" else station_gaps
     if not gate and not whole:
         summaries = [gap_detail("Outdoor", out_gaps)] if out_gaps else []
-        first = out_gaps or next(iter(grouped_rooms), ())
-        for problems, labels in grouped_rooms.items():
+        side, first = ("Outdoor", tuple(out_gaps)) if out_gaps else next(iter(grouped_rooms), ("Indoor", ()))
+        for (group_side, problems), labels in grouped_rooms.items():
             location = ", ".join(labels)
             if len(labels) == len(selected) and len(labels) > 1:
                 location = f"All {len(labels)} included rooms ({location})"
+            if group_side == "Outdoor":
+                location = "Outdoor for " + location
             summaries.append(gap_detail(location, problems))
         if first:
             cause = first[0].cause
-            location = "Outdoor" if out_gaps else "Indoor"
+            location = side
             caption, source = gap_heading(location, first)
             face_headline = GAP_HEADLINES[cause]
             measurement = gap_measurement(first).replace(" and ", " & ")
             face_detail = f"{location} {measurement}"
             if not out_gaps:
-                labels = grouped_rooms[first]
+                labels = grouped_rooms[(side, first)]
                 scope = ", ".join(labels) if len(labels) < 3 else f"{len(labels)} affected rooms"
                 source += " · " + scope
-            causes = dict.fromkeys(gap.cause for problems in (out_gaps, *grouped_rooms) for gap in problems)
-            summaries.extend(GAP_ACTION[item] for item in causes)
+            causes = dict.fromkeys(gap.cause for problems in (out_gaps, *(gaps for _, gaps in grouped_rooms)) for gap in problems)
+            actions = TIMING_ACTIONS.get(timing_basis, GAP_ACTION)
+            summaries.extend(actions[item] for item in causes)
         else:
             cause = "coverage"
             if unassigned:
@@ -552,20 +652,28 @@ def evaluate(
                    f"A short airing may help {len(corrective)} affected rooms. Choose a room for details. "
                    "Check outdoor air quality and opening conditions first.")
         alert_airing = {"rooms": corrective, "text": summary}
+    if timing_basis == "ha_report":
+        reason += " HI checks verified measurement reports when a physical sample time is missing."
+    elif timing_basis == "value_change":
+        reason += " Based on value changes observed by Home Assistant."
+    elif timing_basis == "mixed":
+        reason += " Timing varies by room. Select a room to see which clock it uses."
+    pair_label = {"physical_sample": "samples", "ha_report": "measurement reports", "value_change": "value changes"}[station_basis]
     return {
+        "timing_basis": timing_basis,
         "alert_airing": alert_airing,
         # Saved schema-1 cards recognise priority as a veto on room options.
         "status": "priority" if status in ("alert", "user_paused") else status, "cause": cause,
         "caption": caption, "source": source, "reason": reason,
         "face_headline": face_headline, "face_detail": face_detail,
         "temperature_band": temperature_band, "observed_outdoor": observed_outdoor,
-        "outdoor_evidence": (gap_detail("Outdoor", out_gaps) if out_gaps else
-                             f"The outdoor pair has aligned samples with uncertainty of ±{outdoor.temperature.error:g} °C "
-                             f"and ±{outdoor.humidity.error:g} RH points."),
+        "outdoor_evidence": ("Based on reports received by Home Assistant. " if station_basis == "ha_report" else "") +
+                            (gap_detail("Outdoor", station_gaps) if station_gaps else
+                             f"The outdoor temperature and humidity have aligned {pair_label}."),
         "comparison": comparison,
         "target_band": [profile.low, profile.high],
         "target": f"{profile.label} · {profile.low:g}–{profile.high:g}% RH",
-        "outdoor": [outdoor.temperature.value, outdoor.humidity.value] if outdoor and not out_gaps else None,
+        "outdoor": [outdoor.temperature.value, outdoor.humidity.value] if outdoor and not station_gaps else None,
         "configured_rooms": len(rooms), "included_rooms": len(selected), "qualified_rooms": qualified,
         "rooms": results, "whole_house_qualified": whole,
     }, min(deadlines, default=None)

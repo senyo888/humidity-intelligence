@@ -2,7 +2,9 @@
 // Actual browser input + production HI/card code; no live Home Assistant access.
 import fs from 'node:fs';import path from 'node:path';import http from 'node:http';import crypto from 'node:crypto';
 import assert from 'node:assert/strict';import {fileURLToPath} from 'node:url';import {createRequire} from 'node:module';
+import {checkVentilationSafeArea} from './ventilation_safe_area.mjs';
 import {checkVentilationMini} from './ventilation_mini.mjs';
+import {checkOutdoorMarker} from './outdoor_marker.mjs';
 const require=createRequire(import.meta.url);const pw=require(process.env.PLAYWRIGHT_MODULE||'playwright');
 const here=path.dirname(fileURLToPath(import.meta.url)),root=path.resolve(here,'../..');
 const output=path.resolve(process.env.FIXTURE_DIR||'.codex/reports/browser-touch');
@@ -64,6 +66,11 @@ for(const engine of (process.env.BROWSERS||'chromium,webkit').split(',')){
   const context=await browser.newContext({viewport:{width,height},isMobile:true,hasTouch:true,userAgent:engine==='webkit'?`Mozilla/5.0 (${layout==='v2_tablet'?'iPad':'iPhone'}; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1`:'Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36'});
   await context.route('**/*',route=>route.request().url().startsWith(origin)?route.continue():route.abort());
   const page=await context.newPage();page.setDefaultTimeout(7000);await page.clock.install();page.on('pageerror',error=>console.error('BROWSER '+error.message));const prefix=engine+'/'+layout;
+  if (layout==='v2_mobile') await check(prefix+'/ventilation-safe-area', async () => {
+    await open(page, 'ventilation_mini');
+    try { await checkVentilationSafeArea(page); }
+    finally { await page.setViewportSize({width,height}); }
+  },page);
   await check(prefix+'/ventilation-mini', async () => {
     await open(page, 'ventilation_mini');
     await checkVentilationMini(page, engine, layout, touchGesture);
@@ -74,19 +81,19 @@ for(const engine of (process.env.BROWSERS||'chromium,webkit').split(',')){
       await page.evaluate(({status,headline,views,overrides}) => {
         const reason = status === 'manual' ? 'Manual control is active. Airing prompts are paused.' : 'Check outdoor conditions.';
         fixture.setState('sensor.hi_ventilation_guidance', status, {
-          schema:1, entry:fixture.entry, status, reason, airing_advice_paused:false, system_effort_views:views, caption:reason, target:'Winter · 45–55% RH',
+          schema:1, entry:fixture.entry, status, reason, airing_advice_paused:false, system_effort_views:views, caption:reason, target:'Winter · 49–60% RH',
           face_headline: headline ?? (status === 'manual' ? 'Manual control is on' : 'Open windows may help'),
           face_detail: status === 'manual' ? 'Airing advice paused' : 'Check outdoor conditions',
           history_sources:Object.fromEntries(['temperature','humidity'].map(metric => [metric,
             Object.fromEntries(['house','outdoor'].map(role => [role,{entity_id:'sensor.example_'+role+'_'+metric,since:1}]))])),
-          target_band:[45,55], temperature_band:[20,22], indoor:[21,50], outdoor:[12,60],
+          target_band:[49,60], temperature_band:[20,22], indoor:[21,50], outdoor:[12,60],
           qualified_rooms:1, included_rooms:1, configured_rooms:1, rooms:[{key:'room',room:'Example room',status,reason,indoor:[21,50]}],
           ...overrides
         });
       }, {status,headline,views,overrides});
     }
     await update('conditional');
-    const header = page.locator('hi-ventilation-header-v10');
+    const header = page.locator('hi-ventilation-header-v21');
     if (layout === 'v2_mobile') {
       await page.setViewportSize({width:320,height:568});
       for (const headline of ['Airing advice needs details','Waiting for fresh readings','Sensor reading unavailable']) {
@@ -112,7 +119,7 @@ for(const engine of (process.env.BROWSERS||'chromium,webkit').split(',')){
       await page.setViewportSize({width:testWidth,height});
       await page.evaluate(() => { document.body.style.fontFamily = 'Verdana, "DejaVu Sans", sans-serif'; });
       for (const target of ['Spring · 47–58% RH','Summer · 51–60% RH','Autumn · 50–60% RH',
-        'Winter · 45–55% RH','Custom · 64.5–74.5% RH',null]) {
+        'Winter · 49–60% RH','Custom · 64.5–74.5% RH',null]) {
         await update('incomplete', undefined, undefined, {target,face_detail:'Outdoor temperature & humidity'});
         const value = header.locator('#target-value').filter({hasText:target || 'Unavailable'});
         await value.waitFor();
@@ -154,7 +161,7 @@ for(const engine of (process.env.BROWSERS||'chromium,webkit').split(',')){
       el.animate = (...args) => { el.dataset.goldBounces = String(Number(el.dataset.goldBounces) + 1); return animate(...args); };
     });
     await update('adverse');
-    await page.locator('hi-ventilation-header-v10[tone="rust"]').waitFor();
+    await page.locator('hi-ventilation-header-v21[tone="rust"]').waitFor();
     const roomFace = {logo_tone:'gold',logo_headline:'1 room may benefit',logo_detail:'Check outdoor conditions',
       caption:'Advice varies by room'};
     await update('mixed', undefined, undefined, roomFace);
@@ -166,28 +173,39 @@ for(const engine of (process.env.BROWSERS||'chromium,webkit').split(',')){
     assert.equal(await logo.getAttribute('data-gold-bounces'), '1');
     await page.emulateMedia({reducedMotion:'reduce'});
     await update('steady');
-    await page.locator('hi-ventilation-header-v10[tone="blue"]').waitFor();
+    await page.locator('hi-ventilation-header-v21[tone="blue"]').waitFor();
     await update('conditional');
-    await page.locator('hi-ventilation-header-v10[tone="gold"]').waitFor();
+    await page.locator('hi-ventilation-header-v21[tone="gold"]').waitFor();
     assert.equal(await logo.getAttribute('data-gold-bounces'), '1');
     await update('priority', undefined, undefined, {logo_tone:'red',logo_headline:'HI alert active'});
-    await page.locator('hi-ventilation-header-v10[tone="red"]').waitFor();
+    await page.locator('hi-ventilation-header-v21[tone="red"]').waitFor();
     await update('priority');
-    await page.locator('hi-ventilation-header-v10[tone="grey"]').waitFor();
+    await page.locator('hi-ventilation-header-v21[tone="grey"]').waitFor();
     await update('conditional');
-    await page.locator('hi-ventilation-header-v10[tone="gold"]').waitFor();
+    await page.locator('hi-ventilation-header-v21[tone="gold"]').waitFor();
     await page.evaluate(() => fixture.disconnect());
-    await page.locator('hi-ventilation-header-v10[tone="grey"]').waitFor();
+    await page.locator('hi-ventilation-header-v21[tone="grey"]').waitFor();
     await page.evaluate(() => { fixture.ready(); fixture.setState('sensor.air_control_mode','normal'); });
     assert.equal(await header.getAttribute('tone'), 'grey', 'cached window advice stays withdrawn after reconnect');
     await update('conditional');
-    await page.locator('hi-ventilation-header-v10[tone="gold"]').waitFor();
-    await update('priority', 'Airing advice paused', undefined, {cause:'priority',caption:'Follow HI status'});
-    await page.locator('hi-ventilation-header-v10[tone="grey"]').waitFor();
+    await page.locator('hi-ventilation-header-v21[tone="gold"]').waitFor();
+    await update('priority', 'Airing advice paused', undefined, {
+      cause:'priority', caption:'Follow HI status', face_detail:'Check Current Air Control'
+    });
+    await header.locator('#caption').filter({hasText:'Airing advice paused'}).waitFor();
+    assert.equal(await header.locator('#source').boundingBox(), null);
+    assert.ok(await header.locator('#target').isVisible());
+    await page.locator('hi-ventilation-header-v21[tone="grey"]').waitFor();
     for (const [mode, title] of [['alert','HI alert active'],['co_emergency','CO emergency active']]) {
       await page.evaluate(mode => fixture.setState('sensor.air_control_mode',mode), mode);
       await header.locator('#caption').filter({hasText:title}).waitFor();
       assert.equal(await header.getAttribute('tone'), 'red');
+      if (mode === 'alert') {
+        assert.equal(await header.locator('#source').boundingBox(), null);
+        assert.equal(await logo.getAttribute('aria-label'), 'Open indoor and outdoor air. HI alert active');
+      } else {
+        await header.locator('#source').filter({hasText:'Follow the CO alert'}).waitFor();
+      }
       await logo.tap();
       const nativeAlert = header.getByRole('dialog');
       assert.ok((await nativeAlert.locator('.scope').textContent()).includes(title));
@@ -223,7 +241,7 @@ for(const engine of (process.env.BROWSERS||'chromium,webkit').split(',')){
     assert.equal(await header.locator('[data-field=correction]').isVisible(),false);
     await header.getByRole('button',{name:'Close',exact:true}).tap();
     await update('priority',undefined,undefined,{cause:'user_paused',logo_tone:'purple',airing_advice_paused:true});
-    await page.locator('hi-ventilation-header-v10[tone="purple"]').waitFor();
+    await page.locator('hi-ventilation-header-v21[tone="purple"]').waitFor();
     await holdLogo();
     await header.locator('.hi-pause-notice').filter({hasText:'Airing advice resumed.'}).waitFor();
     assert.deepEqual(await page.evaluate(() => fixture.events.services.map(e=>[e.service,e.data.paused])),
@@ -238,7 +256,7 @@ for(const engine of (process.env.BROWSERS||'chromium,webkit').split(',')){
     await header.getByRole('button',{name:'Close',exact:true}).tap();
     await page.evaluate(() => { fixture.denyPause=false; fixture.reset(); });
     await update('conditional');
-    await page.locator('hi-ventilation-header-v10[tone="gold"]').waitFor();
+    await page.locator('hi-ventilation-header-v21[tone="gold"]').waitFor();
     await page.emulateMedia({reducedMotion:'no-preference'});
     await logo.tap();
     const dialog = header.getByRole('dialog');
@@ -276,7 +294,7 @@ for(const engine of (process.env.BROWSERS||'chromium,webkit').split(',')){
     await location.selectOption('room');
     await update('conditional', undefined, ['full'], {
       temperature_band:[20,20.5], outdoor:[50,50],
-      rooms:[{key:'room',room:'Example room',indoor:[20.5,50]}],
+      rooms:[{key:'room',room:'Example room',indoor:[20.5,54.5]}],
     });
     async function assertGraphFits(surface) {
       for (const graphWidth of [320,width]) {
@@ -300,14 +318,35 @@ for(const engine of (process.env.BROWSERS||'chromium,webkit').split(',')){
           'an extreme reading occupies the outer ring and a band-edge reading stays on the green circle');
       }
     }
+    // The same station can qualify on a room's clock while a different quartet waits.
+    const roomTiming = async (houseOutdoor, roomQualified) => update('incomplete', undefined, ['full'], {
+      timing_basis:'mixed', observed_outdoor:[50,50], outdoor:houseOutdoor, temperature_band:[20,20.5],
+      rooms:[{key:'room',room:'Example room',indoor:[20.5,54.5],timing_basis:'ha_report',outdoor_qualified:roomQualified}],
+    });
+    await roomTiming([50,50], false);
+    await dialog.locator('.hi-last-reported').waitFor();
+    assert.match(await dialog.locator('[data-field=timingBasis]').textContent(), /bridge and Home Assistant/);
+    await location.selectOption('');
+    await dialog.locator('.hi-last-reported').waitFor({state:'hidden'});
+    assert.match(await dialog.locator('[data-field=timingBasis]').textContent(), /Timing varies by room/);
+    await roomTiming(null, true);
+    await dialog.locator('.hi-last-reported').waitFor();
+    await location.selectOption('room');
+    await dialog.locator('.hi-last-reported').waitFor({state:'hidden'});
+    assert.ok(await dialog.locator('.hi-out').isVisible());
+    await update('conditional', undefined, ['full'], {
+      temperature_band:[20,20.5], outdoor:[50,50], rooms:[{key:'room',room:'Example room',indoor:[20.5,54.5]}],
+    });
     await assertGraphFits(dialog);
+    await checkOutdoorMarker(page, dialog);
     await dialog.locator('.hi-zoom').tap();
     const compact = header.getByRole('dialog',{name:'Indoor target graph'});
     await compact.waitFor();
     assert.match(await compact.innerText(),/Example room/);
-    assert.match(await compact.innerText(),/45–55% RH/);
+    assert.match(await compact.innerText(),/49–60% RH/);
     assert.equal(await compact.locator('select,details').count(),0);
     await assertGraphFits(compact);
+    await checkOutdoorMarker(page, compact);
     const closeGraph = compact.getByRole('button',{name:'Close graph'});
     await page.keyboard.press('Tab');
     await closeGraph.focus();

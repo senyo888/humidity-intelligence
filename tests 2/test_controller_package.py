@@ -45,11 +45,11 @@ class ControllerPackageTests(unittest.TestCase):
             self.assertEqual("hi-package-public-v21-conventional-1", BUILDER._contract_for_version(version))
         for version in ("2.1.2-beta.1", "2.1.2-rc.1", "2.1.2", "2.1.3-beta.1", "2.1.3-rc.1", "2.1.3"):
             self.assertEqual("hi-package-public-v21-conventional-1", BUILDER._contract_for_version(version))
-        for version in ("2.2.0-beta.1", "2.2.0-beta.2"):
+        for version in ("2.2.0-beta.1", "2.2.0-beta.2", "2.2.0-beta.3"):
             self.assertEqual("hi-package-public-v22-conventional-1", BUILDER._contract_for_version(version))
         for version in (
             "2.1.3-beta.01", "2.1.3-beta.1+build", "2.1.3-beta.2", "2.1.3-rc.2", "2.1.3-rc.01", "2.1.4",
-            "2.2.0-beta.01", "2.2.0-beta.3", "2.2.0-rc.1", "2.2.0", "3.0.0", "2.1.0-beta.0", "2.1.0-alpha.1", "2.1.0-beta.01",
+            "2.2.0-beta.01", "2.2.0-beta.4", "2.2.0-rc.1", "2.2.0", "3.0.0", "2.1.0-beta.0", "2.1.0-alpha.1", "2.1.0-beta.01",
         ):
             with self.subTest(version=version), self.assertRaises(BUILDER.PackageBuildError):
                 BUILDER._contract_for_version(version)
@@ -128,22 +128,28 @@ class ControllerPackageTests(unittest.TestCase):
         tree = BUILDER._parse_tree(ROOT, "HEAD")
         manifest_id = next(oid for _, _, oid, path in tree if path == source_prefix + "manifest.json")
         # Use genuine baseline blobs and control just the candidate identity and inventory.
-        baseline = [row for row in tree if row[-1].removeprefix(source_prefix) not in BUILDER.V22_BETA2_GUIDANCE_FILES]
+        guidance_paths = BUILDER.V22_BETA2_GUIDANCE_FILES | {BUILDER.V22_REPORT_FILE}
+        baseline = [row for row in tree if row[-1].removeprefix(source_prefix) not in guidance_paths]
         read_blob = BUILDER._read_blob
         for version, paths, error in (
             ("2.2.0-beta.1", BUILDER.V22_GUIDANCE_FILES - {"outdoor/model.py"}, "Required guidance file is missing"),
             ("2.2.0-beta.2", BUILDER.V22_GUIDANCE_FILES, "Required guidance file is missing"),
+            ("2.2.0-beta.2", BUILDER.V22_BETA2_GUIDANCE_FILES, "Required guidance file is missing: outdoor/reports.py"),
+            ("2.2.0-beta.3", BUILDER.V22_BETA2_GUIDANCE_FILES, "Required guidance file is missing: outdoor/reports.py"),
             ("2.1.3", {"ui/ventilation_header.js"}, "Guidance files require the V2.2"),
         ):
             manifest = json.dumps({"domain": BUILDER.DOMAIN, "version": version}).encode()
             def blob(repository, oid):
                 if oid == manifest_id:
                     return manifest
+                if oid == "1" * 40:
+                    return b"from .reports import ReportClock"
                 if oid == "0" * 40:
                     return b"fixture"
                 return read_blob(repository, oid)
 
-            extra = [("100644", "blob", "0" * 40, source_prefix + path) for path in paths]
+            extra = [("100644", "blob", ("1" if path == "outdoor/sensor.py" else "0") * 40, source_prefix + path)
+                     for path in paths]
             with (self.subTest(version=version), tempfile.TemporaryDirectory() as temp,
                   unittest.mock.patch.object(BUILDER, "_parse_tree", return_value=baseline + extra),
                   unittest.mock.patch.object(BUILDER, "_read_blob", side_effect=blob)):

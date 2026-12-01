@@ -18,7 +18,7 @@ guidance off, choose **Turn off ventilation guidance**, then **Save changes**.
 ## Reading the dashboard
 
 Use a fresh V2 Mobile or Tablet Manual-card export to see the centred logo,
-airing advice, a short explanation and the current humidity target. Tap the logo for
+airing advice and the current humidity target. A second line appears when HI has a detail to add, such as “Airing may help” during a moisture alert. Tap the logo for
 **Whole house**, then choose a room. On narrow screens, the guidance headline
 stays above the round graph. Tap it to read the explanation. Below **Calculation
 and sample evidence**, expand **Compare room options** or **System effort** to
@@ -26,9 +26,11 @@ see its details. Wider screens show these sections in full. The graph shows humi
 temperature vertically. The filled indoor and outlined outdoor marks have
 numeric equivalents. Each marker requires a usable pair. When a room pair lacks
 sample evidence, the dialog can still label its values as last reported. The
-comfort circle represents the active temperature and humidity target bands. House
+centre ring lights up when the plotted indoor reading is within both active target bands, including their edges. The ranges appear beneath the graph. House
 readings come from HI's native house averages. The room selector retains eligible
 rooms if a different room loses its readings.
+
+The Mobile and Tablet panels use the slate-blue HI dashboard palette. The target graph uses a solid blue indoor marker and a grey or amber outdoor ring. The mini-card and its dialogs keep their teal palette.
 
 An active HI alert turns the logo red. Otherwise, the first applicable colour
 in the table wins. When the advice applies to only some rooms, the logo names
@@ -51,7 +53,10 @@ the alert clears.
 Tap the round graph to open the indoor target and its key on their own. Closing
 this view returns to the same room on the full page. On the ventilation mini-card,
 tap the logo for the compact whole-house graph or tap the rest of the card for
-full guidance.
+full guidance. A solid grey outdoor ring and the **Last reported** label show the
+latest available outdoor temperature and humidity while the pair is waiting to qualify.
+A qualified pair turns the ring amber. With only one outdoor reading, the
+key shows that value and the graph waits for the other coordinate.
 
 At the bottom of either full page, open **Graphs** and choose **Temperature** or
 **Humidity**. Each chart compares the native house average and the configured
@@ -62,7 +67,7 @@ A source registry change can shorten its visible history so earlier readings fro
 a different sensor cannot appear under the same name.
 The eligibility window for airing advice applies to the live comparison.
 
-The moisture comparison uses unrounded vapour-pressure ranges at approximately
+The moisture comparison uses reported temperature and humidity to estimate vapour pressure at approximately
 common pressure. A humid room may benefit from cold outdoor air even when
 outdoor relative humidity is high. A dry room may benefit from air containing
 more moisture. The dialog compares airing, warming, cooling and waiting against the active bands.
@@ -70,7 +75,7 @@ Open **Outdoor moisture** for the expected RH of incoming air at room temperatur
 Indoor PM2.5 uses the room's mapped particle readings, or the available complete
 set of mapped sensors for the house. Outdoor particles, rain and opening position
 are unmonitored.
-An incomplete pair, overlapping uncertainty, mixed room needs, or a missing
+An incomplete pair, similar indoor and outdoor moisture levels, mixed room needs, or a missing
 house average has its own explanation.
 
 Under **Show system effort on**, select the full Mobile and Tablet cards, the
@@ -100,16 +105,81 @@ V1 retains its native layout and reports indoor humidity relative to target.
 
 Each source must be a registered, enabled sensor of the corresponding device
 class. Numeric temperature in °C or °F and relative humidity in % are supported.
-The first slice uses a conservative liquid-water model within 0–50 °C, including
-temperature uncertainty. All four physical samples must be at most 15 minutes
-old and within five minutes of each other. HI checks the physical observation time each sensor reports. Sensors can report more often. These are eligibility limits for this
-comparison. They do not establish a physical sensor's accuracy.
+The liquid-water model accepts temperatures from 0 to 50 °C. For each room, HI first checks for physical observation times on all four channels.
+With all four present, each must be at most 15 minutes old and their span must be
+at most five minutes. A stale, future or misaligned physical quartet withholds advice. Sensors can report more often. These are eligibility limits for this
+comparison.
 
 | Provider attribute | Meaning |
 | --- | --- |
 | `sampled_at` | Physical observation time as Unix seconds or a timezone-aware ISO timestamp |
 | `sample_exposure` | A nonempty exposure identity shared by the temperature and RH channels of the same pair |
-| `sample_uncertainty` | Documented nonnegative measurement error in °C for temperature, or percentage points for RH |
+
+### Automatic timing for each room
+
+When any physical timestamp in a room’s quartet is missing, HI checks for verified
+measurement reports received by Home Assistant for all four channels. Each report must be at most 15 minutes old and
+the earliest and latest must be at most five minutes apart. HI also checks the
+bridge receipts against those limits so a delayed delivery cannot renew an old
+reading or make a delayed batch look aligned. Choose a room and
+open **Calculation and sample evidence** to see whether those checks pass.
+Receiving four timely reports establishes their arrival times. The physical
+measurement times can still be unknown.
+
+If the four verified reports are also incomplete, HI can use **Based on value changes**.
+There is no timing switch or bridge extension to install for this path. HI times a
+numeric change on each of the selected room and outdoor temperature and humidity
+sensors. All four must have changed within the last 15 minutes and within five
+minutes of each other. This describes when Home Assistant saw those values change.
+A sensor that repeatedly reports the same number can age out.
+
+The first valid value after startup, an observed disconnection, or a sensor replacement
+sets a baseline. For example, an outdoor temperature of 8.0 °C followed by
+8.1 °C establishes one change. Another 8.0 °C after the initial 8.0 °C would
+leave the clock waiting. Outdoor humidity and both indoor channels each need their
+own change. Attribute edits and changes in display units do not renew evidence.
+HI always uses one timing source for all four readings. A complete set of physical
+times or verified reports keeps priority even when its readings are stale or too far apart.
+Choose a room and open **Calculation and sample evidence** to see what it is waiting for.
+
+#### Optional verified reports for Zigbee2MQTT
+
+The optional [climate report listener](../tools/zigbee2mqtt/hi-climate-reports.mjs)
+can supply verified report times, including when a device measures the same value again.
+The monitored temperature and humidity entities remain the ones selected in HI.
+The listener accepts individual endpoint 1 Zigbee temperature and relative
+humidity measurement reports. A repeated reading counts when the device reports
+it again. Cached values accompanying motion or battery messages, retained
+messages and values restored at startup cannot renew a reading. The evidence
+expires independently for each channel. A device using another reporting format can still qualify through its physical times or observed numeric changes.
+
+1. In Zigbee2MQTT, find the IEEE address for each device you want to include.
+   In a local terminal generate its token with
+   `python3 -c "import hashlib; print(hashlib.sha256(input('IEEE address: ').strip().lower().encode()).hexdigest())"`.
+   Include the `0x` prefix in your input.
+2. In your local copy of the listener, put those tokens as quoted strings inside
+   the `DEVICES` array. An empty list publishes nothing. Install the file using
+   Zigbee2MQTT's [external extensions](https://www.zigbee2mqtt.io/advanced/more/external_extensions.html)
+   screen. Home Assistant and the bridge need synchronized clocks and access to
+   the same MQTT broker. Restrict publishing on the report topics to the trusted
+   bridge using the broker's access controls. The bridge publishes only the selected measurement
+   reports on `hi/airing-reports/v1/<device token>/<role>` with QoS 0 and no retain.
+3. With ventilation guidance enabled, HI matches each report to the
+   registered device, measurement role and current numeric sensor value.
+   An offset or rounding difference between the bridge value and HA reading
+   will withhold that channel’s report timing evidence. Remove the extension to
+   stop bridge publication. A previous timing preference is ignored. No resave is required.
+
+Each room shows its own timing basis in **Calculation and sample evidence**.
+Whole house can include rooms using different clocks when each room qualifies
+independently. A partial set of physical times and a partial set of reports cannot
+be combined to qualify a room.
+
+Airing advice uses the reported measurements directly. Choose sensors you trust.
+HI estimates the outdoor relative humidity at the room’s temperature and compares
+it with the reported indoor humidity. If they match at the displayed precision
+of 0.1 percentage point, there is no clear drying or moistening benefit.
+The device registry can identify two measurements from the same device as a pair.
 
 An HA update timestamp alone cannot qualify a physical sample. A provider
 without the required metadata can be selected and its comparison will show

@@ -298,9 +298,12 @@ The same humidity reading can mean different things in January and July. A home 
 
 Humidity Intelligence evaluates humidity **relative to the active target profile**:
 
-- Winter defaults to a lower comfort band than summer
-- Spring uses 47–58%; autumn uses 50–60% with a 64% high-risk threshold
-- Custom target profiles are supported when configured
+| Season | Target humidity | Humidity danger starts at |
+| --- | --- | --- |
+| Winter | 49–60% RH | 68% RH |
+| Spring | 47–58% RH | 68% RH |
+| Summer | 51–60% RH | 68% RH |
+| Autumn | 50–60% RH | 68% RH |
 
 Interpretation now follows target-relative states:
 
@@ -309,10 +312,7 @@ Interpretation now follows target-relative states:
 - `above_target` -> elevated for the active profile
 - `high_risk` -> at or above the active profile's danger threshold
 
-For Autumn, 50–60% is in target; above 60% is above target, and 64% or higher
-meets the humidity-danger threshold. These are HI profile boundaries, not universal
-safe cutoffs. Custom 50–60% derives a different danger threshold of 67.5%; see
-[profile settings](#post-configuration-workflow).
+Both ends of each target band are included. For example, 67.9% RH is above target in every season, and 68% RH meets the humidity-danger threshold. A Custom profile derives danger from its own band. A custom 50–60% band gives a threshold of 67.5% RH. [Profile settings](#post-configuration-workflow)
 
 Temperature comfort uses the same source-of-truth approach for display, so dashboard colours and chips follow backend comfort sensors rather than card-only assumptions:
 
@@ -504,16 +504,14 @@ must be reviewable from tracked repository files.
 
 ## Current Release Highlights
 
-**V2.2 Beta 2** adds optional window advice using your existing HI rooms and a
-configured outdoor temperature and humidity pair. The Mobile and Tablet cards
-include indoor and outdoor history. [Beta notes](docs/releases/v2.2.0-beta.2.md)
+**V2.2 Beta 3** can compare your existing rooms with outdoors using recent temperature and humidity changes. Mobile and Tablet carry HI’s slate-blue dashboard colours into ventilation guidance and its indoor target graph. [Beta notes](docs/releases/v2.2.0-beta.3.md)
 
 **v2.1.3 — Air Quality in Focus** is the current Stable release, published
 24 November 2026. Its revision-27 cards add per-monitor VOC readings and keep
 verified AQ averages visible when Diagnostics is unavailable.
 [Stable release and upgrade guidance](docs/releases/v2.1.3.md)
 
-Beta 2 exports **revision 37**, superseding 1–36. When updating an older card,
+Beta 3 exports **revision 48**, superseding 1–47. When updating an older card,
 run `refresh_ui`, export with `view_cards` or `dump_cards`, and replace the
 saved YAML for each layout.
 
@@ -822,14 +820,14 @@ CO emergency pressure. Details are in
 
 ## Release Notes
 
-### v2.2.0-beta.2 — V2.2 Beta 2 (Unpublished candidate)
+### v2.2.0-beta.3 — V2.2 Beta 3 (Unpublished candidate)
 
 Window advice compares your rooms with the outdoor air and explains when
 opening windows may help. Tap the centred logo for the indoor target and
 24-hour temperature and humidity graphs. Hold the logo to pause or resume advice
 on Mobile, Tablet and the mini-card. An active alert keeps the logo red. Mobile
-and Tablet use **revision 37**.
-[Beta notes and card compatibility](docs/releases/v2.2.0-beta.2.md)
+and Tablet use **revision 48**. Their shaded target graph opens in a phone-safe dialog. The mini-card retains its own palette.
+[Beta notes and card compatibility](docs/releases/v2.2.0-beta.3.md)
 
 ### v2.1.3 — Air Quality in Focus (Current Stable)
 
@@ -851,6 +849,10 @@ and Tablet cards at **revision 26 or earlier**, including cards from the final R
 under Previous Releases; CHANGELOG.md retains the complete detailed history. -->
 <details>
 <summary>Previous Releases</summary>
+
+### v2.2.0-beta.2 — Earlier unpublished candidate
+
+Beta 2 added shared pause, alert-specific advice and the ventilation mini-card. [Beta 2 notes](docs/releases/v2.2.0-beta.2.md)
 
 ### v2.2.0-beta.1 — Earlier unpublished candidate
 

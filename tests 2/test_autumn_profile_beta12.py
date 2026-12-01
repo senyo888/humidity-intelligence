@@ -31,23 +31,25 @@ def seasonal():
 
 @pytest.mark.parametrize("month", [9, 10, 11])
 @pytest.mark.parametrize("config", [{}, {"target_profile": "auto"}])
-def test_automatic_autumn_uses_new_band_with_original_high_risk(seasonal, month, config):
+def test_automatic_autumn_uses_seasonal_band_and_danger_threshold(seasonal, month, config):
     profile = seasonal.resolve_target_profile(config, datetime(2026, month, 15))
     assert (profile.key, profile.low, profile.high, profile.high_risk) == (
-        "autumn", 50.0, 60.0, 64.0
+        "autumn", 50.0, 60.0, 68.0
     )
 
 
 @pytest.mark.parametrize("key", ["target_profile", "target_profile_mode"])
 def test_explicit_autumn_and_legacy_mode_work_outside_autumn(seasonal, key):
     profile = seasonal.resolve_target_profile({key: "autumn"}, datetime(2026, 1, 15))
-    assert (profile.low, profile.high, profile.high_risk) == (50.0, 60.0, 64.0)
+    assert (profile.low, profile.high, profile.high_risk) == (50.0, 60.0, 68.0)
 
 
 @pytest.mark.parametrize(
     "month,key,bounds",
-    [(1, "winter", (45.0, 55.0, 62.0)),
-     (4, "spring", (47.0, 58.0, 64.0)),
+    [(12, "winter", (49.0, 60.0, 68.0)),
+     (1, "winter", (49.0, 60.0, 68.0)),
+     (2, "winter", (49.0, 60.0, 68.0)),
+     (4, "spring", (47.0, 58.0, 68.0)),
      (7, "summer", (51.0, 60.0, 68.0))],
 )
 def test_other_seasons_keep_their_own_targets(seasonal, month, key, bounds):
@@ -77,21 +79,31 @@ def test_explicit_old_band_custom_values_and_aliases_are_not_migrated(seasonal, 
     "humidity,expected",
     [(None, "unknown"), (49.9, "below_target"), (50.0, "in_target"),
      (60.0, "in_target"), (60.1, "above_target"), (63.9, "above_target"),
-     (64.0, "high_risk")],
+     (64.0, "above_target"), (67.9, "above_target"), (68.0, "high_risk")],
 )
-def test_humidity_classification_uses_inclusive_target_and_unchanged_danger(seasonal, humidity, expected):
+def test_humidity_classification_uses_inclusive_target_and_seasonal_danger(seasonal, humidity, expected):
     assert seasonal.humidity_state(humidity, seasonal.SEASONAL_PROFILES["autumn"]) == expected
+
+
+@pytest.mark.parametrize(
+    "humidity,expected",
+    [(48.9, "below_target"), (49.0, "in_target"), (60.0, "in_target"),
+     (60.1, "above_target"), (63.0, "above_target"), (67.9, "above_target"), (68.0, "high_risk")],
+)
+def test_winter_humidity_boundaries(seasonal, humidity, expected):
+    profile = seasonal.resolve_target_profile({"target_profile_mode": "winter"}, datetime(2026, 7, 15))
+    assert seasonal.humidity_state(humidity, profile) == expected
 
 
 @pytest.mark.parametrize(
     "humidity,spread,expected",
     [(62.0, 2.3, "Risk"), (63.0, 2.3, "Danger"),
      (61.0, 4.1, "Watch"), (62.9, 4.1, "Watch"), (63.0, 4.1, "Risk"),
-     (63.9, 5.0, "Watch"), (64.0, 5.0, "Risk"),
+     (63.9, 5.0, "Watch"), (64.0, 5.0, "Watch"), (67.9, 5.0, "Watch"), (68.0, 5.0, "Risk"),
      (67.9, 4.1, "Risk"), (68.0, 4.1, "Danger"),
      (None, 2.3, "Unknown"), (64.0, None, "Unknown")],
 )
-def test_mould_excess_follows_new_high_without_weakening_high_risk_floor(seasonal, humidity, spread, expected):
+def test_mould_excess_and_seasonal_high_risk_floor(seasonal, humidity, spread, expected):
     assert seasonal.mould_risk(humidity, spread, seasonal.SEASONAL_PROFILES["autumn"]) == expected
 
 
@@ -141,7 +153,7 @@ def _states(humidity, *, co=0, output="off"):
       {"target_profile": "custom", "custom_target_low": 47, "custom_target_high": 58},
       (47.0, 58.0, 66.2)),
      ({"target_profile": "custom", "custom_target_low": 40, "custom_target_high": 70},
-      {"target_profile": "autumn"}, (50.0, 60.0, 64.0))],
+      {"target_profile": "autumn"}, (50.0, 60.0, 68.0))],
 )
 def test_runtime_and_target_entities_use_options_precedence(data, options, expected):
     engine_mod, _ = _load_target_modules()
@@ -218,19 +230,20 @@ def test_autumn_missing_humidity_cannot_request_humidification(humidity):
     asyncio.run(run())
 
 
-def test_humidity_danger_uses_profile_64_and_resolved_zone_not_legacy_threshold():
+@pytest.mark.parametrize("season", ["spring", "summer", "autumn", "winter"])
+def test_humidity_danger_uses_active_profile_threshold_and_resolved_zone(season):
     async def run():
         engine_mod, _ = _load_target_modules()
-        entry = _entry()
+        entry = _entry(options={"target_profile": season})
         alert = {"enabled": True, "trigger_type": "humidity_danger", "room": "Example room", "threshold": 99}
         entry.data["alerts"] = [alert]
-        hass = _FakeHass(entry, _states(63.9))
+        hass = _FakeHass(entry, _states(67.9))
         engine = engine_mod.HIAutomationEngine(hass, entry)
         try:
             assert engine._alert_detail(0, alert) is None
-            hass.states._values["sensor.example_humidity"] = _FakeState(64)
+            hass.states._values["sensor.example_humidity"] = _FakeState(68.0)
             detail = engine._alert_detail(0, alert)
-            assert detail["threshold"] == 64
+            assert detail["threshold"] == 68.0
             assert detail["zone_key"] == "zone1"
             await engine._evaluate()
             runtime = hass.data["humidity_intelligence"][ENTRY_ID]
