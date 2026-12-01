@@ -503,7 +503,11 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
                     ("humidity_danger", source[1], "B"), ("mould_risk", "", "A")):
             self.assertIsNone(observed([source, bad])["alert_airing"])
         self.assertIsNone(observed(excluded=[key])["alert_airing"])
-        self.assertIsNone(observed(now=1900.001)["alert_airing"])
+        stale = observed(now=1900.001)
+        self.assertIsNone(stale["alert_airing"])
+        self.assertTrue(all("out of date" in room["airing_note"] for room in stale["rooms"]))
+        unaffected = next(room for room in result["rooms"] if room["key"] != key)
+        self.assertEqual(unaffected["airing_note"], "No confirmed venting benefit for this alert")
         self.assertIsNone(compare(authority="co", alert_sources=[source])[0]["alert_airing"])
         # The second room needs moisture. Its resolved alert cannot borrow the first room's drying opportunity.
         self.assertIsNone(observed([("mould_risk", "sensor.example_b_humidity", "b")])["alert_airing"])
@@ -512,7 +516,10 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNotNone(observed()["alert_airing"])  # Exact RH origin resolves the humidity-only alert.
         outdoor_t = states["sensor.example_outside_temperature"]
         outdoor_t.state = "28"
-        self.assertIsNone(observed()["alert_airing"])
+        damp = observed()
+        self.assertIsNone(damp["alert_airing"])
+        self.assertEqual(next(r["airing_note"] for r in damp["rooms"] if r["key"] == key),
+                         "Venting is unlikely to help this alert")
         outdoor_t.state = "5"
         states["sensor.example_outside_temperature"].attributes.pop("sample_uncertainty")
         self.assertIsNotNone(observed()["alert_airing"])

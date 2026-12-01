@@ -34,7 +34,7 @@ House review must assess these authority boundaries as well as internal consiste
 
 ## Canonical Version Model
 
-- `2.2.0-beta.4` is the current source candidate. **UI revision advanced** from Beta 3 revision 48. Revision 49 introduced room readings and names. Revision 50 adds temperature cautions, direct room evidence, timing details and an option summary. Revision 51 updates the window ventilation wording. Both layouts supersede 1–50. Stamp schema and generator contract remain 1. [Beta 4 compatibility and upgrade](releases/v2.2.0-beta.4.md)
+- `2.2.0-beta.4` is the current source candidate. **UI revision advanced** from Beta 3 revision 48. Revision 49 introduced room readings and names. Revision 50 adds temperature cautions, direct room evidence, timing details and an option summary. Revision 51 updates the window ventilation wording. Revision 52 shows room venting guidance during moisture alerts. Both layouts supersede 1–51. Stamp schema and generator contract remain 1. [Beta 4 compatibility and upgrade](releases/v2.2.0-beta.4.md)
 
 - `2.2.0-beta.3` is an earlier unpublished candidate. **UI revision advanced** from the Beta 2 trial’s revision 43 to revision 44 for the Mobile and Tablet guidance panels. Revision 45 uses a solid grey last-reported outdoor marker. Revision 46 lights the centre ring when the indoor reading is in range. Revision 47 aligns the mini-card’s expanded title bar with the rounded panel edges. Revision 48 matches the guidance logo to the main ALERT chip’s red. Both layouts supersede 1–47. Stamp schema and generator contract remain 1. The package and admin release check accept the exact Beta 3 version. [Beta 3 compatibility and upgrade](releases/v2.2.0-beta.3.md)
 

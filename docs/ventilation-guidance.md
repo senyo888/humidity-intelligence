@@ -92,7 +92,10 @@ an air-quality response, Manual and Alert-only. You decide
 whether to open a window. Manual keeps its usual equipment controls. Alert-only
 needs no Manual switch. Automated air control can run configured humidifiers, dehumidifiers, extractor fans and air purifiers.
 During a moisture alert, the panel can suggest briefly opening a window in the
-affected room when its fresh measurements support drying. Check outdoor air
+affected room when its fresh measurements support drying. The logo stays red.
+Open **Compare room options** for the room’s venting assessment. When a reading
+is missing or old, the room names it. If readings are inconclusive, open
+**Calculation and sample evidence** to check their timing. Check outdoor air
 quality and opening conditions first. During a CO emergency, follow the CO
 alert. Stale readings withhold the affected comparison. Status and measurement chips still open
 the native HI snapshot, recorded reason and history. Holding a chip opens Home

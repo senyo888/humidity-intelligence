@@ -352,7 +352,10 @@ def room_gap_note(location, gaps):
         if gaps[0].reason == "exposure is unknown":
             return "Check the sensor location for " + reading.lower()
         if "numeric value change" in gaps[0].reason:
-            return "Waiting for " + reading.lower() + " to change"
+            measurement = f"{location.lower()} {channel}"
+            if channel in ROLES:
+                return f"Waiting for a fresh {measurement} reading"
+            return f"Waiting for fresh {measurement} readings"
         return "Waiting for " + reading.lower() + " timing"
     return "Check " + reading.lower() + " sensor"
 
@@ -657,8 +660,17 @@ def evaluate(
         if qualified_indoor and temperature_band:
             thermal += " Warming and cooling estimates assume unchanged water vapour. Air conditioning can also remove moisture."
         caption, source = CAPTIONS[gate or status], "Ventilation guidance · Indoor and outdoor moisture"
-        if gate:
-            airing_note = "Venting briefly may help" if helps_alert else CAPTIONS[gate]
+        if gate == "alert":
+            if helps_alert:
+                airing_note = "Venting briefly may help"
+            elif cause:
+                airing_note = room_gap_note(location, out_gaps or room_gaps)
+            elif key in alert_rooms:
+                airing_note = "Venting is unlikely to help this alert"
+            else:
+                airing_note = "No confirmed venting benefit for this alert"
+        elif gate:
+            airing_note = CAPTIONS[gate]
         elif cause:
             airing_note = room_gap_note(location, out_gaps or room_gaps)
             caption, source = gap_heading(location, out_gaps or room_gaps)

@@ -1,12 +1,12 @@
 /* Embedded in the enabled V2 layout. The sensor owns every advisory decision. */
-const tag = 'hi-ventilation-header-v24';
+const tag = 'hi-ventilation-header-v25';
 if (!customElements.get(tag)) {
   __HI_HISTORY__
   customElements.define(tag, class extends HTMLElement {
     // button-card recompiles the outer expression on each update. Keep the Lit
     // template site stable so a live observation preserves the open room dialog.
     static view(hass, feed, mode) {
-      return html`<hi-ventilation-header-v24 data-hi-dashboard .connection=${hass.connection} .frame=${{hass,feed,mode}}></hi-ventilation-header-v24>`;
+      return html`<hi-ventilation-header-v25 data-hi-dashboard .connection=${hass.connection} .frame=${{hass,feed,mode}}></hi-ventilation-header-v25>`;
     }
     get effortView() { return "full"; }
     get targetRangeLabel() {
@@ -361,7 +361,9 @@ if (!customElements.get(tag)) {
       f.scope.textContent = name + ' · ' + caption;
       f.reason.textContent = (!room && data?.house_note) || scope?.reason || (this.alertMode ? nativeReason :
         'The ventilation guidance sensor is unavailable. Check its connection to Home Assistant.');
-      const corrective = !this.paused && data?.cause === 'alert' ? data.alert_airing : null;
+      const co = this.alertMode === 'co_emergency' || data?.status === 'co';
+      const moistureAdvice = !co && this.paused === false && data?.status === 'priority' && data.cause === 'alert';
+      const corrective = moistureAdvice ? data.alert_airing : null;
       const advice = room ? corrective?.rooms?.find(row => row.key === room.key)?.text : corrective?.text;
       f.correction.textContent = advice || '';
       f.correction.hidden = !advice;
@@ -488,11 +490,20 @@ if (!customElements.get(tag)) {
       const particle = numerical(pm?.value) ? ' · ' + format.format(pm.value) + ' µg/m³ reported'
         : pm?.configured ? ' · reading unavailable' : ' · unmonitored';
       f.airQuality.textContent = 'Indoor particles (PM2.5)' + particle + '. Outdoor particles and rain at openings are unmonitored.';
-      const gated = this.paused || this.alertMode || ['manual','co','priority','unknown'].includes(scope?.status);
+      const gated = this.paused || this.alertMode || moistureAdvice || ['manual','co','priority','unknown'].includes(scope?.status);
       f.optionsVerdict.textContent = !gated && room?.option_summary || '';
       f.optionsVerdict.hidden = !f.optionsVerdict.textContent;
-      f.optionsNote.textContent = gated ? 'Room options are paused while this HI control state is active.' : room ? (name + ' · ' + f.band.textContent)
-        : 'Select a room to compare venting, warming, cooling and waiting.';
+      let optionsNote;
+      if (co) optionsNote = 'Follow the CO emergency alert in Current Air Control.';
+      else if (this.paused) optionsNote = 'Ventilation advice is paused. Hold the logo to resume.';
+      else if (moistureAdvice) {
+        if (!room) optionsNote = 'Choose a room to see whether venting could help with the alert.';
+        else if (advice) optionsNote = 'Brief venting may help lower humidity here.';
+        else if (room.airing_note && room.airing_note !== room.caption) optionsNote = room.airing_note;
+        else optionsNote = (!room.direction && room.evidence) || 'HI hasn’t confirmed that venting would help this room during the alert.';
+      } else if (gated) optionsNote = scope?.reason || 'Room advice is waiting for current HI control information.';
+      else optionsNote = room ? name + ' · ' + f.band.textContent : 'Select a room to compare venting, warming, cooling and waiting.';
+      f.optionsNote.textContent = optionsNote;
       f.options.hidden = !room || gated;
       if (room) {
         for (const key of ['airing','warming','cooling','waiting']) f[key].textContent = room.options?.[key] || room.reason;

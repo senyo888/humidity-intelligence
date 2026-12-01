@@ -11,7 +11,7 @@ This project follows a practical changelog format for Home Assistant and HACS us
 - The logo names rooms that could benefit from venting and rooms where it is best avoided. Whole house shows each room’s temperature, humidity and ventilation advice, including missing and last-reported readings.
 - Tap a room name to open its sample evidence. Stale or misaligned readings show the age or spread at the last check using that room’s timing source.
 - Ventilation advice flags when outdoor air could cool an already cold room or warm an already warm one. Room options lead with the warming and cooling conclusion within the configured temperature comfort band.
-- Mobile and Tablet advance to revision 51. Re-export the standalone mini-card to pick up the shared guidance panel. [Beta 4 notes](docs/releases/v2.2.0-beta.4.md)
+- During a moisture alert, room details show whether venting could help or which readings HI is waiting for. Mobile and Tablet advance to revision 52. Re-export the standalone mini-card to pick up the shared guidance panel. [Beta 4 notes](docs/releases/v2.2.0-beta.4.md)
 
 ## v2.2.0-beta.3 — V2.2 Beta 3 (unpublished candidate)
 
