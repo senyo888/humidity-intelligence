@@ -93,7 +93,7 @@ for(const engine of (process.env.BROWSERS||'chromium,webkit').split(',')){
       }, {status,headline,views,overrides});
     }
     await update('conditional');
-    const header = page.locator('hi-ventilation-header-v21');
+    const header = page.locator('hi-ventilation-header-v23');
     if (layout === 'v2_mobile') {
       await page.setViewportSize({width:320,height:568});
       for (const headline of ['Airing advice needs details','Waiting for fresh readings','Sensor reading unavailable']) {
@@ -161,41 +161,41 @@ for(const engine of (process.env.BROWSERS||'chromium,webkit').split(',')){
       el.animate = (...args) => { el.dataset.goldBounces = String(Number(el.dataset.goldBounces) + 1); return animate(...args); };
     });
     await update('adverse');
-    await page.locator('hi-ventilation-header-v21[tone="rust"]').waitFor();
-    const roomFace = {logo_tone:'gold',logo_headline:'1 room may benefit',logo_detail:'Check outdoor conditions',
+    await page.locator('hi-ventilation-header-v23[tone="rust"]').waitFor();
+    const roomFace = {logo_tone:'gold',logo_headline:'Airing may help',logo_detail:'Kitchen, Utility',
       caption:'Advice varies by room'};
     await update('mixed', undefined, undefined, roomFace);
     await header.locator('#logo[data-gold-bounces="1"]').waitFor();
     assert.equal(await header.getAttribute('tone'), 'gold');
-    assert.equal(await header.locator('#caption').textContent(), '1 room may benefit');
-    assert.equal(await header.locator('#source').textContent(), 'Check outdoor conditions');
+    assert.equal(await header.locator('#caption').textContent(), 'Airing may help');
+    assert.equal(await header.locator('#source').textContent(), 'Kitchen, Utility');
     await update('mixed', undefined, undefined, roomFace);
     assert.equal(await logo.getAttribute('data-gold-bounces'), '1');
     await page.emulateMedia({reducedMotion:'reduce'});
     await update('steady');
-    await page.locator('hi-ventilation-header-v21[tone="blue"]').waitFor();
+    await page.locator('hi-ventilation-header-v23[tone="blue"]').waitFor();
     await update('conditional');
-    await page.locator('hi-ventilation-header-v21[tone="gold"]').waitFor();
+    await page.locator('hi-ventilation-header-v23[tone="gold"]').waitFor();
     assert.equal(await logo.getAttribute('data-gold-bounces'), '1');
     await update('priority', undefined, undefined, {logo_tone:'red',logo_headline:'HI alert active'});
-    await page.locator('hi-ventilation-header-v21[tone="red"]').waitFor();
+    await page.locator('hi-ventilation-header-v23[tone="red"]').waitFor();
     await update('priority');
-    await page.locator('hi-ventilation-header-v21[tone="grey"]').waitFor();
+    await page.locator('hi-ventilation-header-v23[tone="grey"]').waitFor();
     await update('conditional');
-    await page.locator('hi-ventilation-header-v21[tone="gold"]').waitFor();
+    await page.locator('hi-ventilation-header-v23[tone="gold"]').waitFor();
     await page.evaluate(() => fixture.disconnect());
-    await page.locator('hi-ventilation-header-v21[tone="grey"]').waitFor();
+    await page.locator('hi-ventilation-header-v23[tone="grey"]').waitFor();
     await page.evaluate(() => { fixture.ready(); fixture.setState('sensor.air_control_mode','normal'); });
     assert.equal(await header.getAttribute('tone'), 'grey', 'cached window advice stays withdrawn after reconnect');
     await update('conditional');
-    await page.locator('hi-ventilation-header-v21[tone="gold"]').waitFor();
+    await page.locator('hi-ventilation-header-v23[tone="gold"]').waitFor();
     await update('priority', 'Airing advice paused', undefined, {
       cause:'priority', caption:'Follow HI status', face_detail:'Check Current Air Control'
     });
     await header.locator('#caption').filter({hasText:'Airing advice paused'}).waitFor();
     assert.equal(await header.locator('#source').boundingBox(), null);
     assert.ok(await header.locator('#target').isVisible());
-    await page.locator('hi-ventilation-header-v21[tone="grey"]').waitFor();
+    await page.locator('hi-ventilation-header-v23[tone="grey"]').waitFor();
     for (const [mode, title] of [['alert','HI alert active'],['co_emergency','CO emergency active']]) {
       await page.evaluate(mode => fixture.setState('sensor.air_control_mode',mode), mode);
       await header.locator('#caption').filter({hasText:title}).waitFor();
@@ -241,7 +241,7 @@ for(const engine of (process.env.BROWSERS||'chromium,webkit').split(',')){
     assert.equal(await header.locator('[data-field=correction]').isVisible(),false);
     await header.getByRole('button',{name:'Close',exact:true}).tap();
     await update('priority',undefined,undefined,{cause:'user_paused',logo_tone:'purple',airing_advice_paused:true});
-    await page.locator('hi-ventilation-header-v21[tone="purple"]').waitFor();
+    await page.locator('hi-ventilation-header-v23[tone="purple"]').waitFor();
     await holdLogo();
     await header.locator('.hi-pause-notice').filter({hasText:'Airing advice resumed.'}).waitFor();
     assert.deepEqual(await page.evaluate(() => fixture.events.services.map(e=>[e.service,e.data.paused])),
@@ -256,7 +256,7 @@ for(const engine of (process.env.BROWSERS||'chromium,webkit').split(',')){
     await header.getByRole('button',{name:'Close',exact:true}).tap();
     await page.evaluate(() => { fixture.denyPause=false; fixture.reset(); });
     await update('conditional');
-    await page.locator('hi-ventilation-header-v21[tone="gold"]').waitFor();
+    await page.locator('hi-ventilation-header-v23[tone="gold"]').waitFor();
     await page.emulateMedia({reducedMotion:'no-preference'});
     await logo.tap();
     const dialog = header.getByRole('dialog');
@@ -267,7 +267,7 @@ for(const engine of (process.env.BROWSERS||'chromium,webkit').split(',')){
     const effortToggle = dialog.getByRole('button', {name:'System effort', exact:true});
     const reason = dialog.locator('.reason');
     assert.ok(await dialog.locator('.scope').isVisible());
-    assert.equal(await reason.isVisible(), !mobile);
+    assert.equal(await reason.isVisible(), false);
     assert.equal(await dialog.locator('[data-field=coverage]').isVisible(), !mobile);
     assert.equal(await dialog.locator('#hi-gauges').isVisible(), !mobile);
     if (mobile) {
@@ -277,13 +277,33 @@ for(const engine of (process.env.BROWSERS||'chromium,webkit').split(',')){
       const evidence = await dialog.locator('summary').filter({hasText:'Calculation and sample evidence'}).boundingBox();
       const options = await optionsToggle.boundingBox(), effort = await effortToggle.boundingBox();
       assert.ok(options.y >= evidence.y + evidence.height && effort.y >= options.y + options.height);
-      await statusToggle.tap();
-      assert.ok(await reason.isVisible());
       await optionsToggle.focus();
       await optionsToggle.press('Enter');
       assert.ok(await dialog.locator('[data-field=coverage]').isVisible());
       await effortToggle.tap();
     }
+    await statusToggle.tap();
+    assert.ok(await reason.isVisible());
+    const table = dialog.getByRole('table', {name:'Room readings and airing advice'});
+    assert.ok(await table.isVisible());
+    assert.deepEqual(await table.locator('thead th').allTextContents(), ['Room','Temp.','RH','Airing out']);
+    assert.equal(await table.locator('tbody tr').count(), 1);
+    const timedRoom = {key:'room',room:'Example room',status:'incomplete',reason:'Waiting for readings',
+      airing_note:'Outdoor temperature out of date',indoor:[17,68],option_summary:'Warming could meet both targets.',
+      timing_details:['Outdoor temperature last changed 19 minutes earlier (15-minute limit).']};
+    await update('incomplete', undefined, undefined, {rooms:[timedRoom]});
+    const roomLink = table.getByRole('button', {name:'Example room · View room evidence'});
+    await roomLink.focus();
+    await roomLink.press('Enter');
+    const roomEvidence = dialog.locator('#hi-evidence');
+    assert.equal(await location.inputValue(), 'room');
+    assert.ok(await roomEvidence.evaluate(e => e.open && e.getRootNode().activeElement === e.querySelector('summary')));
+    assert.equal(await roomEvidence.getByRole('listitem').innerText(), timedRoom.timing_details[0]);
+    assert.equal(await dialog.locator('[data-field=optionsVerdict]').innerText(), timedRoom.option_summary);
+    await update('conditional', undefined, undefined, {rooms:[{key:'room',room:'Example room',indoor:[21,50]}]});
+    await dialog.locator('[data-field=clockEvidence]').waitFor({state:'hidden'});
+    assert.equal(await dialog.locator('[data-field=optionsVerdict]').isVisible(), false);
+    await location.selectOption('');
     await dialog.getByRole('button', {name:'Gauge view'}).tap();
     assert.equal(await dialog.locator('svg.hi-eff-gauge:visible').count(), 2);
     await dialog.getByRole('button', {name:'Numbers view'}).tap();
@@ -401,7 +421,7 @@ for(const engine of (process.env.BROWSERS||'chromium,webkit').split(',')){
     assert.ok(await logo.evaluate(el => el.matches(':focus')));
     await page.keyboard.press('Enter');
     assert.equal(await location.inputValue(), '');
-    assert.equal(await reason.isVisible(), !mobile);
+    assert.equal(await reason.isVisible(), false);
     assert.equal(await dialog.locator('#hi-gauges').isVisible(), !mobile);
     await dialog.getByRole('button', {name:'Close'}).tap();
     const chip = page.locator('#status .cv-chip').first();

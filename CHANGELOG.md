@@ -6,6 +6,13 @@ All notable changes to Humidity Intelligence will be documented in this file.
 
 This project follows a practical changelog format for Home Assistant and HACS users. Add new entries under a fresh `Unreleased` section before publishing a future release.
 
+## v2.2.0-beta.4 — V2.2 Beta 4 (unpublished candidate)
+
+- The logo names rooms that could benefit from airing and rooms where it is best avoided. Whole house shows each room’s temperature, humidity and airing advice, including missing and last-reported readings.
+- Tap a room name to open its sample evidence. Stale or misaligned readings show the age or spread at the last check using that room’s timing source.
+- Airing advice flags when outdoor air could cool an already cold room or warm an already warm one. Room options lead with the warming and cooling conclusion within the configured temperature comfort band.
+- Mobile and Tablet advance to revision 50. Re-export the standalone mini-card to pick up the shared guidance panel. [Beta 4 notes](docs/releases/v2.2.0-beta.4.md)
+
 ## v2.2.0-beta.3 — V2.2 Beta 3 (unpublished candidate)
 
 - Raise the winter humidity target from 45–55% to 49–60% RH for both automatic winter selection and the Winter preset. Humidity danger starts at 68% RH in every season. Custom thresholds still follow the selected band.

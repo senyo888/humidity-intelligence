@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {checkOutdoorMarker} from './outdoor_marker.mjs';
 
 export async function checkVentilationMini(page, engine, layout, touchGesture) {
-  const mini = page.locator('hi-ventilation-mini-v21');
+  const mini = page.locator('hi-ventilation-mini-v23');
   const logo = mini.getByRole('button', {name:/^Open whole-house indoor target graph/});
   const body = mini.getByRole('button', {name:'Open full ventilation guidance'});
   async function holdLogo() {
@@ -56,7 +56,7 @@ export async function checkVentilationMini(page, engine, layout, touchGesture) {
   assert.deepEqual(await page.evaluate(() => fixture.events.services), []);
 
   await page.evaluate(layout => fixture.duplicate(layout + '_guidance'), layout);
-  const main = page.locator('hi-ventilation-header-v21');
+  const main = page.locator('hi-ventilation-header-v23');
   const mainDialog = main.getByRole('dialog',{name:'Indoor and outdoor air'});
   // A verified alert can coexist with Manual before the native mode becomes alert.
   const beforeAlert = await page.evaluate(() => {

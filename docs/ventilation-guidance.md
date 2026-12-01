@@ -22,7 +22,7 @@ airing advice and the current humidity target. A second line appears when HI has
 **Whole house**, then choose a room. On narrow screens, the guidance headline
 stays above the round graph. Tap it to read the explanation. Below **Calculation
 and sample evidence**, expand **Compare room options** or **System effort** to
-see its details. Wider screens show these sections in full. The graph shows humidity horizontally and
+see its details. Wider screens keep the Whole house readings behind the same expander and show room options and system effort in full. The graph shows humidity horizontally and
 temperature vertically. The filled indoor and outlined outdoor marks have
 numeric equivalents. Each marker requires a usable pair. When a room pair lacks
 sample evidence, the dialog can still label its values as last reported. The
@@ -33,8 +33,7 @@ rooms if a different room loses its readings.
 The Mobile and Tablet panels use the slate-blue HI dashboard palette. The target graph uses a solid blue indoor marker and a grey or amber outdoor ring. The mini-card and its dialogs keep their teal palette.
 
 An active HI alert turns the logo red. Otherwise, the first applicable colour
-in the table wins. When the advice applies to only some rooms, the logo names
-how many. Open **Whole house** for the coverage and choose a room for its verdict.
+in the table wins. Gold and rust name the rooms that share the highlighted advice. In **Whole house**, each row shows a room’s temperature, relative humidity and what opening a window could do. A **Last reported** label identifies room values that still need fresh evidence. Tap the room name to open its **Calculation and sample evidence**. When outdoor air could push a room at or beyond a temperature limit further from comfort, its airing note warns you. **Compare room options** leads with the conclusion and gives warming and cooling estimates within the active comfort band.
 
 | Colour | What the qualified readings say |
 | --- | --- |
@@ -170,7 +169,7 @@ expires independently for each channel. A device using another reporting format 
    will withhold that channel’s report timing evidence. Remove the extension to
    stop bridge publication. A previous timing preference is ignored. No resave is required.
 
-Each room shows its own timing basis in **Calculation and sample evidence**.
+Each room shows its own timing basis in **Calculation and sample evidence**. **At the last check** identifies a stale reading and its age, or how far apart the available times were. A bridge receipt is identified separately from arrival at Home Assistant. Numeric changes describe when Home Assistant observed a change in value.
 Whole house can include rooms using different clocks when each room qualifies
 independently. A partial set of physical times and a partial set of reports cannot
 be combined to qualify a room.

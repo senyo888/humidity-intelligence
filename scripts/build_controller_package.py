@@ -214,7 +214,7 @@ def _write_new_file(path: Path, content: bytes) -> None:
 
 def _contract_for_version(version: str) -> str:
     """Select the public package contract for an admitted manifest version."""
-    if version in {"2.2.0-beta.1", "2.2.0-beta.2", "2.2.0-beta.3"}:
+    if version in {"2.2.0-beta.1", "2.2.0-beta.2", "2.2.0-beta.3", "2.2.0-beta.4"}:
         return V22_CONTRACT_ID
     if SEMANTIC_VERSION.fullmatch(version) and version.startswith("2.0."):
         return CONTRACT_ID
@@ -313,7 +313,7 @@ def build_package(repository: Path, commitish: str, output: Path) -> dict[str, o
             required = V22_BETA2_GUIDANCE_FILES if manifest_version != "2.2.0-beta.1" else V22_GUIDANCE_FILES
             # Earlier Beta 2 commits predate the optional report-time receiver.
             observer = package_root / "outdoor/sensor.py"
-            if manifest_version == "2.2.0-beta.3" or (observer.is_file() and b"from .reports import" in observer.read_bytes()):
+            if manifest_version in {"2.2.0-beta.3", "2.2.0-beta.4"} or (observer.is_file() and b"from .reports import" in observer.read_bytes()):
                 required = required | {V22_REPORT_FILE}
             missing = sorted(required - selected_paths)
             if missing:

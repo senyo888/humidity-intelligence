@@ -26,6 +26,8 @@
   }
   @media (forced-colors:active) { #logo:not([data-pointer-focus]):focus-visible { outline:2px solid Highlight; } }
   .face-lines { container-type:inline-size; }
+  :host([data-hi-dashboard]) .face-lines { padding-bottom:8px; }
+  :host(:is([tone="gold"],[tone="blue"],[tone="rust"])) #source { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .face { margin:.22em 0; overflow-wrap:anywhere; }
   #caption { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .secondary { font-size:.85em; color:var(--secondary-text-color,inherit); }
@@ -106,7 +108,26 @@
   .hi-find { padding:10px 0; }
   .hi-find strong { font-size:15px; }
   .hi-coverage { display:block; margin-top:8px; font-size:13px; font-weight:550; }
-  .hi-find ul { margin:5px 0; padding-left:16px; color:var(--sub); font-size:12px; }
+  .hi-room-table { width:100%; border-collapse:collapse; margin:5px 0 7px; font-size:13px; line-height:1.35; }
+  .hi-room-table th,.hi-room-table td { padding:7px 4px; text-align:left; vertical-align:middle; border-bottom:1px solid var(--seam); }
+  .hi-room-table th:first-child { padding-left:0; }
+  .hi-room-table thead th { color:var(--sub); font-size:12px; font-weight:550; }
+  .hi-room-table thead th:nth-child(2), .hi-room-table thead th:nth-child(3) { white-space:nowrap; }
+  .hi-room-table tbody th { min-width:8ch; font-weight:600; }
+  .hi-room-table td[data-reading] { font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .hi-room-table small { display:block; color:var(--sub); font-size:11px; }
+  .hi-room-link { display:block; width:100%; min-height:36px; padding:0; border:0; background:transparent;
+    color:var(--aqua); font:inherit; text-align:left; overflow-wrap:anywhere; text-decoration:underline;
+    text-decoration-color:var(--seam); text-underline-offset:3px; cursor:pointer; -webkit-tap-highlight-color:transparent; }
+  .hi-room-link:focus-visible { outline:2px solid var(--aqua); outline-offset:1px; border-radius:3px; }
+  .hi-clock-notes { margin:5px 0; padding-inline-start:1.2em; color:var(--ink); font-size:13px; }
+  .hi-options-verdict { display:block; margin:4px 0; color:var(--ink); }
+  .hi-room-table td:last-child { padding-right:0; }
+  .hi-room-table [data-verdict="conditional"] { color:var(--honey); }
+  .hi-room-table [data-verdict="adverse"] { color:#eab49d; }
+  .hi-room-table [data-verdict="steady"] { color:var(--aqua); }
+  .hi-room-table[hidden],.hi-room-overview[hidden] { display:none; }
+  .hi-room-outside { color:var(--sub); font-size:13px; }
   .hi-window details { padding:10px 0; font-size:13px; }
   .hi-window summary { cursor:pointer; color:var(--aqua); }
   .hi-eff-head span, .hi-gauge-legend { font-size:11.5px; color:var(--sub); }
@@ -124,7 +145,20 @@
   .hi-known-arc { stroke:#506e7b; } .hi-active-arc { stroke:var(--aqua); }
   [data-measure="fan"] .hi-active-arc { stroke:var(--honey); }
   .hi-eff-gauge text { fill:var(--sub); font-size:10px; } .hi-eff-gauge .number { fill:var(--ink); font-size:17px; font-weight:600; }
-  .hi-fold-toggle { display:none; }
+  .hi-fold { display:grid; grid-template-columns:minmax(0,1fr); }
+  .hi-fold-title, .hi-fold-toggle { grid-area:1 / 1; }
+  .hi-fold-title { align-self:center; padding-right:26px; }
+  .hi-fold-toggle {
+      display:flex; align-items:center; justify-content:flex-end; width:100%; min-height:44px;
+      padding:0 6px; border:0; border-radius:6px; background:transparent; color:var(--aqua);
+      -webkit-tap-highlight-color:transparent;
+    }
+  .hi-fold-toggle::after {
+      content:""; width:8px; height:8px; margin-right:3px; border:solid currentColor;
+      border-width:0 1.5px 1.5px 0; transform:rotate(45deg);
+    }
+  .hi-fold-toggle[aria-expanded="true"]::after { transform:rotate(225deg); }
+  .hi-fold-toggle[aria-expanded="false"] + .hi-fold-body { display:none; }
   .hi-path { padding-bottom:0; }
   @media (width < 720px), (height < 520px) {
     #hi-full header { position:sticky; top:0; z-index:2; padding-block:4px; }
@@ -132,20 +166,6 @@
       content:""; position:absolute; z-index:-1; pointer-events:none; inset:-14px -20px -3px;
       background:var(--hi-header-fill); border-radius:20px 20px 0 0; border-bottom:1px solid var(--hi-header-seam);
     }
-    .hi-fold { display:grid; grid-template-columns:minmax(0,1fr); }
-    .hi-fold-title, .hi-fold-toggle { grid-area:1 / 1; }
-    .hi-fold-title { align-self:center; padding-right:26px; }
-    .hi-fold-toggle {
-      display:flex; align-items:center; justify-content:flex-end; width:100%; min-height:44px;
-      padding:0 6px; border:0; border-radius:6px; background:transparent; color:var(--aqua);
-      -webkit-tap-highlight-color:transparent;
-    }
-    .hi-fold-toggle::after {
-      content:""; width:8px; height:8px; margin-right:3px; border:solid currentColor;
-      border-width:0 1.5px 1.5px 0; transform:rotate(45deg);
-    }
-    .hi-fold-toggle[aria-expanded="true"]::after { transform:rotate(225deg); }
-    .hi-fold-toggle[aria-expanded="false"] + .hi-fold-body { display:none; }
     .hi-airing-callout { margin-bottom:8px; padding:0; }
     .hi-airing-callout .reason { margin:0 0 8px; }
     .hi-detail { display:grid; gap:6px; }
@@ -153,6 +173,10 @@
     .hi-detail .hi-fold-body { padding-bottom:8px; }
   }
   @media(min-width:720px) and (min-height:520px) {
+    .hi-detail .hi-fold, .hi-airing-callout:not([data-house]) { display:block; }
+    .hi-detail .hi-fold-toggle, .hi-airing-callout:not([data-house]) .hi-fold-toggle { display:none; }
+    .hi-detail .hi-fold-toggle[aria-expanded] + .hi-fold-body,
+    .hi-airing-callout:not([data-house]) .hi-fold-toggle[aria-expanded] + .hi-fold-body { display:block; }
     dialog { --hi-width:760px; }
     .hi-window { padding:20px 24px; }
     .hi-body { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:24px; }
@@ -252,7 +276,16 @@
     <section class="hi-airing-callout hi-fold">
       <strong id="hi-guidance-status" class="scope hi-fold-title" data-field="scope" aria-live="polite"></strong>
       <button class="hi-fold-toggle" type="button" aria-labelledby="hi-guidance-status" aria-controls="hi-guidance-reason" aria-expanded="false"></button>
-      <p id="hi-guidance-reason" class="reason hi-fold-body" data-field="reason"></p>
+      <div id="hi-guidance-reason" class="hi-fold-body">
+        <p class="reason" data-field="reason"></p>
+        <div class="hi-room-overview" data-field="roomOverview" hidden>
+          <p class="hi-room-outside" data-field="outsideSummary"></p>
+          <table class="hi-room-table" aria-label="Room readings and airing advice">
+            <thead><tr><th scope="col">Room</th><th scope="col">Temp.</th><th scope="col">RH</th><th scope="col">Airing out</th></tr></thead>
+            <tbody data-field="roomRows"></tbody>
+          </table>
+        </div>
+      </div>
       <p data-field="correction" hidden></p>
     </section>
     <div class="hi-body"><div class="hi-readings">
@@ -264,19 +297,26 @@
       <div class="hi-band" data-field="band"></div>
       <div class="hi-pair"><div><span class="hi-kicker"><i class="hi-dot"></i><span data-field="where"></span></span><strong class="indoor" data-field="indoor"></strong></div>
         <div><span class="hi-kicker"><i class="hi-ring"></i>Outdoors</span><strong class="outdoor" data-field="outdoor"></strong><small class="hi-last-reported">Last reported</small></div></div>
-      </div><details><summary>Outdoor moisture at indoor temperature</summary><p data-field="incoming"></p></details>
-      <details><summary>Calculation and sample evidence</summary><p data-field="sample"></p>
+      </div><details><summary>Outdoor moisture at indoor temperature</summary><p data-field="incoming"></p>
+        <table class="hi-room-table" data-field="estimates" aria-label="Outdoor air at each room’s temperature" hidden>
+          <thead><tr><th scope="col">Room</th><th scope="col">Room temp.</th><th scope="col">Incoming RH</th></tr></thead>
+          <tbody data-field="estimateRows"></tbody>
+        </table></details>
+      <details id="hi-evidence"><summary>Calculation and sample evidence</summary>
+        <div data-field="clockEvidence" hidden><strong>At the last check</strong><ul class="hi-clock-notes" data-field="clockNotes"></ul></div>
+        <p data-field="sample"></p>
         <p data-field="timingBasis"></p></details>
     </div><div class="hi-detail">
       <section class="hi-path hi-fold">
         <h3 id="hi-options-title" class="hi-fold-title">Compare room options</h3>
         <button class="hi-fold-toggle" type="button" aria-labelledby="hi-options-title" aria-controls="hi-options-body" aria-expanded="false"></button>
         <div class="hi-fold-body" id="hi-options-body">
+          <strong class="hi-options-verdict" data-field="optionsVerdict" hidden></strong>
           <p data-field="optionsNote"></p>
           <dl data-field="options" hidden><dt>Airing</dt><dd data-field="airing"></dd><dt>Windows and exterior doors</dt><dd data-field="opening"></dd>
             <dt>Warming</dt><dd data-field="warming"></dd><dt>Cooling</dt><dd data-field="cooling"></dd><dt>Waiting</dt><dd data-field="waiting"></dd></dl>
           <div class="hi-find"><strong data-field="comparison"></strong><p data-field="airQuality"></p><p data-field="thermal"></p>
-            <span class="hi-coverage details" data-field="coverage"></span><ul data-field="roomSummary" hidden></ul></div>
+            <span class="hi-coverage details" data-field="coverage"></span></div>
         </div>
       </section>
       <section class="hi-effort hi-fold" data-view="numbers" hidden>

@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 
 from ..const import ROOM_SCOPED_ALERT_TRIGGERS
-from .comfort import (airing_effect, humidity_path, incoming_estimate, room_options,
+from .comfort import (airing_effect, airing_temperature_caution, humidity_path, incoming_estimate, room_options,
                       thermal_context, valid_temperature_band)
 from .physics import MAX_AGE, MAX_SPREAD, Channel, Pair, compare, displayed_rh, finite
 
@@ -17,6 +17,7 @@ class Room:
     source_room: str
     channels: dict[str, set[str]] = field(default_factory=dict)
     particles: set[str] = field(default_factory=set)
+    name: str = ""
 
 
 def inventory(telemetry):
@@ -32,7 +33,7 @@ def inventory(telemetry):
             continue
         level = str(row.get("level") or "").strip()
         key = json.dumps([level.casefold(), label.casefold()], ensure_ascii=False)
-        room = rooms.setdefault(key, Room(f"{label} · {level}" if level else label, label.casefold()))
+        room = rooms.setdefault(key, Room(f"{label} · {level}" if level else label, label.casefold(), name=label))
         kind, entity = row.get("sensor_type"), row.get("entity_id")
         if kind == "pm25" and isinstance(entity, str):
             room.particles.add(entity)
@@ -43,6 +44,27 @@ def inventory(telemetry):
         ):
             room.channels.setdefault(kind, set()).add(entity)
     return rooms
+
+
+def room_display_names(rooms):
+    """Keep everyday names short and retain a unique label for every choice."""
+    counts = Counter(room.source_room for room in rooms.values())
+    labels = {key: room.name if room.name and counts[room.source_room] == 1 else room.label
+              for key, room in rooms.items()}
+    collisions = Counter(label.casefold() for label in labels.values())
+    used = {"whole house"}
+    for key, room in rooms.items():
+        label = labels[key]
+        if collisions[label.casefold()] > 1 or label.casefold() in used:
+            label = room.label
+        base = label
+        suffix = 2
+        while label.casefold() in used:
+            label = f"{base} ({suffix})"
+            suffix += 1
+        labels[key] = label
+        used.add(label.casefold())
+    return labels
 
 
 def _alert_room_keys(rooms, sources):
@@ -114,6 +136,13 @@ class SourceGap:
     reason: str
     cause: str = "unavailable"
     channel: str = ""
+    # A per-reading duration is local display evidence. Shared fault grouping uses the cause.
+    timing_note: str = field(default="", compare=False)
+
+
+def elapsed_minutes(seconds):
+    minutes = int(seconds // 60)
+    return f"{'over ' if seconds > minutes * 60 else ''}{minutes} minutes"
 
 
 def mapped_exposures(entity_ids, lookup):
@@ -186,7 +215,13 @@ def read_pair(sources, lookup, now, deadlines, missing, report_clock=None, *, ba
             gaps.append(SourceGap(f"{label} is in the future", "alignment", kind))
         elif now - reading.oldest_stamp > MAX_AGE:
             label = TIMING_LABEL[basis]
-            gaps.append(SourceGap(f"{label} expired (older than {MAX_AGE // 60} minutes)", "stale", kind))
+            event = {"physical_sample": "was sampled", "value_change": "last changed",
+                     "ha_report": "was reported to Home Assistant"}[basis]
+            if basis == "ha_report" and reading.bridge_s is not None and reading.bridge_s < stamp:
+                event = "was received at the bridge"
+            age = elapsed_minutes(now - reading.oldest_stamp)
+            note = f"{event} {age} earlier ({MAX_AGE // 60}-minute limit)."
+            gaps.append(SourceGap(f"{label} expired (older than {MAX_AGE // 60} minutes)", "stale", kind, note))
         else:
             deadlines.append(reading.oldest_stamp + MAX_AGE + 0.000001)
     pair = Pair(*readings) if len(readings) == 2 else None
@@ -204,7 +239,7 @@ def read_pair(sources, lookup, now, deadlines, missing, report_clock=None, *, ba
 
 
 CAPTIONS = {
-    "conditional": "Check outdoor conditions", "adverse": "Airing less practical",
+    "conditional": "Airing may help", "adverse": "Best to avoid airing",
     "steady": "Airing can wait", "uncertain": "Moisture difference unclear",
     "mixed": "Advice varies by room", "incomplete": "Readings incomplete",
     "manual": "Manual control active", "co": "CO emergency active", "alert": "HI alert active",
@@ -214,8 +249,8 @@ CAPTIONS = {
 # The compact dashboard face has room for two short lines. The dialog retains
 # the full caption, affected rooms, evidence and next steps.
 FACE_LINES = {
-    "conditional": ("Open windows may help", "Check outdoor conditions"),
-    "adverse": ("Airing may not help", "Check room humidity"),
+    "conditional": ("Airing may help", "Check outdoor conditions"),
+    "adverse": ("Best to avoid airing", "Check room humidity"),
     "steady": ("Airing can wait", "Humidity is on target"),
     "uncertain": ("No clear airing benefit", "Compare room readings"),
     "mixed": ("Advice varies by room", "Choose a room"),
@@ -264,19 +299,16 @@ def logo_presentation(result):
     elif result["cause"] == "user_paused":
         tone = "purple"
     elif status not in {"priority", "manual", "unknown"}:
-        counts = Counter(row["status"] for row in result["rooms"] if row["direction"] is not None)
         for verdict, colour in (("conditional", "gold"), ("steady", "blue"), ("adverse", "rust")):
-            count = counts[verdict]
+            names = [row.get("display_name") or row["room"] for row in result["rooms"]
+                     if row["direction"] is not None and row["status"] == verdict]
             whole = result["whole_house_qualified"] and status == verdict
-            if not (count or whole):
+            if not (names or whole):
                 continue
             tone = colour
-            if not whole:
-                rooms = "1 room" if count == 1 else f"{count} rooms"
-                if verdict == "conditional":
-                    headline, detail = f"{rooms} may benefit", "Check outdoor conditions"
-                else:
-                    headline, detail = FACE_LINES[verdict][0], f"In {rooms}"
+            headline = FACE_LINES[verdict][0]
+            if names and (verdict != "steady" or not whole):
+                detail = ", ".join(names)
             break
     return {"logo_tone": tone, "logo_headline": headline, "logo_detail": detail}
 
@@ -300,6 +332,42 @@ def gap_measurement(gaps):
     cause = gaps[0].cause
     roles = tuple(dict.fromkeys(gap.channel for gap in gaps if gap.cause == cause and gap.channel))
     return " and ".join(roles) or "temperature and humidity"
+
+
+def room_gap_note(location, gaps):
+    """Name the first blocking reading and its cause in the room overview."""
+    cause = gaps[0].cause
+    matching = [gap for gap in gaps if gap.reason == gaps[0].reason]
+    channel = gap_measurement(matching)
+    reading = ("Outdoor " + channel) if location == "Outdoor" else channel.capitalize()
+    if cause == "mapping":
+        return ("Set up " if gaps[0].reason == "sensor role has no mapping" else "Check ") + reading.lower()
+    if cause == "stale":
+        return reading + " out of date"
+    if cause == "unavailable":
+        return reading + " unavailable"
+    if cause == "alignment":
+        return "Readings inconclusive"
+    if cause == "metadata":
+        if gaps[0].reason == "exposure is unknown":
+            return "Check the sensor location for " + reading.lower()
+        if "numeric value change" in gaps[0].reason:
+            return "Waiting for " + reading.lower() + " to change"
+        return "Waiting for " + reading.lower() + " timing"
+    return "Check " + reading.lower() + " sensor"
+
+
+def room_airing_note(status, direction, need):
+    """Explain the qualified airing outcome in the space of a table cell."""
+    if status == "conditional":
+        return "May bring down humidity" if direction == "lower" else "May bring up humidity"
+    if status == "adverse":
+        if need == "low":
+            return "Could get even drier"
+        if need == "high":
+            return "Could get even damper"
+        return "Could get too dry" if direction == "lower" else "Could get too damp"
+    return "Already in target" if status == "steady" else "Little moisture difference"
 
 
 def gap_heading(location, gaps):
@@ -369,6 +437,35 @@ def timing_status(room, outdoor, now, basis):
 
 def has_sample_times(pair):
     return pair is not None and all(finite(c.sample_s) for c in (pair.temperature, pair.humidity))
+
+
+def timing_details(basis, now, room_name, indoor, outdoor):
+    """Explain failed age and spread checks using the clock actually selected for this room."""
+    room_scope = f"room “{room_name}”"
+    details = [f"{gap.channel.capitalize()} in {room_scope} {gap.timing_note}" for gap in indoor[1] if gap.timing_note]
+    details.extend(f"Outdoor {gap.channel} {gap.timing_note}" for gap in outdoor[1] if gap.timing_note)
+    if details:
+        return details
+    scopes, channels = [], []
+    for scope, (pair, _) in ((room_scope, indoor), ("outdoors", outdoor)):
+        if has_sample_times(pair) and all(
+            c.sample_s <= now and now - c.oldest_stamp <= MAX_AGE for c in (pair.temperature, pair.humidity)
+        ):
+            scopes.append(scope)
+            channels.extend((pair.temperature, pair.humidity))
+    if not channels:
+        return []
+    where = " and ".join(scopes)
+    events = {"physical_sample": "Sample times", "value_change": "Value changes",
+              "ha_report": "Home Assistant report times"}
+    clocks = [(events[basis], [c.sample_s for c in channels])]
+    if basis == "ha_report" and all(finite(c.bridge_s) for c in channels):
+        clocks.append(("Bridge report times", [c.bridge_s for c in channels]))
+    for event, times in clocks:
+        spread = max(times) - min(times)
+        if spread > MAX_SPREAD:
+            details.append(f"{event} for {where} were {elapsed_minutes(spread)} apart ({MAX_SPREAD // 60}-minute limit).")
+    return details
 
 
 REPORT_GAP_ACTION = {
@@ -478,6 +575,7 @@ def evaluate(
         if shared_exposures:
             gaps.append(SourceGap("outdoor exposure also mapped indoors", "mapping"))
     results = []
+    display_names = room_display_names(rooms)
     house_estimates = []
     grouped_rooms = {}
     for key, room in selected.items():
@@ -519,7 +617,9 @@ def evaluate(
                                                gap_detail(room.label, room_gaps)) if part)
         comparison = "A moisture estimate needs a qualified indoor and outdoor comparison."
         equivalent_range = None
+        saturation_note = None
         airing = evidence or comparison
+        airing_note = None
         if direction:
             need, impact, equivalent = humidity_path(pair, outdoor, rh_band, direction)
             status = {"toward": "conditional", "past": "conditional", "away": "adverse",
@@ -527,19 +627,28 @@ def evaluate(
             # Schema 1 cards expect two endpoints. A point estimate has equal endpoints.
             estimate_rh = min(100, displayed_rh(equivalent))
             equivalent_range = [estimate_rh, estimate_rh]
+            if equivalent >= 100:
+                saturation_note = "At saturation. Condensation possible."
+            elif estimate_rh == 100:
+                saturation_note = "Just below saturation"
             estimate = incoming_estimate(pair, equivalent)
             comparison = (estimate + " if it exchanges no moisture as its temperature changes. "
                           "The resulting room humidity depends on how much air mixes.")
             house_estimates.append(f"{room.label} · {estimate}.")
             airing = airing_effect(need, impact)
+            airing_note = room_airing_note(status, direction, need)
             moisture = {"lower": "Outdoor air contains less water vapour than this room.",
                         "higher": "Outdoor air contains more water vapour than this room.",
                         "overlap": "Indoor and outdoor moisture levels are similar."}[direction]
             evidence = moisture + " This estimate uses the reported temperature and humidity."
         if timing:
             evidence = timing_text[timing] + " " + evidence
-        if key in alert_rooms and direction == "lower" and status == "conditional":
+        helps_alert = key in alert_rooms and direction == "lower" and status == "conditional"
+        temperature_caution = airing_temperature_caution(pair, outdoor, temperature_band) if direction else ""
+        if helps_alert:
             caution = " Continued airing could take humidity below target." if impact == "past" else ""
+            if temperature_caution:
+                caution += " " + temperature_caution
             corrective.append({"key": key, "room": room.label,
                                "text": f"A short airing may help lower humidity in {room.label} during this alert. "
                                        f"Check outdoor air quality and opening conditions first.{caution} Recheck humidity after airing."})
@@ -548,21 +657,32 @@ def evaluate(
         if qualified_indoor and temperature_band:
             thermal += " Warming and cooling estimates assume unchanged water vapour. Air conditioning can also remove moisture."
         caption, source = CAPTIONS[gate or status], "Ventilation guidance · Indoor and outdoor moisture"
-        if cause and not gate:
+        if gate:
+            airing_note = "A short airing may help" if helps_alert else CAPTIONS[gate]
+        elif cause:
+            airing_note = room_gap_note(location, out_gaps or room_gaps)
             caption, source = gap_heading(location, out_gaps or room_gaps)
             if not out_gaps:
                 source += " · " + room.label
+        if temperature_caution and (not gate or helps_alert):
+            airing_note += ". " + temperature_caution
+            airing += " " + temperature_caution
         options, option_summary = room_options(qualified_indoor, rh_band, temperature_band,
                                                airing, TEXT[gate] if gate else None)
+        clock_notes = timing_details(basis, now, display_names[key], (pair, room_gaps), (outdoor, out_gaps)) if gaps else []
         results.append({
             "timing_basis": basis, "outdoor_qualified": not out_gaps,
             **({"change_timing" if basis == "value_change" else "report_timing": timing} if timing else {}),
             "key": key, "room": room.label, "direction": direction, "indoor": readings,
+            "display_name": display_names[key],
+            "airing_note": airing_note,
+            **({"timing_details": clock_notes} if clock_notes else {}),
             "status": "priority" if gate in ("alert", "user_paused") else gate or status, "cause": gate or cause,
             "caption": caption, "source": source,
             "reason": TEXT[gate] if gate else (evidence + " " + gap_action[cause] if cause else TEXT[status]),
             "evidence": evidence, "observed_indoor": observed_rooms[key],
             "equivalent": equivalent_range, "comparison": comparison, "thermal": thermal,
+            **({"saturation_note": saturation_note} if saturation_note else {}),
             "options": options, "option_summary": option_summary,
         })
     qualified = sum(row["direction"] is not None for row in results)
@@ -639,7 +759,21 @@ def evaluate(
             summaries.append("Confirm in Ventilation guidance whether the outdoor exposure represents the house.")
         reason = " ".join(summaries)
     if status == "mixed":
-        reason += " " + "; ".join(row["room"] + " — " + CAPTIONS[row["status"]] for row in results) + "."
+        directions = {row["direction"] for row in results}
+        reason = {
+            frozenset({"lower"}): "Outdoor air holds less moisture than the air in each room.",
+            frozenset({"higher"}): "Outdoor air holds more moisture than the air in each room.",
+        }.get(frozenset(directions), "The moisture difference depends on the room.")
+    house_note = reason
+    house_caption = None
+    if status == "incomplete" and results and qualified < len(results):
+        if qualified:
+            house_caption = f"{qualified} of {len(results)} rooms ready"
+            house_note = "You can use the advice for rooms with current, comparable readings."
+        else:
+            house_note = "HI is waiting for readings it can compare with outdoors."
+    elif status == "conditional":
+        house_note = "Outdoor air could bring humidity closer to target. Check air quality and rain before opening windows."
     if whole:
         comparison = (" ".join(house_estimates)
                       + " These estimates are for incoming air at each room's temperature. Final room humidity depends on mixing.")
@@ -664,7 +798,8 @@ def evaluate(
         "alert_airing": alert_airing,
         # Saved schema-1 cards recognise priority as a veto on room options.
         "status": "priority" if status in ("alert", "user_paused") else status, "cause": cause,
-        "caption": caption, "source": source, "reason": reason,
+        "caption": caption, "source": source, "reason": reason, "house_note": house_note,
+        **({"house_caption": house_caption} if house_caption else {}),
         "face_headline": face_headline, "face_detail": face_detail,
         "temperature_band": temperature_band, "observed_outdoor": observed_outdoor,
         "outdoor_evidence": ("Based on reports received by Home Assistant. " if station_basis == "ha_report" else "") +

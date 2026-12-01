@@ -504,14 +504,14 @@ must be reviewable from tracked repository files.
 
 ## Current Release Highlights
 
-**V2.2 Beta 3** can compare your existing rooms with outdoors using recent temperature and humidity changes. Mobile and Tablet carry HI’s slate-blue dashboard colours into ventilation guidance and its indoor target graph. [Beta notes](docs/releases/v2.2.0-beta.3.md)
+**V2.2 Beta 4** names the rooms where airing may help. Open **Whole house** for readings and temperature cautions, then select a room to see its evidence and compare warming, cooling or waiting. [Beta notes](docs/releases/v2.2.0-beta.4.md)
 
 **v2.1.3 — Air Quality in Focus** is the current Stable release, published
 24 November 2026. Its revision-27 cards add per-monitor VOC readings and keep
 verified AQ averages visible when Diagnostics is unavailable.
 [Stable release and upgrade guidance](docs/releases/v2.1.3.md)
 
-Beta 3 exports **revision 48**, superseding 1–47. When updating an older card,
+Beta 4 exports **revision 50**, superseding 1–49. When updating an older card,
 run `refresh_ui`, export with `view_cards` or `dump_cards`, and replace the
 saved YAML for each layout.
 
@@ -820,14 +820,10 @@ CO emergency pressure. Details are in
 
 ## Release Notes
 
-### v2.2.0-beta.3 — V2.2 Beta 3 (Unpublished candidate)
+### v2.2.0-beta.4 — V2.2 Beta 4 (Unpublished candidate)
 
-Window advice compares your rooms with the outdoor air and explains when
-opening windows may help. Tap the centred logo for the indoor target and
-24-hour temperature and humidity graphs. Hold the logo to pause or resume advice
-on Mobile, Tablet and the mini-card. An active alert keeps the logo red. Mobile
-and Tablet use **revision 48**. Their shaded target graph opens in a phone-safe dialog. The mini-card retains its own palette.
-[Beta notes and card compatibility](docs/releases/v2.2.0-beta.3.md)
+Mobile and Tablet name the rooms under the guidance logo. The Whole house table shows what airing could do in each room. Tap a room name to see which reading is holding up the comparison. The full guidance panel on all three cards leads with the room’s warming and cooling conclusion.
+[Beta notes and card compatibility](docs/releases/v2.2.0-beta.4.md)
 
 ### v2.1.3 — Air Quality in Focus (Current Stable)
 
@@ -849,6 +845,15 @@ and Tablet cards at **revision 26 or earlier**, including cards from the final R
 under Previous Releases; CHANGELOG.md retains the complete detailed history. -->
 <details>
 <summary>Previous Releases</summary>
+
+### v2.2.0-beta.3 — V2.2 Beta 3 (Earlier unpublished candidate)
+
+Window advice compares your rooms with the outdoor air and explains when
+opening windows may help. Tap the centred logo for the indoor target and
+24-hour temperature and humidity graphs. Hold the logo to pause or resume advice
+on Mobile, Tablet and the mini-card. An active alert keeps the logo red. Mobile
+and Tablet use **revision 48**. Their shaded target graph opens in a phone-safe dialog. The mini-card retains its own palette.
+[Beta notes and card compatibility](docs/releases/v2.2.0-beta.3.md)
 
 ### v2.2.0-beta.2 — Earlier unpublished candidate
 

@@ -3914,7 +3914,7 @@ def test_readme_keeps_current_stable_visible_with_older_releases_collapsed():
     release_notes = readme_source.split("## Release Notes", 1)[1]
     visible_notes, previous_releases = release_notes.split("<details>", 1)
 
-    assert "### v2.2.0-beta.3 — V2.2 Beta 3 (Unpublished candidate)" in visible_notes
+    assert "### v2.2.0-beta.4 — V2.2 Beta 4 (Unpublished candidate)" in visible_notes
     assert "### v2.1.3 — Air Quality in Focus (Current Stable)" in visible_notes
     assert "### v2.1.3-rc.1" not in visible_notes
     assert "### v2.1.3-rc.1 (Earlier unpublished candidate)" in previous_releases
@@ -4014,7 +4014,7 @@ def test_v21_publication_preserves_stable_and_candidate_history():
     assert "export" in notes.lower()
     highlights = readme.split("## Current Release Highlights", 1)[1].split("## Installation", 1)[0]
     assert "`refresh_ui`" in highlights and "`view_cards`" in highlights and "`dump_cards`" in highlights
-    assert "revision 48" in highlights and "superseding 1–47" in highlights
+    assert "revision 50" in highlights and "superseding 1–49" in highlights
     assert "**revision 27**" in notes
     assert "**revision 16**" in previous
     stable_history = previous.split("### v2.1.1 (Previous Stable)", 1)[1].split("### ", 1)[0]
@@ -5878,7 +5878,7 @@ def test_v205_release_check_service_is_documented_and_registered():
     assert "wiki/Services-Reference" in readme_source
     assert "wiki/Release-Validation-for-Users" in readme_source
     assert "humidity_intelligence_v205_release_check.json" in services_yaml
-    assert manifest["version"] == "2.2.0-beta.3"
+    assert manifest["version"] == "2.2.0-beta.4"
 
 
 def test_owned_ui_path_discovery_and_legacy_cleanup_guidance_is_explicit():
@@ -7158,8 +7158,9 @@ def test_release_check_rejects_unsupported_or_malformed_v21_versions():
     assert services._release_check_manifest_status("2.2.0-beta.1")[0] == "pass"
     assert services._release_check_manifest_status("2.2.0-beta.2")[0] == "pass"
     assert services._release_check_manifest_status("2.2.0-beta.3")[0] == "pass"
+    assert services._release_check_manifest_status("2.2.0-beta.4")[0] == "pass"
     for version in ("2.1.3-beta.2", "2.1.3-rc.2", "2.1.3-rc.01", "2.1.4",
-                    "2.2.0-beta.4", "2.2.0-rc.1", "2.2.0", "2.1.2-beta.0",
+                    "2.2.0-beta.5", "2.2.0-rc.1", "2.2.0", "2.1.2-beta.0",
                     "2.1.0-beta.01", "2.1.0-alpha.1", "2.1.0-beta.1extra"):
         status, _ = services._release_check_manifest_status(version)
         assert status == "fail", version

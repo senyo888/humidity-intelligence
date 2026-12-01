@@ -206,11 +206,11 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
                     rows.append({"room": name, "sensor_type": role, "entity_id": source})
 
         def compare(now=1001, authority=None, representative=True, excluded=(), alert_sources=(),
-                    report_clock=None, registry_devices=None, unassigned=()):
+                    report_clock=None, registry_devices=None, unassigned=(), temperature_band=(18, 25)):
             return model.evaluate(model.inventory(rows), set(excluded),
                                   ["sensor.example_outside_temperature", "sensor.example_outside_humidity"],
                                   representative, states.get, now, profile=profile, gate=authority,
-                                  temperature_band=(18, 25), alert_sources=alert_sources, report_clock=report_clock,
+                                  temperature_band=temperature_band, alert_sources=alert_sources, report_clock=report_clock,
                                   registry_devices=registry_devices, unassigned=unassigned)
 
         return rows, states, compare
@@ -266,8 +266,12 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
         clock.receipts[wet] = reports.Receipt(float(states[wet].state), 1000, (699999, 3))
         backlog = result(now=1500)
         self.assertEqual(backlog["rooms"][0]["report_timing"], "delayed")
+        self.assertIn("Bridge report times", backlog["rooms"][0]["timing_details"][0])
+        self.assertIn("over 5 minutes apart", backlog["rooms"][0]["timing_details"][0])
         self.assertEqual(backlog["qualified_rooms"], 0)
         self.assertEqual(result(now=1600)["rooms"][0]["report_timing"], "stale")
+        self.assertIn("received at the bridge over 15 minutes earlier",
+                      result(now=1600)["rooms"][0]["timing_details"][0])
         clock.invalidate(wet)
         self.assertEqual(result()["rooms"][0]["report_timing"], "waiting")
         self.assertEqual(result()["qualified_rooms"], 0)
@@ -340,9 +344,12 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
         for i, (eid, st) in enumerate(states.items()):
             transition(eid, str(float(st.state) - 1), 700 if i == 0 else 1000)
         self.assertEqual((room(1600)["change_timing"], room(1600)["status"]), ("aligned", "conditional"))
+        self.assertNotIn("timing_details", room(1600))
         for eid, st in states.items():
             transition(eid, f"{float(st.state):.2f}", 1600)
         self.assertEqual(room(1600.001)["change_timing"], "stale")
+        self.assertEqual(room(1840)["timing_details"],
+                         ["Temperature in room “a” last changed 19 minutes earlier (15-minute limit)."])
         wet = "sensor.example_a_humidity"
         transition(wet, "69", 1601)
         self.assertEqual(room(1601)["change_timing"], "stale")
@@ -722,24 +729,31 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
         _, states, compare = self.guidance_fixture((("a", 21, 70), ("b", 14, 50), ("c", 21, 35)))
         mixed, _ = compare()
         self.assertEqual(mixed["status"], "mixed")
-        self.assertEqual((logo(mixed)["logo_tone"], logo(mixed)["logo_headline"]), ("gold", "1 room may benefit"))
+        self.assertEqual((logo(mixed)["logo_tone"], logo(mixed)["logo_headline"], logo(mixed)["logo_detail"]),
+                         ("gold", "Airing may help", "a"))
         excluded = [mixed["rooms"][0]["key"]]
         partial, _ = compare(excluded=excluded)
         self.assertEqual((partial["status"], logo(partial)["logo_tone"], logo(partial)["logo_detail"]),
-                         ("incomplete", "blue", "In 1 room"))
+                         ("incomplete", "blue", "b"))
         states["sensor.example_a_humidity"].state = "35"
         states["sensor.example_b_humidity"].attributes["sampled_at"] = 1
         partial, _ = compare()
         self.assertEqual((partial["cause"], logo(partial)["logo_tone"], logo(partial)["logo_detail"]),
-                         ("stale", "rust", "In 2 rooms"))
+                         ("stale", "rust", "a, c"))
+        stale = next(row for row in partial["rooms"] if row["display_name"] == "b")
+        self.assertEqual(stale["airing_note"], "Humidity out of date")
+        self.assertIsNone(stale["indoor"])
+        self.assertEqual(stale["observed_indoor"], [14, 50])
         states["sensor.example_b_humidity"].attributes["sampled_at"] = 1000
         states["sensor.example_b_humidity"].state = "35"
         states["sensor.example_b_temperature"].state = "21"
         all_rust, _ = compare()
         self.assertEqual((all_rust["status"], logo(all_rust)["logo_tone"]), ("adverse", "rust"))
-        self.assertEqual(logo(all_rust)["logo_detail"], "Rooms could get drier")
+        self.assertEqual((logo(all_rust)["logo_headline"], logo(all_rust)["logo_detail"]),
+                         ("Best to avoid airing", "a, b, c"))
+        self.assertEqual(all_rust["rooms"][0]["airing_note"], "Could get even drier")
         missing_house = {**all_rust, "whole_house_qualified": False, "status": "incomplete", "cause":"unavailable"}
-        self.assertEqual(logo(missing_house)["logo_detail"], "In 3 rooms")
+        self.assertEqual(logo(missing_house)["logo_detail"], "a, b, c")
         states["sensor.example_outside_humidity"].attributes["sampled_at"] = 1
         for gate, tone in ((None, "grey"), ("priority", "grey"), ("unknown", "grey"), ("alert", "red"), ("co", "red")):
             result, _ = compare(authority=gate)
@@ -837,6 +851,37 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((room["equivalent"], room["direction"], room["status"]), ([35.1, 35.1], "overlap", "uncertain"))
         self.assertIn("about 35.1% RH", room["comparison"])
 
+    async def test_room_temperature_tradeoffs_and_localised_timing_evidence(self):
+        rows, states, compare = self.guidance_fixture((("study", 17, 68),))
+        def room(**kwargs):
+            return compare(**kwargs)[0]["rooms"][0]
+        self.assertIn("May cool this room.", room()["airing_note"])
+        self.assertIn("Outdoor air may cool this room.", room()["thermal"])
+        self.assertIn("May cool this room.", room(authority="alert", alert_sources=[
+            ("humidity_danger", "sensor.example_study_humidity", "study")])["airing_note"])
+        self.assertNotIn("cool", room(authority="co")["airing_note"])
+        states["sensor.example_study_temperature"].state = "18"
+        self.assertIn("May drop below 18 °C.", room()["airing_note"])
+        self.assertIn("Room temperature may drop below 18 °C.", room()["thermal"])
+        states["sensor.example_study_temperature"].state = "19.5"
+        self.assertIn("May drop below 19.5 °C.", room(temperature_band=(19.5, 24))["airing_note"])
+        states["sensor.example_study_temperature"].state = "26"
+        self.assertNotIn("cool this room", room()["airing_note"])
+        states["sensor.example_outside_temperature"].state = "30"
+        self.assertIn("Could warm this room further.", room()["airing_note"])
+        for row in rows:
+            row["room"] = "Outdoor"
+        states["sensor.example_outside_temperature"].attributes["sampled_at"] = 580
+        self.assertEqual(room()["timing_details"],
+                         ["Sample times for room “Outdoor” and outdoors were 7 minutes apart (5-minute limit)."])
+        states["sensor.example_study_humidity"].state = "unavailable"
+        states["sensor.example_study_temperature"].attributes["sampled_at"] = 100
+        missing = room(now=1240)
+        self.assertIn("Temperature in room “Outdoor” was sampled 19 minutes earlier (15-minute limit).",
+                      missing["timing_details"])
+        self.assertIsNone(missing["direction"])
+        self.assertNotIn("further", missing["airing_note"])
+
     async def test_guidance_room_projections_and_reported_values_have_separate_eligibility(self):
         _, states, compare = self.guidance_fixture()
         result, _ = compare()
@@ -910,6 +955,7 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
         sample.state = "unavailable"
         result, _ = compare()
         self.assertEqual(result["caption"], "Indoor humidity unavailable")
+        self.assertEqual(result["house_caption"], "1 of 2 rooms ready")
         self.assertIn("Ventilation guidance · indoor humidity · a", result["source"])
         self.assertEqual(result["rooms"][1]["status"], "adverse")
         sample.state = "70"
@@ -942,6 +988,25 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
         result, _ = compare(excluded=[result["rooms"][1]["key"]])
         self.assertEqual(result["caption"], "House coverage incomplete")
         self.assertEqual(result["qualified_rooms"], 1)
+
+    async def test_room_table_distinguishes_names_and_keeps_the_blocking_channel_local(self):
+        rows, states, compare = self.guidance_fixture((("a", 21, 70), ("b", 21, 68),
+                                                        ("c", 21, 69), ("d", 21, 64)))
+        for row in rows:
+            row["room"], row["level"] = {"a": ("Room", "Upper"), "b": ("Room", "Lower"),
+                                        "c": ("Room · Upper", "Loft"), "d": ("Whole house", "")}[row["room"]]
+        result, _ = compare()
+        names = [room["display_name"] for room in result["rooms"]]
+        self.assertEqual(len({name.casefold() for name in names}), 4)
+        self.assertNotIn("whole house", [name.casefold() for name in names])
+        self.assertIn("Room · Upper · Loft", names)
+
+        states["sensor.example_outside_temperature"].attributes.pop("sample_exposure")
+        states["sensor.example_a_humidity"].attributes.pop("sample_exposure")
+        result, _ = compare()
+        self.assertTrue(all(row["airing_note"] == "Check the sensor location for outdoor temperature"
+                            for row in result["rooms"]))
+        self.assertEqual(result["qualified_rooms"], 0)
 
     async def test_guidance_groups_shared_provider_evidence_without_hiding_different_rooms(self):
         rooms = [(f"room{index}", 21, 70) for index in range(6)]

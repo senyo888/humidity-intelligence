@@ -40,6 +40,19 @@ def incoming_estimate(room, equivalent):
     return f"At {room.temperature.value:g} °C, incoming air would be {rh}"
 
 
+def airing_temperature_caution(room, outdoor, temp_band):
+    """Warn when outdoor air could push an already marginal temperature further out."""
+    if not room or not outdoor or not temp_band:
+        return ""
+    indoor, outside = room.temperature.value, outdoor.temperature.value
+    low, high = temp_band
+    if outside < indoor <= low:
+        return "May cool this room." if indoor < low else f"May drop below {low:g} °C."
+    if outside > indoor >= high:
+        return "Could warm this room further." if indoor > high else "Could warm this room above target."
+    return ""
+
+
 def thermal_context(room, outdoor, temp_band):
     if not room or not temp_band:
         return "Temperature comparison needs a qualified indoor pair and a comfort band."
@@ -50,8 +63,9 @@ def thermal_context(room, outdoor, temp_band):
     if not outdoor:
         return summary + " The temperature effect of outdoor air is unknown."
     if outdoor.temperature.value < temperature:
-        return summary + (" Cooler outdoor air could cool this room further." if position == "low"
-                          else " Outdoor air could cool this room.")
+        if temperature == temp_band[0]:
+            return f"{summary} Room temperature may drop below {temperature:g} °C."
+        return summary + " Outdoor air may cool this room."
     if outdoor.temperature.value > temperature:
         return summary + (" Warmer outdoor air could warm this room further." if position == "high"
                           else " Outdoor air could warm this room.")

@@ -1,12 +1,12 @@
 /* Embedded in the enabled V2 layout. The sensor owns every advisory decision. */
-const tag = 'hi-ventilation-header-v21';
+const tag = 'hi-ventilation-header-v23';
 if (!customElements.get(tag)) {
   __HI_HISTORY__
   customElements.define(tag, class extends HTMLElement {
     // button-card recompiles the outer expression on each update. Keep the Lit
     // template site stable so a live observation preserves the open room dialog.
     static view(hass, feed, mode) {
-      return html`<hi-ventilation-header-v21 data-hi-dashboard .connection=${hass.connection} .frame=${{hass,feed,mode}}></hi-ventilation-header-v21>`;
+      return html`<hi-ventilation-header-v23 data-hi-dashboard .connection=${hass.connection} .frame=${{hass,feed,mode}}></hi-ventilation-header-v23>`;
     }
     get effortView() { return "full"; }
     outdoorReading(room) {
@@ -97,6 +97,18 @@ if (!customElements.get(tag)) {
         });
       }
       this.location.addEventListener('change', () => { this.renderDialog(); this.dialog.scrollTop = 0; });
+      this.evidencePanel = root.querySelector('#hi-evidence');
+      this.fields.roomRows.addEventListener('click', event => {
+        const button = event.target.closest('button[data-room-key]');
+        if (!button) return;
+        this.location.value = button.dataset.roomKey;
+        this.renderDialog();
+        this.evidencePanel.open = true;
+        const summary = this.evidencePanel.querySelector('summary');
+        summary.style.scrollMarginTop = (this.dialog.querySelector('header').offsetHeight + 12) + 'px';
+        summary.focus({preventScroll:true});
+        summary.scrollIntoView({block:'start'});
+      });
       this.chipSelector = ['status','aq','humidity','temperature'].map(id => '#' + id + ' .cv-chip').join(',');
       // Touch browsers can delay :active until release. Track only the touched
       // control and yield immediately when the finger starts scrolling.
@@ -316,11 +328,12 @@ if (!customElements.get(tag)) {
       caption.textContent = headline;
       const source = this.shadowRoot.querySelector('#source');
       source.textContent = detail;
+      source.title = detail;
       source.hidden = !detail;
       this.shadowRoot.querySelector('#target-value').textContent = value?.target || 'Unavailable';
       const rows = value?.rooms || [];
       const selected = this.location.value;
-      const options = [['','Whole house'], ...rows.map(row => [row.key,row.room])];
+      const options = [['','Whole house'], ...rows.map(row => [row.key,row.display_name || row.room])];
       if (this.inventory !== JSON.stringify(options)) {
         this.inventory = JSON.stringify(options);
         this.location.replaceChildren(...options.map(([key,label]) => new Option(label,key)));
@@ -334,13 +347,15 @@ if (!customElements.get(tag)) {
       const room = data?.rooms.find(row => row.key === this.location.value);
       const scope = room || data;
       const f = this.fields;
-      const name = room?.room || 'Whole house';
+      this.shadowRoot.querySelector('.hi-airing-callout').toggleAttribute('data-house', !room);
+      const name = room?.display_name || room?.room || 'Whole house';
       const nativeCaption = this.alertMode === 'co_emergency' ? 'CO emergency active' : 'HI alert active';
       const nativeReason = this.alertMode === 'co_emergency' ? 'Follow the CO alert in Current Air Control.' :
         'Open Current Air Control for the alert and its source.';
-      const caption = scope?.caption || data?.caption || (this.alertMode ? nativeCaption : 'Ventilation guidance unavailable');
+      const houseCaption = data?.house_caption || data?.caption;
+      const caption = room?.caption || houseCaption || (this.alertMode ? nativeCaption : 'Ventilation guidance unavailable');
       f.scope.textContent = name + ' · ' + caption;
-      f.reason.textContent = scope?.reason || (this.alertMode ? nativeReason :
+      f.reason.textContent = (!room && data?.house_note) || scope?.reason || (this.alertMode ? nativeReason :
         'The ventilation guidance sensor is unavailable. Check its connection to Home Assistant.');
       const corrective = !this.paused && data?.cause === 'alert' ? data.alert_airing : null;
       const advice = room ? corrective?.rooms?.find(row => row.key === room.key)?.text : corrective?.text;
@@ -349,7 +364,7 @@ if (!customElements.get(tag)) {
       f.pauseNote.textContent = this.paused && this.getAttribute('tone') === 'red' ? this.pausedAlertMessage :
         (this.pauseFeed ? 'This controls airing advice on all cards for this HI installation.' : 'The airing advice control is unavailable.');
       f.houseTone.hidden = !room;
-      f.houseTone.textContent = 'Whole house · ' + (data?.caption || 'Unavailable');
+      f.houseTone.textContent = 'Whole house · ' + (houseCaption || 'Unavailable');
 
       const indoor = room ? room.observed_indoor || room.indoor : data?.indoor;
       const {pair:outdoor, lastReported} = this.outdoorReading(room);
@@ -391,11 +406,61 @@ if (!customElements.get(tag)) {
       plot.toggleAttribute('data-indoor-in-target', indoorInTarget);
       plot.setAttribute('aria-label', name + ' · ' + f.indoor.textContent + (indoorInTarget ? ' · Within indoor target' : '') +
         '. Outdoors · ' + (lastReported ? 'Last reported · ' : '') + f.outdoor.textContent + '. Indoor target · ' + f.band.textContent);
+      // The observer owns the room verdict. Reported numbers can remain visible while advice waits.
+      const rows = room ? [] : data?.rooms || [];
+      const tableRow = (name, values) => {
+        const tr = document.createElement('tr'), label = document.createElement('th');
+        label.scope = 'row'; label.textContent = name; tr.append(label);
+        for (const value of values) {
+          const cell = tr.insertCell(); cell.textContent = value;
+        }
+        return tr;
+      };
+      const measurement = (v, unit) => numerical(v) ? format.format(v) + unit : '—';
+      const roomRows = [], estimates = [];
+      for (const row of rows) {
+        const pair = row.indoor || row.observed_indoor, label = row.display_name || row.room;
+        const note = row.airing_note || row.caption || 'Advice unavailable';
+        const tr = tableRow(label,[measurement(pair?.[0], ' °C'),measurement(pair?.[1], '%'),note]);
+        const roomButton = document.createElement('button');
+        roomButton.type = 'button';
+        roomButton.className = 'hi-room-link';
+        roomButton.dataset.roomKey = row.key;
+        roomButton.textContent = label;
+        roomButton.setAttribute('aria-label', label + ' · View room evidence');
+        tr.cells[0].replaceChildren(roomButton);
+        for (const cell of [tr.cells[1],tr.cells[2]]) {
+          cell.dataset.reading = '';
+          if (cell.textContent === '—') cell.setAttribute('aria-label','Unavailable');
+        }
+        if (!row.indoor && pair?.some(numerical)) {
+          const tag = document.createElement('small'); tag.textContent = 'Last reported'; tr.cells[0].append(tag);
+        }
+        tr.cells[3].dataset.verdict = row.status;
+        roomRows.push(tr);
+        const range = row.equivalent;
+        if (row.indoor && Array.isArray(range) && range.length === 2 && range.every(numerical) && range[0] <= range[1]) {
+          const estimate = range[0] === range[1] ? measurement(range[0],'%') :
+            format.format(range[0]) + '–' + measurement(range[1],'%');
+          estimates.push(tableRow(label,[measurement(row.indoor[0],' °C'),row.saturation_note || estimate]));
+        }
+      }
+      const focusedKey = this.shadowRoot.activeElement?.dataset.roomKey;
+      f.roomRows.replaceChildren(...roomRows);
+      if (focusedKey) {
+        const button = [...f.roomRows.querySelectorAll('button')].find(el => el.dataset.roomKey === focusedKey);
+        button?.focus({preventScroll:true});
+      }
+      f.roomOverview.hidden = !roomRows.length;
+      f.outsideSummary.textContent = 'Outdoors' + (lastReported ? ' (last reported)' : '') + ' · ' + pairLabel(outdoor);
+      f.estimateRows.replaceChildren(...estimates);
+      f.estimates.hidden = !estimates.length;
       const equivalent = room?.equivalent;
       f.incoming.textContent = Array.isArray(equivalent) && equivalent.length === 2 && equivalent.every(numerical)
         ? room.comparison
         : room ? 'An indoor and an outdoor pair with aligned, qualified samples are needed for this estimate.'
-               : data?.comparison || 'Select a room to see how outdoor moisture compares at that room’s temperature.';
+               : estimates.length ? 'Estimated humidity of outdoor air once it reaches each room’s temperature. The room itself changes as the air mixes.'
+               : data?.comparison || 'Select a room to compare indoor and outdoor moisture.';
       f.sample.textContent = room?.evidence || (!room && !data?.whole_house_qualified && data?.reason) || data?.outdoor_evidence ||
         (room?.direction ? 'This room’s four samples qualified for the moisture comparison.' : scope?.reason || 'Sample evidence unavailable.');
       const basis = room?.timing_basis || data?.timing_basis;
@@ -406,6 +471,12 @@ if (!customElements.get(tag)) {
         physical_sample: 'HI uses the times of all four physical samples. They must be no more than 15 minutes old and taken within five minutes of each other.',
       };
       f.timingBasis.textContent = timingNotes[basis] || timingNotes.physical_sample;
+      this.evidencePanel.querySelector('summary').textContent = (room ? name + ' · ' : '') + 'Calculation and sample evidence';
+      const notes = new Set((room ? [room] : rows).flatMap(row => Array.isArray(row.timing_details) ? row.timing_details : []));
+      f.clockNotes.replaceChildren(...Array.from(notes, note => {
+        const item = document.createElement('li'); item.textContent = note; return item;
+      }));
+      f.clockEvidence.hidden = !notes.size;
       const directionText = {lower:'Outdoor air contains less moisture', higher:'Outdoor air contains more moisture', overlap:'Moisture levels are similar'};
       f.comparison.textContent = room?.direction ? directionText[room.direction] : room ? room.comparison || '' : '';
       f.thermal.textContent = room?.thermal || '';
@@ -413,8 +484,10 @@ if (!customElements.get(tag)) {
       const particle = numerical(pm?.value) ? ' · ' + format.format(pm.value) + ' µg/m³ reported'
         : pm?.configured ? ' · reading unavailable' : ' · unmonitored';
       f.airQuality.textContent = 'Indoor particles (PM2.5)' + particle + '. Outdoor particles and rain at openings are unmonitored.';
-      const gated = this.alertMode || ['manual','co','priority','unknown'].includes(scope?.status);
-      f.optionsNote.textContent = gated ? 'Room options are paused while this HI control state is active.' : room ? ('Room targets · ' + f.band.textContent)
+      const gated = this.paused || this.alertMode || ['manual','co','priority','unknown'].includes(scope?.status);
+      f.optionsVerdict.textContent = !gated && room?.option_summary || '';
+      f.optionsVerdict.hidden = !f.optionsVerdict.textContent;
+      f.optionsNote.textContent = gated ? 'Room options are paused while this HI control state is active.' : room ? (name + ' · ' + f.band.textContent)
         : 'Select a room to compare airing, warming, cooling and waiting.';
       f.options.hidden = !room || gated;
       if (room) {
@@ -424,13 +497,6 @@ if (!customElements.get(tag)) {
       f.coverage.textContent = Number.isInteger(data?.qualified_rooms) ?
         data.qualified_rooms + ' of ' + data.included_rooms + ' included rooms qualified' +
         (data.included_rooms < data.configured_rooms ? ' · ' + data.configured_rooms + ' configured' : '') : '';
-      const items = !room && data?.rooms?.length ? data.rooms.map(row => {
-        const li = document.createElement('li');
-        li.textContent = row.room + ' · ' + (!gated && !row.cause && row.option_summary || row.caption || row.reason);
-        return li;
-      }) : [];
-      f.roomSummary.replaceChildren(...items);
-      f.roomSummary.hidden = !items.length;
       const views = data?.system_effort_views;
       // An older feed only supported System effort in the full card.
       const showEffort = !!data && (views === undefined ? this.effortView === 'full'

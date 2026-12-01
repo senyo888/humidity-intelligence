@@ -173,7 +173,7 @@ class VentilationGuidance(SensorEntity):
     _attr_name = "HI Ventilation guidance"
     _attr_icon = "mdi:weather-windy"
     _attr_should_poll = False
-    _unrecorded_attributes = frozenset({EFFORT_VIEWS, "effort", "pm25", "rooms", "outdoor", "indoor", "reason", "entry", "target", "caption",
+    _unrecorded_attributes = frozenset({EFFORT_VIEWS, "effort", "pm25", "rooms", "outdoor", "indoor", "reason", "house_note", "house_caption", "entry", "target", "caption",
                                        "observed_outdoor", "outdoor_evidence", "comparison", "source", "face_headline", "face_detail",
                                        "logo_tone", "logo_headline", "logo_detail", "alert_airing", "history_sources"})
 
@@ -354,6 +354,7 @@ class VentilationGuidance(SensorEntity):
                 result.update(status="incomplete", cause="unavailable", caption=f"House {missing} unavailable",
                               face_headline="House reading unavailable", face_detail=f"Average indoor {missing}",
                               source=f"Ventilation guidance · Native house {missing} average",
+                              house_note=f"The house {missing} average is unavailable. You can still check individual rooms.",
                               reason=f"The native house {missing} average is unavailable. Check the individual rooms.")
         result.update(logo_presentation(result))
         history = {}
