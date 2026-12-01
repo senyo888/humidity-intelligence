@@ -4,7 +4,8 @@
   "after_dependencies": [
     "diagnostics",
     "http",
-    "lovelace"
+    "lovelace",
+    "mqtt"
   ],
   "codeowners": [
     "@senyo888"
