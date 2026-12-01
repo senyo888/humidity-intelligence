@@ -730,7 +730,7 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
         mixed, _ = compare()
         self.assertEqual(mixed["status"], "mixed")
         self.assertEqual((logo(mixed)["logo_tone"], logo(mixed)["logo_headline"], logo(mixed)["logo_detail"]),
-                         ("gold", "Airing may help", "a"))
+                         ("gold", "Venting may help", "a"))
         excluded = [mixed["rooms"][0]["key"]]
         partial, _ = compare(excluded=excluded)
         self.assertEqual((partial["status"], logo(partial)["logo_tone"], logo(partial)["logo_detail"]),
@@ -750,7 +750,7 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
         all_rust, _ = compare()
         self.assertEqual((all_rust["status"], logo(all_rust)["logo_tone"]), ("adverse", "rust"))
         self.assertEqual((logo(all_rust)["logo_headline"], logo(all_rust)["logo_detail"]),
-                         ("Best to avoid airing", "a, b, c"))
+                         ("Best to avoid venting", "a, b, c"))
         self.assertEqual(all_rust["rooms"][0]["airing_note"], "Could get even drier")
         missing_house = {**all_rust, "whole_house_qualified": False, "status": "incomplete", "cause":"unavailable"}
         self.assertEqual(logo(missing_house)["logo_detail"], "a, b, c")
@@ -942,7 +942,7 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
         states["sensor.example_a_humidity"].attributes.pop("sampled_at")
         result, _ = compare()
         self.assertEqual((result["face_headline"], result["face_detail"]),
-                         ("Airing advice needs details", "Indoor humidity"))
+                         ("Venting needs sample info", "Indoor humidity"))
         for gate in ("co", "priority", "unknown"):
             result, _ = compare(authority=gate)
             self.assertEqual((result["face_headline"], result["face_detail"]), model.FACE_LINES[gate])

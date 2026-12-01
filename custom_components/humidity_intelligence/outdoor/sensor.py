@@ -249,7 +249,7 @@ class VentilationGuidance(SensorEntity):
             self._fault = True
             self._attr_native_value = "unknown"
             self._attr_extra_state_attributes = {"schema": 1, "entry": self._binding, "status": "unknown",
-                                                 "face_headline": "Airing advice unavailable", "face_detail": "Check HI status",
+                                                 "face_headline": "Venting advice unavailable", "face_detail": "Check HI status",
                                                  "caption": "Ventilation guidance unavailable", "reason": "Source data could not be read.", "rooms": [],
                                                  "history_sources": {role: {"house": None, "outdoor": None} for role in ROLES}}
             self.hass.data[DOMAIN][self._entry.entry_id]["ventilation_guidance_summary"] = {"status": "unknown"}

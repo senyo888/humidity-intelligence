@@ -105,7 +105,7 @@ def render(source: str, feed_id: str, binding: str) -> str:
 """)
     start = card.index("          summary_open:\n")
     stop = card.index("          summary:\n", start)
-    card = card[:start] + "          air_header:\n            - width: 100%\n            - min-width: 0\n" + card[stop:]
+    card = card[:start] + "          air_header:\n            - width: 100%\n            - min-width: 0\n            - overflow: visible\n" + card[stop:]
     # The trigger list precedes the card name in both canonical templates.
     start = head.rindex("      triggers_update:\n") + len("      triggers_update:\n")
     head = head[:start] + "        - " + feed_id + "\n" + head[start:]

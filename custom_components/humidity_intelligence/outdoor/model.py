@@ -239,53 +239,53 @@ def read_pair(sources, lookup, now, deadlines, missing, report_clock=None, *, ba
 
 
 CAPTIONS = {
-    "conditional": "Airing may help", "adverse": "Best to avoid airing",
-    "steady": "Airing can wait", "uncertain": "Moisture difference unclear",
+    "conditional": "Venting may help", "adverse": "Best to avoid venting",
+    "steady": "Venting can wait", "uncertain": "Moisture difference unclear",
     "mixed": "Advice varies by room", "incomplete": "Readings incomplete",
     "manual": "Manual control active", "co": "CO emergency active", "alert": "HI alert active",
-    "priority": "Follow HI status", "unknown": "Ventilation guidance paused", "user_paused": "Airing advice paused",
+    "priority": "Follow HI status", "unknown": "Ventilation guidance paused", "user_paused": "Ventilation advice paused",
 }
 
 # The compact dashboard face has room for two short lines. The dialog retains
 # the full caption, affected rooms, evidence and next steps.
 FACE_LINES = {
-    "conditional": ("Airing may help", "Check outdoor conditions"),
-    "adverse": ("Best to avoid airing", "Check room humidity"),
-    "steady": ("Airing can wait", "Humidity is on target"),
-    "uncertain": ("No clear airing benefit", "Compare room readings"),
+    "conditional": ("Venting may help", "Check outdoor conditions"),
+    "adverse": ("Best to avoid venting", "Check room humidity"),
+    "steady": ("Venting can wait", "Humidity is on target"),
+    "uncertain": ("No clear venting benefit", "Compare room readings"),
     "mixed": ("Advice varies by room", "Choose a room"),
-    "incomplete": ("Set up airing advice", "Review room coverage"),
-    "manual": ("Manual control is on", "Airing advice paused"),
+    "incomplete": ("Set up venting advice", "Review room coverage"),
+    "manual": ("Manual control is on", "Ventilation advice paused"),
     "co": ("CO emergency active", "Follow the CO alert"),
     "alert": ("HI alert active", "Check Current Air Control"),
-    "priority": ("Airing advice paused", "Check Current Air Control"),
-    "user_paused": ("Airing advice paused", "Hold logo to resume"),
-    "unknown": ("Airing advice paused", "Control status unavailable"),
+    "priority": ("Ventilation advice paused", "Check Current Air Control"),
+    "user_paused": ("Ventilation advice paused", "Hold logo to resume"),
+    "unknown": ("Ventilation advice paused", "Control status unavailable"),
 }
 
 GAP_HEADLINES = {
-    "mapping": "Set up airing advice",
+    "mapping": "Set up venting advice",
     "identity": "Confirm the sensor",
     "unavailable": "Sensor reading unavailable",
     "stale": "Waiting for fresh readings",
-    "metadata": "Airing advice needs details",
+    "metadata": "Venting needs sample info",
     "alignment": "Inconclusive readings",
     "invalid": "Check the sensor reading",
 }
 
 TEXT = {
-    "conditional": "Outdoor moisture could move humidity toward target. Outdoor air quality and opening conditions are unmonitored. Check both before considering a short airing.",
+    "conditional": "Outdoor moisture could move humidity toward target. Outdoor air quality and opening conditions are unmonitored. Check both before you vent the room.",
     "adverse": "Outdoor moisture could move humidity away from the active target.",
-    "steady": "Humidity is in range. There is no humidity reason to air.",
-    "uncertain": "The reported moisture levels are too similar to suggest airing.",
+    "steady": "Humidity is on target. Venting can wait.",
+    "uncertain": "The reported moisture levels are too similar to recommend opening a window.",
     "mixed": "The rooms give different answers.",
     "incomplete": "A qualified comparison needs a complete indoor and outdoor pair.",
-    "manual": "Manual control is active. Airing prompts are paused.",
+    "manual": "Manual control is active. Window advice is paused.",
     "co": "CO emergency protection is active. Follow the Current Air Control reason.",
     "alert": "HI has an active environmental alert. Open Current Air Control for the alert and its source.",
     "priority": "HI has an active control decision or gate. Follow the Current Air Control reason.",
-    "user_paused": "Airing advice is paused on all HI cards. Hold the logo to resume.",
-    "unknown": "Ventilation guidance is waiting for current HI control evidence. Airing prompts are paused.",
+    "user_paused": "Ventilation advice is paused on all HI cards. Hold the logo to resume.",
+    "unknown": "Ventilation guidance is waiting for current HI control evidence. Window advice is paused.",
 }
 
 
@@ -358,7 +358,7 @@ def room_gap_note(location, gaps):
 
 
 def room_airing_note(status, direction, need):
-    """Explain the qualified airing outcome in the space of a table cell."""
+    """Explain the qualified window advice in the space of a table cell."""
     if status == "conditional":
         return "May bring down humidity" if direction == "lower" else "May bring up humidity"
     if status == "adverse":
@@ -646,19 +646,19 @@ def evaluate(
         helps_alert = key in alert_rooms and direction == "lower" and status == "conditional"
         temperature_caution = airing_temperature_caution(pair, outdoor, temperature_band) if direction else ""
         if helps_alert:
-            caution = " Continued airing could take humidity below target." if impact == "past" else ""
+            caution = " Keeping a window open could take humidity below target." if impact == "past" else ""
             if temperature_caution:
                 caution += " " + temperature_caution
             corrective.append({"key": key, "room": room.label,
-                               "text": f"A short airing may help lower humidity in {room.label} during this alert. "
-                                       f"Check outdoor air quality and opening conditions first.{caution} Recheck humidity after airing."})
+                               "text": f"Briefly opening a window may help lower humidity in {room.label} during this alert. "
+                                       f"Check outdoor air quality and opening conditions first.{caution} Recheck humidity after venting."})
         qualified_indoor = pair if not indoor_gaps else None
         thermal = thermal_context(qualified_indoor, outdoor if direction else None, temperature_band)
         if qualified_indoor and temperature_band:
             thermal += " Warming and cooling estimates assume unchanged water vapour. Air conditioning can also remove moisture."
         caption, source = CAPTIONS[gate or status], "Ventilation guidance · Indoor and outdoor moisture"
         if gate:
-            airing_note = "A short airing may help" if helps_alert else CAPTIONS[gate]
+            airing_note = "Venting briefly may help" if helps_alert else CAPTIONS[gate]
         elif cause:
             airing_note = room_gap_note(location, out_gaps or room_gaps)
             caption, source = gap_heading(location, out_gaps or room_gaps)
@@ -744,7 +744,7 @@ def evaluate(
             if not first:
                 cause, caption = "mapping", "Ventilation guidance setup required"
                 source = "Indoor temperature and humidity · Room mappings"
-                face_headline, face_detail = "Set up airing advice", "Choose indoor sensors"
+                face_headline, face_detail = "Set up venting advice", "Choose indoor sensors"
             summaries.append("Assign temperature and humidity sources to rooms in HI Sensors.")
         if excluded or unresolved_exclusions:
             names = [room.label for key, room in rooms.items() if key in excluded]
@@ -783,7 +783,7 @@ def evaluate(
     alert_airing = None
     if corrective:
         summary = (corrective[0]["text"] if len(corrective) == 1 else
-                   f"A short airing may help {len(corrective)} affected rooms. Choose a room for details. "
+                   f"Venting briefly may help {len(corrective)} affected rooms. Choose a room for details. "
                    "Check outdoor air quality and opening conditions first.")
         alert_airing = {"rooms": corrective, "text": summary}
     if timing_basis == "ha_report":

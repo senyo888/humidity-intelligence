@@ -28,7 +28,7 @@ export async function checkOutdoorMarker(page, surface) {
       const band = surface.locator('.hi-band');
       assert.equal(await band.locator('i').count(), 0);
       assert.doesNotMatch(await band.innerText(), /Indoor target/i);
-      assert.match(await band.innerText(), /49–60% RH/);
+      assert.match(await band.innerText(), /49–60% ·/);
       assert.equal(await plot.locator('.hi-target').evaluate(el => getComputedStyle(el).borderTopWidth), lit ? '2px' : '1px');
       assert.equal((await plot.getAttribute('aria-label')).includes('Within indoor target'), lit);
     }

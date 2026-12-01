@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {checkOutdoorMarker} from './outdoor_marker.mjs';
 
 export async function checkVentilationMini(page, engine, layout, touchGesture) {
-  const mini = page.locator('hi-ventilation-mini-v23');
+  const mini = page.locator('hi-ventilation-mini-v24');
   const logo = mini.getByRole('button', {name:/^Open whole-house indoor target graph/});
   const body = mini.getByRole('button', {name:'Open full ventilation guidance'});
   async function holdLogo() {
@@ -56,7 +56,7 @@ export async function checkVentilationMini(page, engine, layout, touchGesture) {
   assert.deepEqual(await page.evaluate(() => fixture.events.services), []);
 
   await page.evaluate(layout => fixture.duplicate(layout + '_guidance'), layout);
-  const main = page.locator('hi-ventilation-header-v23');
+  const main = page.locator('hi-ventilation-header-v24');
   const mainDialog = main.getByRole('dialog',{name:'Indoor and outdoor air'});
   // A verified alert can coexist with Manual before the native mode becomes alert.
   const beforeAlert = await page.evaluate(() => {
@@ -97,8 +97,8 @@ export async function checkVentilationMini(page, engine, layout, touchGesture) {
   assert.equal(writes.length, 1);
   assert.equal(writes[0].service, 'set_airing_advice_paused');
   assert.equal(writes[0].data.paused, true);
-  await main.locator('#source').filter({hasText:'Airing advice paused'}).waitFor();
-  await mini.locator('#source').filter({hasText:'Airing advice paused'}).waitFor();
+  await main.locator('#source').filter({hasText:'Ventilation advice paused'}).waitFor();
+  await mini.locator('#source').filter({hasText:'Ventilation advice paused'}).waitFor();
   assert.equal(await main.getAttribute('tone'), 'red');
   await main.locator('#logo').tap();
   await mainDialog.getByText('The logo stays red until the alert clears', {exact:false}).waitFor();
@@ -107,24 +107,24 @@ export async function checkVentilationMini(page, engine, layout, touchGesture) {
   await page.keyboard.press('Enter');
   const note = full.locator('[data-field="pauseNote"]');
   assert.ok(await note.isVisible());
-  assert.equal(await note.textContent(), 'Airing advice is paused. The logo stays red until the alert clears.');
+  assert.equal(await note.textContent(), 'Ventilation advice is paused. The logo stays red until the alert clears.');
   await full.getByRole('button',{name:'Close',exact:true}).tap();
   await page.evaluate(() => fixture.setState('sensor.air_control_mode','normal'));
-  await mini.locator('#caption').filter({hasText:'Airing advice paused'}).waitFor();
-  await main.locator('#caption').filter({hasText:'Airing advice paused'}).waitFor();
+  await mini.locator('#caption').filter({hasText:'Ventilation advice paused'}).waitFor();
+  await main.locator('#caption').filter({hasText:'Ventilation advice paused'}).waitFor();
   assert.equal(await mini.getAttribute('tone'), 'purple');
   assert.equal(await main.getAttribute('tone'), 'purple');
   await main.locator('#logo').tap();
-  await mainDialog.getByRole('button',{name:'Resume airing advice'}).tap();
-  await mainDialog.getByRole('button',{name:'Pause airing advice'}).waitFor();
+  await mainDialog.getByRole('button',{name:'Resume ventilation advice'}).tap();
+  await mainDialog.getByRole('button',{name:'Pause ventilation advice'}).waitFor();
   await mainDialog.getByRole('button',{name:'Close',exact:true}).tap();
   await mini.locator('#logo[title*="Hold to pause"]').waitFor();
   assert.equal(await mini.getAttribute('tone'), 'gold');
   // Both long-press directions on the mini also propagate to the full layout.
   await holdLogo();
-  await main.locator('#caption').filter({hasText:'Airing advice paused'}).waitFor();
+  await main.locator('#caption').filter({hasText:'Ventilation advice paused'}).waitFor();
   await holdLogo();
-  await mini.locator('.hi-pause-notice').filter({hasText:'Airing advice resumed'}).waitFor();
+  await mini.locator('.hi-pause-notice').filter({hasText:'Ventilation advice resumed'}).waitFor();
   assert.equal(await mini.locator('dialog[open]').count(), 0);
   assert.equal(await main.getAttribute('tone'), 'gold');
   assert.deepEqual(await page.evaluate(() => fixture.events.services.map(e => e.data.paused)), [true,false,true,false]);

@@ -457,7 +457,7 @@ async def async_register_services(hass: HomeAssistant) -> None:
         user_id = call.context.user_id
         user = await hass.auth.async_get_user(user_id) if user_id else None
         if not user or not user.permissions.check_entity(entity_id, POLICY_CONTROL):
-            raise HomeAssistantError("A signed-in user with permission to control this airing advice is required.")
+            raise HomeAssistantError("A signed-in user with permission to control ventilation advice for this installation is required.")
         record = er.async_get(hass).async_get(entity_id)
         if (not record or record.domain != "sensor" or record.disabled_by or record.platform != DOMAIN or not record.config_entry_id
                 or record.unique_id != f"hi_{record.config_entry_id}_ventilation_guidance"

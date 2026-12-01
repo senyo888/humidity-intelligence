@@ -76,14 +76,14 @@ def airing_effect(need, impact):
     if impact in ("toward", "past"):
         effect = ("Outdoor air could add moisture to this dry room." if need == "low"
                   else "Outdoor air could help this humid room dry.")
-        overshoot = " Continued airing could take humidity past the target." if impact == "past" else ""
+        overshoot = " Keeping a window open could take humidity past the target." if impact == "past" else ""
         return effect + overshoot + " Outdoor air quality and opening conditions are unmonitored."
     if impact == "away":
         return {"low": "Outdoor air would dry this room further.",
                 "high": "Outdoor air would add moisture to this humid room."}.get(
-                    need, "Humidity is in range. Continued airing could take it outside the target.")
+                    need, "Humidity is in range. Keeping a window open could take it outside the target.")
     if impact == "steady":
-        return "Humidity is in range. There is no humidity reason to air this room."
+        return "Humidity is on target. Venting this room can wait."
     return "The reported moisture levels are similar."
 
 

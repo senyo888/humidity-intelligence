@@ -504,14 +504,14 @@ must be reviewable from tracked repository files.
 
 ## Current Release Highlights
 
-**V2.2 Beta 4** names the rooms where airing may help. Open **Whole house** for readings and temperature cautions, then select a room to see its evidence and compare warming, cooling or waiting. [Beta notes](docs/releases/v2.2.0-beta.4.md)
+**V2.2 Beta 4** names the rooms where venting may help. Open **Whole house** for readings and temperature cautions, then select a room to see its evidence and compare warming, cooling or waiting. [Beta notes](docs/releases/v2.2.0-beta.4.md)
 
 **v2.1.3 — Air Quality in Focus** is the current Stable release, published
 24 November 2026. Its revision-27 cards add per-monitor VOC readings and keep
 verified AQ averages visible when Diagnostics is unavailable.
 [Stable release and upgrade guidance](docs/releases/v2.1.3.md)
 
-Beta 4 exports **revision 50**, superseding 1–49. When updating an older card,
+Beta 4 exports **revision 51**, superseding 1–50. When updating an older card,
 run `refresh_ui`, export with `view_cards` or `dump_cards`, and replace the
 saved YAML for each layout.
 
@@ -822,7 +822,7 @@ CO emergency pressure. Details are in
 
 ### v2.2.0-beta.4 — V2.2 Beta 4 (Unpublished candidate)
 
-Mobile and Tablet name the rooms under the guidance logo. The Whole house table shows what airing could do in each room. Tap a room name to see which reading is holding up the comparison. The full guidance panel on all three cards leads with the room’s warming and cooling conclusion.
+Mobile and Tablet name the rooms under the guidance logo. The Whole house table shows what venting could do in each room. Tap a room name to see which reading is holding up the comparison. The full guidance panel on all three cards leads with the room’s warming and cooling conclusion.
 [Beta notes and card compatibility](docs/releases/v2.2.0-beta.4.md)
 
 ### v2.1.3 — Air Quality in Focus (Current Stable)

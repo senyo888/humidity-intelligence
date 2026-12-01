@@ -208,8 +208,8 @@ purge_files:
       selector:
         text: {}
 set_airing_advice_paused:
-  name: Set airing advice pause
-  description: Pause or resume resident window advice across this installation. Requires a signed-in user with control permission for its guidance sensor. The dashboard logo supplies the sensor and entry binding.
+  name: Pause or resume ventilation advice
+  description: Pause or resume window advice across this installation. Requires a signed-in user with control permission for its guidance sensor. The dashboard logo supplies the sensor and entry binding.
   fields:
     entity_id:
       required: true
@@ -227,7 +227,7 @@ set_airing_advice_paused:
         text: {}
     paused:
       required: true
-      name: Pause airing advice
+      name: Pause ventilation advice
       selector:
         boolean: {}
 pause_control:

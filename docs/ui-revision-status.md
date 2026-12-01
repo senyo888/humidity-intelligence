@@ -1,6 +1,6 @@
 # Rendered UI revision
 
-The v2.2.0-beta.4 candidate exports both V2 layouts at revision **50**, superseding 1–49.
+The v2.2.0-beta.4 candidate exports both V2 layouts at revision **51**, superseding 1–50.
 Stamp schema and generator contract remain **1**. The new export can include the
 optional [ventilation guidance header](ventilation-guidance.md). Re-export and
 replace saved YAML to pick up the compact target view and recorded temperature and
@@ -10,7 +10,7 @@ markers inside the rim. Revision 36 adds the shared airing pause and room-specif
 window advice during qualified environmental alerts. Revision 37 shortens the pause message during an alert. Revision 38 shows
 a dimmed **Last reported** outdoor marker when both values are available and the
 outdoor pair is still awaiting qualification. Revision 39 shows the timing source
-for the selected room and identifies whole-house comparisons that use different clocks by room. Revision 40 describes estimates from the reported values. Revision 41 identifies value-change timing on the room and house panels. Revision 42 keeps the dialog header and close controls inside the phone’s safe area. Revision 43 hides the second logo line when an alert has no further guidance. Revision 44 carries the HI dashboard palette and shaded target graph into Mobile and Tablet. Revision 45 shows a solid grey ring for a last-reported outdoor pair. Revision 46 lights the inner ring when the indoor bubble is in range. Revision 47 fits the mini-card’s expanded title bar to its panel edges. Revision 48 matches the logo to the main ALERT chip’s red across all three cards. Revision 49 names the affected rooms below the logo and presents Whole house readings by room. Revision 50 links each room to its evidence and shows timing, temperature cautions and the room comparison conclusion. System effort visibility follows the guidance settings.
+for the selected room and identifies whole-house comparisons that use different clocks by room. Revision 40 describes estimates from the reported values. Revision 41 identifies value-change timing on the room and house panels. Revision 42 keeps the dialog header and close controls inside the phone’s safe area. Revision 43 hides the second logo line when an alert has no further guidance. Revision 44 carries the HI dashboard palette and shaded target graph into Mobile and Tablet. Revision 45 shows a solid grey ring for a last-reported outdoor pair. Revision 46 lights the inner ring when the indoor bubble is in range. Revision 47 fits the mini-card’s expanded title bar to its panel edges. Revision 48 matches the logo to the main ALERT chip’s red across all three cards. Revision 49 names the affected rooms below the logo and presents Whole house readings by room. Revision 50 links each room to its evidence and shows timing, temperature cautions and the room comparison conclusion. Revision 51 uses venting for advice about opening windows or exterior doors and labels the target range **Target humidity**. System effort visibility follows the guidance settings.
 
 The published v2.1.3 layouts use revision **27**, stamp schema **1** and generator
 contract **1**. Replace saved cards at revision 26 or earlier, including the final RC. The final beta.1

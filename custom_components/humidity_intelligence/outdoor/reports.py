@@ -257,6 +257,6 @@ class ReportClock:
             return "this source needs a physical sample time or a supported measurement report"
         if entity_id in self.order:
             return "waiting for the next matching Zigbee2MQTT measurement report"
-        return ("waiting for a Zigbee2MQTT measurement report. For airing advice, check that "
+        return ("waiting for a Zigbee2MQTT measurement report. For ventilation advice, check that "
                 "the HI climate report listener on your existing bridge includes this device. "
                 "If it does, wait for its next reading")

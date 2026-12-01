@@ -35,9 +35,8 @@
   @container (max-width:19.5rem) {
     #caption { font-size:.84em; letter-spacing:-.015em; }
     #source { font-size:.76em; }
-    #target { font-size:.74em; }
-    #target .target-qualifier { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
-    #target .target-noun { text-transform:capitalize; }
+    /* Use the card’s side padding to fit the profile and decimal range on one line. */
+    #target { margin-inline:-12px; font-size:.74em; letter-spacing:-.035em; }
   }
   dialog {
     --ink:#eef7ff; --sub:#b0cbd4; --seam:#36535e; --aqua:#7bebe0; --honey:#f4c687;
@@ -263,7 +262,7 @@
 <button id="logo" type="button" aria-haspopup="dialog" aria-label="Open indoor and outdoor air" aria-describedby="target"><span class="hi-logo-art" aria-hidden="true"></span></button>
 <div class="face-lines">
   <p class="face"><strong id="caption"></strong></p><p class="face secondary" id="source"></p>
-  <p class="face secondary" id="target"><span class="target-qualifier">Humidity </span><span class="target-noun">target</span> · <span id="target-value"></span></p>
+  <p class="face secondary" id="target">Target humidity · <span id="target-value"></span></p>
 </div>
 <div class="hi-pause-notice" role="status" aria-live="polite" popover="manual"></div>
 
@@ -280,8 +279,8 @@
         <p class="reason" data-field="reason"></p>
         <div class="hi-room-overview" data-field="roomOverview" hidden>
           <p class="hi-room-outside" data-field="outsideSummary"></p>
-          <table class="hi-room-table" aria-label="Room readings and airing advice">
-            <thead><tr><th scope="col">Room</th><th scope="col">Temp.</th><th scope="col">RH</th><th scope="col">Airing out</th></tr></thead>
+          <table class="hi-room-table" aria-label="Room readings and ventilation advice">
+            <thead><tr><th scope="col">Room</th><th scope="col">Temp.</th><th scope="col">RH</th><th scope="col">Venting</th></tr></thead>
             <tbody data-field="roomRows"></tbody>
           </table>
         </div>
@@ -313,7 +312,7 @@
         <div class="hi-fold-body" id="hi-options-body">
           <strong class="hi-options-verdict" data-field="optionsVerdict" hidden></strong>
           <p data-field="optionsNote"></p>
-          <dl data-field="options" hidden><dt>Airing</dt><dd data-field="airing"></dd><dt>Windows and exterior doors</dt><dd data-field="opening"></dd>
+          <dl data-field="options" hidden><dt>Venting</dt><dd data-field="airing"></dd><dt>Windows and exterior doors</dt><dd data-field="opening"></dd>
             <dt>Warming</dt><dd data-field="warming"></dd><dt>Cooling</dt><dd data-field="cooling"></dd><dt>Waiting</dt><dd data-field="waiting"></dd></dl>
           <div class="hi-find"><strong data-field="comparison"></strong><p data-field="airQuality"></p><p data-field="thermal"></p>
             <span class="hi-coverage details" data-field="coverage"></span></div>
@@ -329,7 +328,7 @@
         </div>
       </section>
     </div></div>
-    <div class="hi-pause-controls"><button type="button" class="hi-pause-button">Pause airing advice</button>
+    <div class="hi-pause-controls"><button type="button" class="hi-pause-button">Pause ventilation advice</button>
       <p data-field="pauseNote" role="status"></p></div>
     <details class="hi-trends">
       <summary>Graphs</summary>

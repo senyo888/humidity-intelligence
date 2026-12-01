@@ -277,7 +277,7 @@ Contextless background automation/script calls are intentionally rejected. The
 administrative actions above require an authenticated admin UI or API session.
 The resident-facing `set_airing_advice_paused` action accepts a signed-in user
 with control permission for the specified guidance sensor. It verifies the
-sensor's registry identity and entry binding before changing that entry's airing
+sensor's registry identity and entry binding before changing that entry's ventilation advice
 preference. Any future automated trusted route requires separate design approval.
 
 `create_dashboard` is retained as an admin-gated compatibility service but is a
@@ -574,7 +574,7 @@ establishes a baseline. Changes are timed at the HA event, separately from
 physical and verified-report times. All clocks use the same age and spread limits.
 An optional Zigbee2MQTT extension publishes only allowlisted raw measurement
 reports. HI subscribes to the mapped channels and drops its in-memory timing
-evidence on disconnect or rebinding. Airing estimates use reported temperature and humidity directly.
+evidence on disconnect or rebinding. Window ventilation estimates use reported temperature and humidity directly.
 Indoor and incoming RH that match to one decimal place at the room temperature give no directional benefit. The receiver owns no equipment output.
 
 The observer can offer window advice alongside a current zone or air-quality
@@ -605,7 +605,7 @@ origin and a qualified drying opportunity there. The public control state stays
 at priority. The logo stays red during an alert. A resident can pause window
 advice across all three cards through the entry-bound
 `set_airing_advice_paused` action. It requires entity control permission and
-persists only the airing preference. Unqualified samples withhold the affected
+persists only the window advice preference. Unqualified samples withhold the affected
 advice. An independent native CO emergency witness takes
 precedence even if the station or the other control witness is missing. Counts
 and advisory status are the support-diagnostics surface. Source IDs, exposures

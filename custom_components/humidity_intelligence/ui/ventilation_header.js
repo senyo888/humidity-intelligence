@@ -1,14 +1,18 @@
 /* Embedded in the enabled V2 layout. The sensor owns every advisory decision. */
-const tag = 'hi-ventilation-header-v23';
+const tag = 'hi-ventilation-header-v24';
 if (!customElements.get(tag)) {
   __HI_HISTORY__
   customElements.define(tag, class extends HTMLElement {
     // button-card recompiles the outer expression on each update. Keep the Lit
     // template site stable so a live observation preserves the open room dialog.
     static view(hass, feed, mode) {
-      return html`<hi-ventilation-header-v23 data-hi-dashboard .connection=${hass.connection} .frame=${{hass,feed,mode}}></hi-ventilation-header-v23>`;
+      return html`<hi-ventilation-header-v24 data-hi-dashboard .connection=${hass.connection} .frame=${{hass,feed,mode}}></hi-ventilation-header-v24>`;
     }
     get effortView() { return "full"; }
+    get targetRangeLabel() {
+      const target = this.data?.target;
+      return typeof target === 'string' ? target.replace(/% RH$/, '%') : '';
+    }
     outdoorReading(room) {
       const qualified = typeof room?.outdoor_qualified === 'boolean'
         ? (room.outdoor_qualified ? this.data.observed_outdoor : null) : this.data?.outdoor;
@@ -33,7 +37,7 @@ if (!customElements.get(tag)) {
         this.offlineStamp = this.feedStamp;
         this.pauseFeed = null;
         this.endPress();
-        if (this.pendingPause) this.finishPause('Connection lost. Check the airing advice status.');
+        if (this.pendingPause) this.finishPause('Connection lost. Check the ventilation advice status.');
         this.blockedFeed = this.feedStamp;
         this.blockedMode = this.modeStamp;
         this.alertMode = null;
@@ -168,7 +172,7 @@ if (!customElements.get(tag)) {
     openLogo() { this.openFull(this.logo); }
     get paused() { return this.pauseFeed?.attributes.airing_advice_paused; }
     get pausedAlertMessage() {
-      return 'Airing advice is paused. The logo stays red until the alert clears.';
+      return 'Ventilation advice is paused. The logo stays red until the alert clears.';
     }
     notifyPause(message) {
       if (!this.isConnected) return;
@@ -186,15 +190,15 @@ if (!customElements.get(tag)) {
     }
     syncPauseButton() {
       this.pauseButton.disabled = typeof this.paused !== 'boolean' || !!this.pendingPause;
-      this.pauseButton.textContent = this.paused ? 'Resume airing advice' : 'Pause airing advice';
+      this.pauseButton.textContent = this.paused ? 'Resume ventilation advice' : 'Pause ventilation advice';
     }
     async requestPause(desired) {
       if (this.pendingPause) return;
       if (!this.pauseFeed || this.link?.connected === false) {
-        this.notifyPause('The airing advice control is unavailable.'); return;
+        this.notifyPause('The ventilation advice control is unavailable.'); return;
       }
       if (desired === this.paused) return;
-      const request = {desired, timer:setTimeout(() => this.finishPause('Change unconfirmed. Check the airing advice status.'), 10000)};
+      const request = {desired, timer:setTimeout(() => this.finishPause('Change unconfirmed. Check the ventilation advice status.'), 10000)};
       this.pendingPause = request;
       this.syncPauseButton();
       try {
@@ -202,7 +206,7 @@ if (!customElements.get(tag)) {
           entity_id:this.pauseFeed.entity_id, binding:this.pauseFeed.attributes.entry, paused:desired
         });
       } catch {
-        if (this.pendingPause === request) this.finishPause('Could not change airing advice. Check your connection and permissions.');
+        if (this.pendingPause === request) this.finishPause('Could not change ventilation advice. Check your connection and permissions.');
       }
     }
     openFull(opener) {
@@ -289,8 +293,8 @@ if (!customElements.get(tag)) {
       if (previousAlert !== this.alertMode || previousPaused !== this.paused || observation !== this.data) this.observation = observation;
       if (this.pendingPause && this.pendingPause.desired === this.paused) {
         const red = this.getAttribute('tone') === 'red';
-        this.finishPause(this.paused ? (red ? this.pausedAlertMessage : 'Airing advice is paused. Hold the logo again to resume.') :
-          (red ? 'Airing advice resumed. The active alert keeps the logo red.' : 'Airing advice resumed.'));
+        this.finishPause(this.paused ? (red ? this.pausedAlertMessage : 'Ventilation advice is paused. Hold the logo again to resume.') :
+          (red ? 'Ventilation advice resumed. The active alert keeps the logo red.' : 'Ventilation advice resumed.'));
       }
     }
     set observation(value) {
@@ -311,18 +315,18 @@ if (!customElements.get(tag)) {
       let headline = value?.logo_headline || value?.face_headline, detail = value?.logo_detail ?? value?.face_detail;
       if (coEmergency) [headline,detail] = ['CO emergency active','Follow the CO alert'];
       else if (alert || value?.cause === 'alert') [headline,detail] = ['HI alert active',
-        this.paused ? 'Airing advice paused' : value?.alert_airing ? 'Airing may help' : ''];
-      else if (this.paused) [headline,detail] = ['Airing advice paused','Hold logo to resume'];
+        this.paused ? 'Ventilation advice paused' : value?.alert_airing ? 'Venting may help' : ''];
+      else if (this.paused) [headline,detail] = ['Ventilation advice paused','Hold logo to resume'];
       if (!headline || detail == null) {
         // Saved exports can outlive a backend downgrade or a disconnected feed.
-        if (state === 'manual') [headline,detail] = ['Manual control is on','Airing advice paused'];
-        else if (value) [headline,detail] = ['See airing details','Tap the logo'];
-        else [headline,detail] = ['Airing advice unavailable','Check HI connection'];
+        if (state === 'manual') [headline,detail] = ['Manual control is on','Ventilation advice paused'];
+        else if (value) [headline,detail] = ['See ventilation guidance','Tap the logo'];
+        else [headline,detail] = ['Venting advice unavailable','Check HI connection'];
       }
       // The native reason already appears on the panel. Older feeds also supply this generic prompt.
       if (detail === 'Check Current Air Control') detail = '';
       this.logo.setAttribute('aria-label',[this.logoActionLabel, headline, detail].filter(Boolean).join('. '));
-      this.logo.title = this.pauseFeed ? 'Tap for details. Hold to ' + (this.paused ? 'resume' : 'pause') + ' airing advice.' : 'Open airing advice';
+      this.logo.title = this.pauseFeed ? 'Tap for details. Hold to ' + (this.paused ? 'resume' : 'pause') + ' ventilation advice.' : 'Open ventilation guidance';
       this.syncPauseButton();
       const caption = this.shadowRoot.querySelector('#caption');
       caption.textContent = headline;
@@ -330,7 +334,7 @@ if (!customElements.get(tag)) {
       source.textContent = detail;
       source.title = detail;
       source.hidden = !detail;
-      this.shadowRoot.querySelector('#target-value').textContent = value?.target || 'Unavailable';
+      this.shadowRoot.querySelector('#target-value').textContent = this.targetRangeLabel || 'Unavailable';
       const rows = value?.rooms || [];
       const selected = this.location.value;
       const options = [['','Whole house'], ...rows.map(row => [row.key,row.display_name || row.room])];
@@ -362,7 +366,7 @@ if (!customElements.get(tag)) {
       f.correction.textContent = advice || '';
       f.correction.hidden = !advice;
       f.pauseNote.textContent = this.paused && this.getAttribute('tone') === 'red' ? this.pausedAlertMessage :
-        (this.pauseFeed ? 'This controls airing advice on all cards for this HI installation.' : 'The airing advice control is unavailable.');
+        (this.pauseFeed ? 'This setting applies to window advice on all HI cards. HI manages equipment through automated air control.' : 'The ventilation advice control is unavailable.');
       f.houseTone.hidden = !room;
       f.houseTone.textContent = 'Whole house · ' + (houseCaption || 'Unavailable');
 
@@ -378,7 +382,7 @@ if (!customElements.get(tag)) {
         numerical(pair?.[1]) ? format.format(pair[1]) + '% RH' : 'Humidity unavailable',
       ].join(' · ');
       const bandLabel = completeBand(temperature) ? temperature.map(v => format.format(v)).join('–') + ' °C' : 'Temperature target unavailable';
-      f.band.textContent = (data?.target || 'Humidity target unavailable') + ' · ' + bandLabel;
+      f.band.textContent = (this.targetRangeLabel || 'Target humidity unavailable') + ' · ' + bandLabel;
       f.where.textContent = room?.room || 'HI house average';
       f.indoor.textContent = (room && !room.indoor && indoor?.some(numerical) ? 'Last reported · ' : '') + pairLabel(indoor);
       f.outdoor.textContent = pairLabel(outdoor);
@@ -488,7 +492,7 @@ if (!customElements.get(tag)) {
       f.optionsVerdict.textContent = !gated && room?.option_summary || '';
       f.optionsVerdict.hidden = !f.optionsVerdict.textContent;
       f.optionsNote.textContent = gated ? 'Room options are paused while this HI control state is active.' : room ? (name + ' · ' + f.band.textContent)
-        : 'Select a room to compare airing, warming, cooling and waiting.';
+        : 'Select a room to compare venting, warming, cooling and waiting.';
       f.options.hidden = !room || gated;
       if (room) {
         for (const key of ['airing','warming','cooling','waiting']) f[key].textContent = room.options?.[key] || room.reason;
