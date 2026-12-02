@@ -556,6 +556,8 @@ Explicit VOC index bindings live in an entry-local collection outside control te
 
 ## Outdoor moisture guidance
 
+Window advice is withheld for a room at or below its upper temperature target when outdoors is more than 3 °C colder. The qualified moisture comparison remains available. This also applies to corrective window advice during a moisture alert.
+
 An optional sensor observes one entry's registered outdoor temperature and relative
 humidity pair alongside its configured indoor room roles. Outdoor sources live in
 the separate `ventilation_guidance` settings section. The observer owns its state
@@ -563,7 +565,7 @@ subscriptions and physical-sample expiry timer and removes them on unload. The
 control engine, zone averages, humidifiers and Stability consume their existing
 indoor inputs. Only the observer computes house and room advisory status. Each
 comparison accepts physical samples up to 15 minutes old whose earliest and
-latest timestamps are at most five minutes apart. When any timestamp in a room’s quartet is missing, that room uses HA
+latest timestamps are at most ten minutes apart. When any timestamp in a room’s quartet is missing, that room uses HA
 receipt times for all four channels from live, role-specific measurement reports.
 The same limits apply. A complete stronger clock takes precedence even when stale or misaligned.
 When both stronger sets are incomplete, the observer can time all four numeric

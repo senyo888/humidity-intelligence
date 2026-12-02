@@ -1,6 +1,7 @@
 """Compare incoming moisture with the active indoor humidity band."""
 
 import math
+from fractions import Fraction
 
 from .physics import displayed_rh, finite, rh_at_temperature
 
@@ -38,6 +39,11 @@ def incoming_estimate(room, equivalent):
     elif displayed_rh(equivalent) == 100:
         rh = "just below saturation"
     return f"At {room.temperature.value:g} °C, incoming air would be {rh}"
+
+
+def cold_outdoor_hold(indoor, outside, temp_band):
+    """Withhold otherwise favourable advice unless the room is above its target."""
+    return indoor - outside > 3 and (not temp_band or indoor <= Fraction(str(temp_band[1])))
 
 
 def airing_temperature_caution(room, outdoor, temp_band):

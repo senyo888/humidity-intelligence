@@ -1,12 +1,12 @@
 /* Embedded in the enabled V2 layout. The sensor owns every advisory decision. */
-const tag = 'hi-ventilation-header-v27';
+const tag = 'hi-ventilation-header-v28';
 if (!customElements.get(tag)) {
   __HI_HISTORY__
   customElements.define(tag, class extends HTMLElement {
     // button-card recompiles the outer expression on each update. Keep the Lit
     // template site stable so a live observation preserves the open room dialog.
     static view(hass, feed, mode) {
-      return html`<hi-ventilation-header-v27 data-hi-dashboard .connection=${hass.connection} .frame=${{hass,feed,mode}}></hi-ventilation-header-v27>`;
+      return html`<hi-ventilation-header-v28 data-hi-dashboard .connection=${hass.connection} .frame=${{hass,feed,mode}}></hi-ventilation-header-v28>`;
     }
     get effortView() { return "full"; }
     get targetRangeLabel() {
@@ -490,9 +490,9 @@ if (!customElements.get(tag)) {
       const basis = room?.timing_basis || data?.timing_basis;
       const timingNotes = {
         mixed: 'Timing varies by room. Select a room to see whether HI uses sample times, verified reports or value changes for its four readings.',
-        value_change: 'Based on value changes. HI uses when Home Assistant saw each temperature or humidity value change. All four changes must be within the last 15 minutes and within five minutes of each other.',
-        ha_report: 'HI checks all four report times at both the bridge and Home Assistant. Each report must be at most 15 minutes old, with no more than five minutes between the first and last.',
-        physical_sample: 'HI uses the times of all four physical samples. They must be no more than 15 minutes old and taken within five minutes of each other.',
+        value_change: 'Based on value changes. HI uses when Home Assistant saw each temperature or humidity value change. All four changes must be within the last 15 minutes and within ten minutes of each other.',
+        ha_report: 'HI checks all four report times at both the bridge and Home Assistant. Each report must be at most 15 minutes old, with no more than ten minutes between the first and last.',
+        physical_sample: 'HI uses the times of all four physical samples. They must be no more than 15 minutes old and taken within ten minutes of each other.',
       };
       f.timingBasis.textContent = timingNotes[basis] || 'The timing source for these readings is unavailable.';
       this.evidencePanel.querySelector('summary').textContent = (room ? name + ' · ' : '') + 'Calculation and sample evidence';

@@ -511,7 +511,7 @@ must be reviewable from tracked repository files.
 verified AQ averages visible when Diagnostics is unavailable.
 [Stable release and upgrade guidance](docs/releases/v2.1.3.md)
 
-Beta 4 exports **revision 53**, superseding 1–52. When updating an older card,
+Beta 4 exports **revision 54**, superseding 1–53. When updating an older card,
 run `refresh_ui`, export with `view_cards` or `dump_cards`, and replace the
 saved YAML for each layout.
 

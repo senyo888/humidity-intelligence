@@ -1,8 +1,34 @@
 import assert from 'node:assert/strict';
 
+async function tapVisibleCentre(page, opener) {
+  const button = await opener.elementHandle();
+  try {
+    await button.evaluate(el => el.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'}));
+    // WebKit's frame-based locator stability check can stall after a mobile viewport resize.
+    // Check the actual hit target through every shadow host before sending a native touch.
+    const point = await page.waitForFunction(el => {
+      const box = el.getBoundingClientRect();
+      if (!el.isConnected || el.disabled || !box.width || !box.height) return false;
+      const x = box.left + box.width / 2, y = box.top + box.height / 2;
+      let hit = document.elementFromPoint(x, y);
+      while (hit && hit !== el && !el.contains(hit) && hit.shadowRoot) {
+        const child = hit.shadowRoot.elementFromPoint(x, y);
+        if (child === hit) break;
+        hit = child;
+      }
+      return hit && (hit === el || el.contains(hit)) && {x, y};
+    }, button, {polling:50});
+    const {x,y} = await point.jsonValue();
+    await point.dispose();
+    await page.touchscreen.tap(x,y);
+  } finally {
+    await button.dispose();
+  }
+}
+
 export async function checkVentilationSafeArea(page, open) {
-  const header = page.locator('hi-ventilation-header-v27');
-  const mini = page.locator('hi-ventilation-mini-v27');
+  const header = page.locator('hi-ventilation-header-v28');
+  const mini = page.locator('hi-ventilation-mini-v28');
   // Desktop WebKit has no camera cutout. Inject the corresponding HA host
   // insets, including an asymmetric landscape where only one edge is obscured.
   const profiles = [
@@ -16,6 +42,7 @@ export async function checkVentilationSafeArea(page, open) {
     ['ventilation_mini',mini,'.hi-mini-full','#hi-full','#close'],
   ]) {
     // Exercise each opener on its own dashboard, including rotation while it is mounted.
+    await page.setViewportSize({width:profiles[0][0],height:profiles[0][1]});
     await open(page,layout);
     for (const [width,height,top,right,bottom,left] of profiles) {
       await page.setViewportSize({width,height});
@@ -25,9 +52,8 @@ export async function checkVentilationSafeArea(page, open) {
         }
       }, {top,right,bottom,left});
       const opener = host.locator(trigger);
-      await opener.evaluate(el => el.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'}));
       try {
-        await opener.tap();
+        await tapVisibleCentre(page, opener);
       } catch (error) {
         throw new Error(`${width}×${height} ${layout} ${trigger}: ${error.message}`, {cause:error});
       }

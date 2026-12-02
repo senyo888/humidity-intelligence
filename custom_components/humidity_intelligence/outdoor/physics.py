@@ -3,9 +3,10 @@
 import math
 from dataclasses import dataclass
 from decimal import Decimal, ROUND_HALF_UP
+from fractions import Fraction
 
 MAX_AGE = 15 * 60
-MAX_SPREAD = 5 * 60
+MAX_SPREAD = 10 * 60
 
 
 @dataclass(frozen=True)
@@ -15,6 +16,7 @@ class Channel:
     exposure: str
     sample_s: float | None
     bridge_s: float | None = None
+    exact_celsius: Fraction | None = None
 
     @property
     def oldest_stamp(self):

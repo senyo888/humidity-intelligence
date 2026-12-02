@@ -1,6 +1,6 @@
 # Rendered UI revision
 
-The v2.2.0-beta.4 candidate exports both V2 layouts at revision **53**, superseding 1–52.
+The v2.2.0-beta.4 candidate exports both V2 layouts at revision **54**, superseding 1–53. Revision 54 gives the ventilation headline more space on narrow phones.
 Stamp schema and generator contract remain **1**. The new export can include the
 optional [ventilation guidance header](ventilation-guidance.md). Re-export and
 replace saved YAML to pick up the compact target view and recorded temperature and

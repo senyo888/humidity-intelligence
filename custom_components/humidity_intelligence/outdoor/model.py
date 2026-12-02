@@ -4,9 +4,10 @@ import json
 from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime
+from fractions import Fraction
 
 from ..const import ROOM_SCOPED_ALERT_TRIGGERS
-from .comfort import (airing_effect, airing_temperature_caution, humidity_path, incoming_estimate, room_options,
+from .comfort import (airing_effect, airing_temperature_caution, cold_outdoor_hold, humidity_path, incoming_estimate, room_options,
                       thermal_context, valid_temperature_band)
 from .physics import MAX_AGE, MAX_SPREAD, Channel, Pair, compare, displayed_rh, finite
 
@@ -113,8 +114,13 @@ def channel(state, kind):
         return None
     if attrs.get("device_class") != kind:
         return None
-    if kind == "temperature" and unit == "°F":
-        value, unit = (value - 32) * 5 / 9, "°C"
+    exact_celsius = None
+    if kind == "temperature" and finite(value) and unit in ("°C", "°F"):
+        exact_celsius = Fraction(str(value))
+        if unit == "°F":
+            # Keep the exact conversion for the 3 °C boundary, including recurring decimals.
+            exact_celsius = (exact_celsius - 32) * 5 / 9
+            value, unit = float(exact_celsius), "°C"
     if kind == "humidity" and unit == "%":
         unit = "% RH"
     exposure = attrs.get("sample_exposure")
@@ -125,6 +131,7 @@ def channel(state, kind):
         unit,
         exposure.strip(),
         sample_time(attrs.get("sampled_at")),
+        exact_celsius=exact_celsius,
     )
 
 
@@ -408,15 +415,15 @@ TIMING_LABEL = {"physical_sample": "sample", "ha_report": "HA report", "value_ch
 CHANGE_TIMING_TEXT = {
     "waiting": "Based on value changes. Waiting for a numeric change on each of the four readings.",
     "stale": "Based on value changes. At least one reading last changed over 15 minutes ago.",
-    "misaligned": "Based on value changes. The four readings last changed more than 5 minutes apart.",
-    "aligned": "Based on value changes. All four readings changed within the last 15 minutes and within 5 minutes of each other.",
+    "misaligned": f"Based on value changes. The four readings last changed more than {MAX_SPREAD // 60} minutes apart.",
+    "aligned": f"Based on value changes. All four readings changed within the last 15 minutes and within {MAX_SPREAD // 60} minutes of each other.",
 }
 REPORT_TIMING_TEXT = {
     "waiting": "Waiting for all four measurement reports to reach Home Assistant.",
     "stale": "One or more measurement reports are over 15 minutes old at the bridge or Home Assistant.",
-    "misaligned": "The four HA measurement reports arrived more than 5 minutes apart.",
-    "delayed": "The four reports arrived together at HA, but their bridge receipt times are over 5 minutes apart.",
-    "aligned": "All four HA measurement reports arrived within 5 minutes of each other and within the last 15 minutes.",
+    "misaligned": f"The four HA measurement reports arrived more than {MAX_SPREAD // 60} minutes apart.",
+    "delayed": f"The four reports arrived together at HA, but their bridge receipt times are over {MAX_SPREAD // 60} minutes apart.",
+    "aligned": f"All four HA measurement reports arrived within {MAX_SPREAD // 60} minutes of each other and within the last 15 minutes.",
 }
 
 
@@ -580,6 +587,7 @@ def evaluate(
     results = []
     display_names = room_display_names(rooms)
     house_estimates = []
+    cold_holds = 0
     grouped_rooms = {}
     for key, room in selected.items():
         basis = room_clocks[key]
@@ -623,6 +631,7 @@ def evaluate(
         saturation_note = None
         airing = evidence or comparison
         airing_note = None
+        cold_hold = False
         if direction:
             need, impact, equivalent = humidity_path(pair, outdoor, rh_band, direction)
             status = {"toward": "conditional", "past": "conditional", "away": "adverse",
@@ -640,6 +649,15 @@ def evaluate(
             house_estimates.append(f"{room.label} · {estimate}.")
             airing = airing_effect(need, impact)
             airing_note = room_airing_note(status, direction, need)
+            cold_hold = status == "conditional" and cold_outdoor_hold(
+                pair.temperature.exact_celsius, outdoor.temperature.exact_celsius, temperature_band)
+            if cold_hold:
+                cold_holds += 1
+                status = "adverse" if temperature_band else "uncertain"
+                airing_note = "Outdoor air is too cold" if temperature_band else "Temperature target unavailable"
+                airing = ("Hold off on venting. Outdoors is more than 3 °C colder, and this room is "
+                          "already at or below the top of its temperature range." if temperature_band else
+                          "Outdoors is more than 3 °C colder. HI needs the room’s temperature target before advising ventilation.")
             moisture = {"lower": "Outdoor air contains less water vapour than this room.",
                         "higher": "Outdoor air contains more water vapour than this room.",
                         "overlap": "Indoor and outdoor moisture levels are similar."}[direction]
@@ -660,13 +678,16 @@ def evaluate(
         if qualified_indoor and temperature_band:
             thermal += " Warming and cooling estimates assume unchanged water vapour. Air conditioning can also remove moisture."
         caption, source = CAPTIONS[gate or status], "Ventilation guidance · Indoor and outdoor moisture"
+        if cold_hold and not temperature_band and not gate:
+            caption = airing_note
         if gate == "alert":
             if helps_alert:
                 airing_note = "Venting briefly may help"
             elif cause:
                 airing_note = room_gap_note(location, out_gaps or room_gaps)
             elif key in alert_rooms:
-                airing_note = "Venting is unlikely to help this alert"
+                if not cold_hold:
+                    airing_note = "Venting is unlikely to help this alert"
             else:
                 airing_note = "No confirmed venting benefit for this alert"
         elif gate:
@@ -676,11 +697,16 @@ def evaluate(
             caption, source = gap_heading(location, out_gaps or room_gaps)
             if not out_gaps:
                 source += " · " + room.label
-        if temperature_caution and (not gate or helps_alert):
+        if temperature_caution and not cold_hold and (not gate or helps_alert):
             airing_note += ". " + temperature_caution
             airing += " " + temperature_caution
         options, option_summary = room_options(qualified_indoor, rh_band, temperature_band,
                                                airing, TEXT[gate] if gate else None)
+        room_reason = TEXT[gate or status]
+        if not gate and cause:
+            room_reason = evidence + " " + gap_action[cause]
+        elif not gate and cold_hold:
+            room_reason = airing
         clock_notes = timing_details(basis, now, display_names[key], (pair, room_gaps), (outdoor, out_gaps)) if gaps else []
         results.append({
             "timing_basis": basis, "outdoor_qualified": not out_gaps,
@@ -691,7 +717,7 @@ def evaluate(
             **({"timing_details": clock_notes} if clock_notes else {}),
             "status": "priority" if gate in ("alert", "user_paused") else gate or status, "cause": gate or cause,
             "caption": caption, "source": source,
-            "reason": TEXT[gate] if gate else (evidence + " " + gap_action[cause] if cause else TEXT[status]),
+            "reason": room_reason,
             "evidence": evidence, "observed_indoor": observed_rooms[key],
             "equivalent": equivalent_range, "comparison": comparison, "thermal": thermal,
             **({"saturation_note": saturation_note} if saturation_note else {}),
@@ -776,6 +802,17 @@ def evaluate(
             frozenset({"lower"}): "Outdoor air holds less moisture than the air in each room. Whether that helps depends on the room’s humidity.",
             frozenset({"higher"}): "Outdoor air holds more moisture than the air in each room. Whether that helps depends on the room’s humidity.",
         }.get(frozenset(directions), "The moisture difference depends on the room.")
+    if whole and not gate and cold_holds:
+        if cold_holds == len(results):
+            face_detail = "Colder outdoor air"
+            if not temperature_band:
+                caption = "Temperature target unavailable"
+                face_headline = "Check temperature target"
+            reason = ("Hold off on venting. Outdoors is more than 3 °C colder than each room, and none is above its temperature target."
+                      if temperature_band else "Outdoors is more than 3 °C colder than each room. HI needs a temperature target before advising ventilation.")
+        else:
+            face_detail = "Check room conditions"
+            reason = "Window advice varies with room temperature and humidity. Check each room’s advice."
     house_note = reason
     house_caption = None
     if status == "incomplete" and results and qualified < len(results):

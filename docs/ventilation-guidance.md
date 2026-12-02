@@ -38,7 +38,7 @@ in the table wins. Gold and rust name the rooms that share the highlighted advic
 | --- | --- |
 | Gold | **Window ventilation advised** means opening windows could move humidity towards target. Check outdoor conditions. |
 | Blue | **Venting can wait** means humidity is on target. |
-| Rust | **Hold off on venting** means opening windows could move humidity away from target. |
+| Rust | **Hold off on venting** means venting could move humidity away from target or cool the room too much. |
 | Frosted grey | HI is waiting for a clear comparison or a current control decision. |
 
 When room advice differs or house coverage is incomplete, a gold logo directs you to the room breakdown. Select a room to see its window advice. The Whole house window-opening reminder appears when the readings support ventilation throughout the house.
@@ -110,7 +110,7 @@ Each source must be a registered, enabled sensor of the corresponding device
 class. Numeric temperature in °C or °F and relative humidity in % are supported.
 The liquid-water model accepts temperatures from 0 to 50 °C. For each room, HI first checks for physical observation times on all four channels.
 With all four present, each must be at most 15 minutes old and their span must be
-at most five minutes. A stale, future or misaligned physical quartet withholds advice. Sensors can report more often. These are eligibility limits for this
+at most ten minutes. A stale, future or misaligned physical quartet withholds advice. Sensors can report more often. These are eligibility limits for this
 comparison.
 
 | Provider attribute | Meaning |
@@ -122,7 +122,7 @@ comparison.
 
 When any physical timestamp in a room’s quartet is missing, HI checks for verified
 measurement reports received by Home Assistant for all four channels. Each report must be at most 15 minutes old and
-the earliest and latest must be at most five minutes apart. HI also checks the
+the earliest and latest must be at most ten minutes apart. HI also checks the
 bridge receipts against those limits so a delayed delivery cannot renew an old
 reading or make a delayed batch look aligned. Choose a room and
 open **Calculation and sample evidence** to see whether those checks pass.
@@ -132,7 +132,7 @@ measurement times can still be unknown.
 If the four verified reports are also incomplete, HI can use **Based on value changes**.
 There is no timing switch or bridge extension to install for this path. HI times a
 numeric change on each of the selected room and outdoor temperature and humidity
-sensors. All four must have changed within the last 15 minutes and within five
+sensors. All four must have changed within the last 15 minutes and within ten
 minutes of each other. This describes when Home Assistant saw those values change.
 A sensor that repeatedly reports the same number can age out.
 
@@ -179,6 +179,8 @@ independently. A partial set of physical times and a partial set of reports cann
 be combined to qualify a room.
 
 Ventilation advice uses the reported measurements directly. Choose sensors you trust.
+When outdoors is more than 3 °C colder than a room, HI withholds a window recommendation unless the room is above the top of its temperature range. Exactly 3 °C is within the limit. HI checks each room separately, including rooms with a moisture alert.
+
 HI estimates the outdoor relative humidity at the room’s temperature and compares
 it with the reported indoor humidity. If they match at the displayed precision
 of 0.1 percentage point, there is no clear drying or moistening benefit.

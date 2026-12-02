@@ -190,12 +190,12 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
                 field = next(key for key in form["data_schema"].schema if str(key) == config.EFFORT_VIEWS)
                 self.assertEqual(field.default(), choice)
 
-    def guidance_fixture(self, rooms=(("a", 21, 70), ("b", 21, 38))):
+    def guidance_fixture(self, rooms=(("a", 21, 70), ("b", 21, 38)), *, outside=(18, 38)):
         model = importlib.import_module(PACKAGE + ".outdoor.model")
         seasonal = importlib.import_module(PACKAGE + ".helpers.seasonal")
         profile = seasonal.resolve_target_profile({"target_profile": "winter"})
         rows, states = [], {}
-        for name, temperature, humidity in (*rooms, ("outside", 5, 90)):
+        for name, temperature, humidity in (*rooms, ("outside", *outside)):
             for role, value, unit, error in (("temperature", temperature, "°C", 0.2), ("humidity", humidity, "%", 1)):
                 source = f"sensor.example_{name}_{role}"
                 states[source] = SimpleNamespace(state=str(value), attributes={
@@ -259,19 +259,21 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("outdoor exposure also mapped indoors", excluded["rooms"][0]["evidence"])
         rows.pop()
         self.assertEqual(result(now=1600.01)["rooms"][0]["report_timing"], "stale")
-        received(wet, 699.99)
-        bad = result(now=1500)
+        received(wet, 400)
+        self.assertEqual(result(now=1200)["rooms"][0]["report_timing"], "aligned")
+        received(wet, 399.99)
+        bad = result(now=1200)
         self.assertEqual(bad["rooms"][0]["report_timing"], "misaligned")
         self.assertEqual(bad["qualified_rooms"], 0)
-        clock.receipts[wet] = reports.Receipt(float(states[wet].state), 1000, (699999, 3))
-        backlog = result(now=1500)
+        clock.receipts[wet] = reports.Receipt(float(states[wet].state), 1000, (399999, 3))
+        backlog = result(now=1200)
         self.assertEqual(backlog["rooms"][0]["report_timing"], "delayed")
         self.assertIn("Bridge report times", backlog["rooms"][0]["timing_details"][0])
-        self.assertIn("over 5 minutes apart", backlog["rooms"][0]["timing_details"][0])
+        self.assertIn("over 10 minutes apart", backlog["rooms"][0]["timing_details"][0])
         self.assertEqual(backlog["qualified_rooms"], 0)
-        self.assertEqual(result(now=1600)["rooms"][0]["report_timing"], "stale")
+        self.assertEqual(result(now=1300)["rooms"][0]["report_timing"], "stale")
         self.assertIn("received at the bridge over 15 minutes earlier",
-                      result(now=1600)["rooms"][0]["timing_details"][0])
+                      result(now=1300)["rooms"][0]["timing_details"][0])
         clock.invalidate(wet)
         self.assertEqual(result()["rooms"][0]["report_timing"], "waiting")
         self.assertEqual(result()["qualified_rooms"], 0)
@@ -308,10 +310,10 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(missing["whole_house_qualified"])
         self.assertFalse(missing["rooms"][1]["outdoor_qualified"])
         self.assertTrue(missing["rooms"][0]["outdoor_qualified"])
-        for bad_time in (100, 699, 1002):
+        for bad_time in (100, 399, 1002):
             with self.subTest(time=bad_time):
                 one["sampled_at"] = bad_time
-                clock.receipts["sensor.example_outside_temperature"] = reports.Receipt(5, 1000, (1000000, 2))
+                clock.receipts["sensor.example_outside_temperature"] = reports.Receipt(18, 1000, (1000000, 2))
                 result = snapshot()
                 self.assertEqual(result["rooms"][1]["timing_basis"], "physical_sample")
                 self.assertIsNone(result["rooms"][1]["direction"])
@@ -342,7 +344,7 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
             transition(eid, str(float(st.state) + 1), 600)
         self.assertEqual((room(1000)["timing_basis"], room(1000)["change_timing"]), ("value_change", "waiting"))
         for i, (eid, st) in enumerate(states.items()):
-            transition(eid, str(float(st.state) - 1), 700 if i == 0 else 1000)
+            transition(eid, str(float(st.state) - 1), 700 if i == 0 else 1300)
         self.assertEqual((room(1600)["change_timing"], room(1600)["status"]), ("aligned", "conditional"))
         self.assertNotIn("timing_details", room(1600))
         for eid, st in states.items():
@@ -366,9 +368,9 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
         transition(wet, "unavailable", 1660)
         transition(wet, "70", 1661)
         self.assertEqual(room(1661)["change_timing"], "waiting")
-        transition(wet, "71", 1960)
-        self.assertEqual(room(1960)["change_timing"], "misaligned")
-        self.assertIsNone(room(1960)["direction"])
+        transition(wet, "71", 2250.01)
+        self.assertEqual(room(2250.01)["change_timing"], "misaligned")
+        self.assertIsNone(room(2250.01)["direction"])
         clock.close()
 
     async def test_registered_exposure_qualifies_on_either_clock_without_accuracy(self):
@@ -516,11 +518,13 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNotNone(observed()["alert_airing"])  # Exact RH origin resolves the humidity-only alert.
         outdoor_t = states["sensor.example_outside_temperature"]
         outdoor_t.state = "28"
+        states["sensor.example_outside_humidity"].state = "90"
         damp = observed()
         self.assertIsNone(damp["alert_airing"])
         self.assertEqual(next(r["airing_note"] for r in damp["rooms"] if r["key"] == key),
                          "Venting is unlikely to help this alert")
-        outdoor_t.state = "5"
+        outdoor_t.state = "18"
+        states["sensor.example_outside_humidity"].state = "38"
         states["sensor.example_outside_temperature"].attributes.pop("sample_uncertainty")
         self.assertIsNotNone(observed()["alert_airing"])
         _, _, both = self.guidance_fixture((("a", 21, 70), ("b", 21, 68)))
@@ -578,7 +582,7 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(engine.guidance_decision_is_current())
                 self.assertFalse(engine.guidance_alert_sources)
 
-    async def test_guidance_uses_inclusive_fifteen_minute_age_and_five_minute_span(self):
+    async def test_guidance_uses_inclusive_fifteen_minute_age_and_ten_minute_span(self):
         _, states, compare = self.guidance_fixture()
         self.assertEqual(compare(now=1900)[0]["qualified_rooms"], 2)
         expired, _ = compare(now=1900.000001)
@@ -587,17 +591,17 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
         outside_t = states["sensor.example_outside_temperature"].attributes
         outside_h = states["sensor.example_outside_humidity"].attributes
         for channel in (outside_t, outside_h):
-            channel["sampled_at"] = 700
-        self.assertEqual(compare(now=1500)[0]["qualified_rooms"], 2)
+            channel["sampled_at"] = 400
+        self.assertEqual(compare(now=1200)[0]["qualified_rooms"], 2)
         for channel in (outside_t, outside_h):
-            channel["sampled_at"] = 699.999999
-        unaligned, _ = compare(now=1500)
+            channel["sampled_at"] = 399.999999
+        unaligned, _ = compare(now=1200)
         self.assertEqual(unaligned["cause"], "alignment")
-        self.assertIn("four physical sample times span more than 5 minutes", unaligned["reason"])
+        self.assertIn("four physical sample times span more than 10 minutes", unaligned["reason"])
         outside_h["sampled_at"] = 1000
-        unaligned, _ = compare(now=1500)
+        unaligned, _ = compare(now=1200)
         self.assertEqual(unaligned["cause"], "alignment")
-        self.assertIn("channel sample times span more than 5 minutes", unaligned["outdoor_evidence"])
+        self.assertIn("channel sample times span more than 10 minutes", unaligned["outdoor_evidence"])
 
     async def test_guidance_history_binds_each_measure_to_verified_registry_ownership(self):
         from types import MappingProxyType
@@ -858,8 +862,60 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((room["equivalent"], room["direction"], room["status"]), ([35.1, 35.1], "overlap", "uncertain"))
         self.assertIn("about 35.1% RH", room["comparison"])
 
+    async def test_cold_outdoors_holds_window_advice_per_room_and_during_alerts(self):
+        model = importlib.import_module(PACKAGE + ".outdoor.model")
+        _, states, compare = self.guidance_fixture((("cool", 22, 70), ("warm", 23, 70)), outside=(18, 45))
+        sources = [("humidity_danger", f"sensor.example_{name}_humidity", name) for name in ("cool", "warm")]
+        def snapshot(**kwargs):
+            return compare(temperature_band=(19, 22), **kwargs)[0]
+
+        mixed = snapshot()
+        cool, warm = mixed["rooms"]
+        self.assertEqual((mixed["qualified_rooms"], mixed["status"], cool["status"], warm["status"]),
+                         (2, "mixed", "adverse", "conditional"))
+        self.assertEqual((cool["direction"], cool["airing_note"]), ("lower", "Outdoor air is too cold"))
+        self.assertIn("3 °C colder", cool["options"]["airing"])
+        self.assertEqual(model.logo_presentation(mixed)["logo_detail"], "warm")
+        alert = snapshot(authority="alert", alert_sources=sources)
+        self.assertEqual([r["room"] for r in alert["alert_airing"]["rooms"]], ["warm"])
+        self.assertEqual(alert["rooms"][0]["airing_note"], cool["airing_note"])
+        self.assertEqual(model.logo_presentation(alert)["logo_tone"], "red")
+
+        states["sensor.example_warm_temperature"].state = "18"
+        same_as_outdoors = snapshot()
+        self.assertEqual(model.logo_presentation(same_as_outdoors)["logo_detail"], "warm")
+        states["sensor.example_warm_temperature"].state = "21.5"
+        held = snapshot()
+        self.assertTrue(held["whole_house_qualified"])
+        self.assertEqual((held["status"], model.logo_presentation(held)["logo_tone"]), ("adverse", "rust"))
+        self.assertIn("3 °C colder", held["house_note"])
+        self.assertIsNone(snapshot(authority="alert", alert_sources=sources)["alert_airing"])
+        self.assertEqual(snapshot(authority="co")["status"], "co")
+        self.assertEqual(snapshot(now=1901)["cause"], "stale")
+        no_target = compare(temperature_band=None)[0]
+        self.assertEqual(no_target["rooms"][0]["status"], "uncertain")
+        self.assertEqual(no_target["rooms"][0]["caption"], "Temperature target unavailable")
+        self.assertEqual(no_target["caption"], no_target["rooms"][0]["caption"])
+        self.assertEqual(no_target["face_headline"], "Check temperature target")
+
+        outside = states["sensor.example_outside_temperature"]
+        for value, unit, expected in [(19, "°C", "conditional"), (18.9999999995, "°C", "adverse"),
+                                      (66.2, "°F", "conditional"), (66.1, "°F", "adverse")]:
+            with self.subTest(value=value, unit=unit):
+                outside.state = str(value)
+                outside.attributes["unit_of_measurement"] = unit
+                self.assertEqual(snapshot()["rooms"][0]["status"], expected)
+        states["sensor.example_cool_temperature"].state = "22.0000000005"
+        self.assertEqual(snapshot()["rooms"][0]["status"], "conditional")
+        indoor = states["sensor.example_cool_temperature"]
+        indoor.state, indoor.attributes["unit_of_measurement"] = "60.9", "°F"
+        outside.state = "55.5"  # Exactly 3 °C colder, even though both Celsius values recur.
+        self.assertEqual(snapshot()["rooms"][0]["status"], "conditional")
+        outside.state = "55.4999"
+        self.assertEqual(snapshot()["rooms"][0]["status"], "adverse")
+
     async def test_room_temperature_tradeoffs_and_localised_timing_evidence(self):
-        rows, states, compare = self.guidance_fixture((("study", 17, 68),))
+        rows, states, compare = self.guidance_fixture((("study", 17, 68),), outside=(16.5, 40))
         def room(**kwargs):
             return compare(**kwargs)[0]["rooms"][0]
         self.assertIn("May cool this room.", room()["airing_note"])
@@ -878,9 +934,9 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Could warm this room further.", room()["airing_note"])
         for row in rows:
             row["room"] = "Outdoor"
-        states["sensor.example_outside_temperature"].attributes["sampled_at"] = 580
+        states["sensor.example_outside_temperature"].attributes["sampled_at"] = 280
         self.assertEqual(room()["timing_details"],
-                         ["Sample times for room “Outdoor” and outdoors were 7 minutes apart (5-minute limit)."])
+                         ["Sample times for room “Outdoor” and outdoors were 12 minutes apart (10-minute limit)."])
         states["sensor.example_study_humidity"].state = "unavailable"
         states["sensor.example_study_temperature"].attributes["sampled_at"] = 100
         missing = room(now=1240)
@@ -890,7 +946,7 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("further", missing["airing_note"])
 
     async def test_guidance_room_projections_and_reported_values_have_separate_eligibility(self):
-        _, states, compare = self.guidance_fixture()
+        _, states, compare = self.guidance_fixture(outside=(5, 90))
         result, _ = compare()
         room = result["rooms"][0]
         self.assertEqual(result["temperature_band"], [18, 25])
@@ -900,7 +956,7 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("23.6 °C", room["options"]["warming"])
         self.assertIn("59.8% RH", room["options"]["warming"])
         self.assertIn("away from target", room["options"]["cooling"])
-        self.assertIn("past the target", room["options"]["airing"])
+        self.assertIn("Hold off on venting", room["options"]["airing"])
         self.assertIn("cool this room", room["thermal"])
 
         states["sensor.example_outside_temperature"].state = "35"
@@ -908,7 +964,7 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["rooms"][0]["equivalent"], [100, 100])
         self.assertIn("condensation possible", result["rooms"][0]["comparison"])
         for role in ("temperature", "humidity"):
-            states["sensor.example_outside_" + role].attributes["sampled_at"] = 699
+            states["sensor.example_outside_" + role].attributes["sampled_at"] = 399
         result, _ = compare()
         self.assertEqual(result["cause"], "alignment")
         self.assertEqual(result["rooms"][0]["indoor"], [21, 70])
