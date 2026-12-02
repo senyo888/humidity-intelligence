@@ -649,7 +649,8 @@ def evaluate(
             house_estimates.append(f"{room.label} · {estimate}.")
             airing = airing_effect(need, impact)
             airing_note = room_airing_note(status, direction, need)
-            cold_hold = status == "conditional" and cold_outdoor_hold(
+            # A confirmed moisture alert has its own room-specific drying advice below.
+            cold_hold = not gate and status == "conditional" and cold_outdoor_hold(
                 pair.temperature.exact_celsius, outdoor.temperature.exact_celsius, temperature_band)
             if cold_hold:
                 cold_holds += 1
@@ -678,7 +679,7 @@ def evaluate(
         if qualified_indoor and temperature_band:
             thermal += " Warming and cooling estimates assume unchanged water vapour. Air conditioning can also remove moisture."
         caption, source = CAPTIONS[gate or status], "Ventilation guidance · Indoor and outdoor moisture"
-        if cold_hold and not temperature_band and not gate:
+        if cold_hold and not temperature_band:
             caption = airing_note
         if gate == "alert":
             if helps_alert:
@@ -686,8 +687,7 @@ def evaluate(
             elif cause:
                 airing_note = room_gap_note(location, out_gaps or room_gaps)
             elif key in alert_rooms:
-                if not cold_hold:
-                    airing_note = "Venting is unlikely to help this alert"
+                airing_note = "Venting is unlikely to help this alert"
             else:
                 airing_note = "No confirmed venting benefit for this alert"
         elif gate:
@@ -705,7 +705,7 @@ def evaluate(
         room_reason = TEXT[gate or status]
         if not gate and cause:
             room_reason = evidence + " " + gap_action[cause]
-        elif not gate and cold_hold:
+        elif cold_hold:
             room_reason = airing
         clock_notes = timing_details(basis, now, display_names[key], (pair, room_gaps), (outdoor, out_gaps)) if gaps else []
         results.append({
@@ -802,7 +802,7 @@ def evaluate(
             frozenset({"lower"}): "Outdoor air holds less moisture than the air in each room. Whether that helps depends on the room’s humidity.",
             frozenset({"higher"}): "Outdoor air holds more moisture than the air in each room. Whether that helps depends on the room’s humidity.",
         }.get(frozenset(directions), "The moisture difference depends on the room.")
-    if whole and not gate and cold_holds:
+    if whole and cold_holds:
         if cold_holds == len(results):
             face_detail = "Colder outdoor air"
             if not temperature_band:

@@ -556,7 +556,7 @@ Explicit VOC index bindings live in an entry-local collection outside control te
 
 ## Outdoor moisture guidance
 
-Window advice is withheld for a room at or below its upper temperature target when outdoors is more than 3 °C colder. The qualified moisture comparison remains available. This also applies to corrective window advice during a moisture alert.
+Window advice is withheld for a room at or below its upper temperature target when outdoors is more than 3 °C colder. The qualified moisture comparison remains available. During a confirmed moisture alert, an affected room can receive brief venting advice whenever the qualified comparison supports drying, regardless of the temperature difference.
 
 An optional sensor observes one entry's registered outdoor temperature and relative
 humidity pair alongside its configured indoor room roles. Outdoor sources live in

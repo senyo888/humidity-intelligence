@@ -862,7 +862,7 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((room["equivalent"], room["direction"], room["status"]), ([35.1, 35.1], "overlap", "uncertain"))
         self.assertIn("about 35.1% RH", room["comparison"])
 
-    async def test_cold_outdoors_holds_window_advice_per_room_and_during_alerts(self):
+    async def test_cold_outdoors_holds_ordinary_advice_and_exempts_confirmed_alert_rooms(self):
         model = importlib.import_module(PACKAGE + ".outdoor.model")
         _, states, compare = self.guidance_fixture((("cool", 22, 70), ("warm", 23, 70)), outside=(18, 45))
         sources = [("humidity_danger", f"sensor.example_{name}_humidity", name) for name in ("cool", "warm")]
@@ -877,8 +877,8 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("3 °C colder", cool["options"]["airing"])
         self.assertEqual(model.logo_presentation(mixed)["logo_detail"], "warm")
         alert = snapshot(authority="alert", alert_sources=sources)
-        self.assertEqual([r["room"] for r in alert["alert_airing"]["rooms"]], ["warm"])
-        self.assertEqual(alert["rooms"][0]["airing_note"], cool["airing_note"])
+        self.assertEqual([r["room"] for r in alert["alert_airing"]["rooms"]], ["cool", "warm"])
+        self.assertEqual(alert["rooms"][0]["airing_note"], "Venting briefly may help")
         self.assertEqual(model.logo_presentation(alert)["logo_tone"], "red")
 
         states["sensor.example_warm_temperature"].state = "18"
@@ -889,8 +889,20 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(held["whole_house_qualified"])
         self.assertEqual((held["status"], model.logo_presentation(held)["logo_tone"]), ("adverse", "rust"))
         self.assertIn("3 °C colder", held["house_note"])
-        self.assertIsNone(snapshot(authority="alert", alert_sources=sources)["alert_airing"])
-        self.assertEqual(snapshot(authority="co")["status"], "co")
+        one_alert = snapshot(authority="alert", alert_sources=sources[:1])
+        self.assertEqual([r["room"] for r in one_alert["alert_airing"]["rooms"]], ["cool"])
+        self.assertEqual(one_alert["rooms"][1]["airing_note"], "No confirmed venting benefit for this alert")
+        cool_rh = states["sensor.example_cool_humidity"]
+        cool_rh.attributes["sampled_at"] = 399  # Fresh, but 601 seconds apart.
+        self.assertIsNone(snapshot(authority="alert", alert_sources=sources[:1])["alert_airing"])
+        cool_rh.attributes["sampled_at"] = 1000
+        cool_rh.state = "35"  # Outdoor drying would take this room further below its humidity target.
+        self.assertIsNone(snapshot(authority="alert", alert_sources=sources[:1])["alert_airing"])
+        cool_rh.state = "70"
+        self.assertIsNone(snapshot(authority="alert", alert_sources=sources, now=1901)["alert_airing"])
+        for higher_gate in ("co", "user_paused"):
+            self.assertIsNone(snapshot(authority=higher_gate, alert_sources=sources)["alert_airing"])
+        self.assertIsNone(snapshot(authority="alert", alert_sources=[])["alert_airing"])
         self.assertEqual(snapshot(now=1901)["cause"], "stale")
         no_target = compare(temperature_band=None)[0]
         self.assertEqual(no_target["rooms"][0]["status"], "uncertain")

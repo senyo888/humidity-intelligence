@@ -13,7 +13,7 @@ This project follows a practical changelog format for Home Assistant and HACS us
 - Ventilation advice flags when outdoor air could cool an already cold room or warm an already warm one. Room options lead with the warming and cooling conclusion within the configured temperature comfort band.
 - During a moisture alert, room details show whether venting could help or which readings HI is waiting for. Revision 53 uses **Window ventilation advised** when room humidity could benefit. The equipment reason identifies the response HI selected. Re-export the standalone mini-card to pick up the shared guidance panel. [Beta 4 notes](docs/releases/v2.2.0-beta.4.md)
 
-- Revision 54 gives the narrow-phone headline more space. HI withholds window recommendations when outdoors is more than 3 °C colder and the room is at or below its upper temperature target. Each room’s four readings may span up to 10 minutes and must still be no more than 15 minutes old.
+- Revision 54 gives the narrow-phone headline more space. HI holds ordinary window recommendations when outdoors is more than 3 °C colder and the room is at or below its upper temperature target. Corrective advice for a confirmed moisture alert is exempt from that temperature rule. Each room’s four readings may span up to 10 minutes and must still be no more than 15 minutes old.
 
 ## v2.2.0-beta.3 — V2.2 Beta 3 (unpublished candidate)
 

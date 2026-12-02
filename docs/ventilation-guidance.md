@@ -179,7 +179,7 @@ independently. A partial set of physical times and a partial set of reports cann
 be combined to qualify a room.
 
 Ventilation advice uses the reported measurements directly. Choose sensors you trust.
-When outdoors is more than 3 °C colder than a room, HI withholds a window recommendation unless the room is above the top of its temperature range. Exactly 3 °C is within the limit. HI checks each room separately, including rooms with a moisture alert.
+When outdoors is more than 3 °C colder than a room, HI withholds a window recommendation unless the room is above the top of its temperature range. Exactly 3 °C is within the limit. HI checks each room separately. During a moisture alert, the 3 °C rule is suspended for corrective advice in the affected room. HI can advise brief venting there if fresh, aligned readings support drying.
 
 HI estimates the outdoor relative humidity at the room’s temperature and compares
 it with the reported indoor humidity. If they match at the displayed precision
