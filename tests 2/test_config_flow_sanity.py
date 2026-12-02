@@ -1080,6 +1080,7 @@ def test_setup_zones_menu_offers_level_display_labels_before_zone_configuration(
     config_flow = _load_config_flow_module()
     flow = config_flow.HumidityIntelligenceConfigFlow()
     flow.hass = SimpleNamespace()
+    flow._telemetry = [{"entity_id": "sensor.example_temperature", "sensor_type": "temperature"}]
 
     result = asyncio.run(flow.async_step_zones())
 

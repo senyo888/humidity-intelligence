@@ -126,7 +126,8 @@
           "zone1": "Configure Zone 1",
           "zone2": "Configure Zone 2",
           "zones_done": "Continue to humidifiers",
-          "zones_back": "Back to temperature change settings"
+          "zones_back": "Back to temperature change settings",
+          "telemetry": "Back to Sensors"
         }
       },
       "level_labels": {
@@ -411,18 +412,26 @@
       },
       "ventilation_guidance": {
         "title": "Ventilation guidance",
-        "description": "See when opening a window or exterior door could bring room humidity closer to target. Select temperature and humidity from the same outdoor exposure. HI includes existing and future rooms unless excluded. HI checks that the four readings are recent and close together in time.\n\nKeep guidance settings returns to Sensors. Add your first indoor sensor or continue setup with your existing sensors.",
+        "description": "Select temperature and humidity from the same outdoor location. With these settings, {included} of {total} HI rooms inherit the outdoor readings. Future rooms are included automatically. Confirm whole-house coverage only if the location represents incoming air throughout the house.\n\nKeep guidance settings returns to Sensors. Add your first indoor sensor or continue setup with your existing sensors.",
         "data": {
           "action": "Action",
           "temperature": "Outdoor temperature",
           "humidity": "Outdoor relative humidity",
-          "representative": "This exposure represents outdoor air for the whole house",
-          "excluded_rooms": "Rooms to exclude",
-          "accept_replacements": "Accept replacement indoor sensors for guidance",
-          "system_effort_views": "Show system effort on"
+          "representative": "This exposure represents outdoor air for the whole house"
         },
-        "data_description": {
-          "system_effort_views": "Compare the past hour of humidity extraction requested by HI with run time reported by the mapped fan. Gaps show when readings were missing. Choose the cards where you want to see it, or clear both to hide it."
+        "sections": {
+          "show_advanced_options": {
+            "name": "Advanced settings",
+            "description": "Choose room exceptions, system effort displays or replacement indoor sensors.",
+            "data": {
+              "excluded_rooms": "Rooms to exclude",
+              "system_effort_views": "Show system effort on",
+              "accept_replacements": "Accept replacement indoor sensors for guidance"
+            },
+            "data_description": {
+              "system_effort_views": "Compare the past hour of humidity extraction requested by HI with run time reported by the mapped fan. Gaps show when readings were missing. Choose the cards where you want to see it, or clear both to hide it."
+            }
+          }
         }
       },
       "voc_index": {
@@ -439,6 +448,28 @@
           "entity_id": "Provider index sensor",
           "label": "Display label",
           "action": "Action"
+        }
+      },
+      "guidance_openings": {
+        "title": "Windows and exterior doors",
+        "description": "Add the openings you want to see in a room. A contact sensor is optional. Return to ventilation guidance to keep your edits.",
+        "data": {
+          "opening": "Opening"
+        }
+      },
+      "guidance_opening": {
+        "title": "Room opening",
+        "description": "Choose an included room and give the opening a name you recognise.",
+        "data": {
+          "action": "Action",
+          "room": "Room",
+          "name": "Opening name",
+          "kind": "Opening type",
+          "contact": "Contact sensor",
+          "commissioned": "I have verified that this contact reports opening, closing and loss of connection"
+        },
+        "data_description": {
+          "commissioned": "Choose this after testing the contact. HI can then suggest closing this opening after it observes it go from closed to open."
         }
       }
     },
@@ -457,7 +488,17 @@
       "voc_index_provider": "Choose an external provider index sensor.",
       "voc_index_unreadable_rows": "Some saved VOC index settings cannot be read. HI preserves them while you edit the available sources.",
       "voc_index_conflicting_rows": "This change would activate a conflicting saved source. HI kept the previous settings.",
-      "voc_index_label": "Enter a distinct display label of 1–80 printable characters."
+      "voc_index_label": "Enter a distinct display label of 1–80 printable characters.",
+      "humidity_range_invalid": "Enter both custom humidity limits within their allowed ranges, with the lower value below the upper value.",
+      "temperature_range_invalid": "Enter both custom temperature limits within their allowed ranges, with the lower value below the upper value.",
+      "profile_value_invalid": "Enter a finite number in the range shown.",
+      "presence_entities_required": "Choose at least one presence entity, or turn off presence conditions.",
+      "opening_room": "Choose an included room with a registered indoor temperature or humidity sensor.",
+      "opening_name": "Enter an opening name of 1 to 64 characters.",
+      "opening_duplicate_name": "Choose a distinct name for each opening in this room.",
+      "opening_contact": "Choose an available contact that is assigned to this opening only.",
+      "opening_position_required": "Wait for the selected contact to report Open or Closed, or leave reporting confirmation off.",
+      "opening_reconfirm": "The contact has changed. Confirm the reporting behaviour of the new contact, or leave the box clear."
     },
     "abort": {
       "user_cancelled": "Setup closed without saving."
@@ -936,18 +977,26 @@
       },
       "ventilation_guidance": {
         "title": "Ventilation guidance",
-        "description": "See when opening a window or exterior door could bring room humidity closer to target. Select temperature and humidity from the same outdoor exposure. HI includes existing and future rooms unless excluded. HI checks that the four readings are recent and close together in time.\n\nKeep guidance settings returns to Settings. Choose Save changes there to apply your edits.",
+        "description": "Select temperature and humidity from the same outdoor location. With these settings, {included} of {total} HI rooms inherit the outdoor readings. Future rooms are included automatically. Confirm whole-house coverage only if the location represents incoming air throughout the house.\n\nKeep guidance settings returns to Settings. Choose Save changes there to apply your edits.",
         "data": {
           "action": "Action",
           "temperature": "Outdoor temperature",
           "humidity": "Outdoor relative humidity",
-          "representative": "This exposure represents outdoor air for the whole house",
-          "excluded_rooms": "Rooms to exclude",
-          "accept_replacements": "Accept replacement indoor sensors for guidance",
-          "system_effort_views": "Show system effort on"
+          "representative": "This exposure represents outdoor air for the whole house"
         },
-        "data_description": {
-          "system_effort_views": "Compare the past hour of humidity extraction requested by HI with run time reported by the mapped fan. Gaps show when readings were missing. Choose the cards where you want to see it, or clear both to hide it."
+        "sections": {
+          "show_advanced_options": {
+            "name": "Advanced settings",
+            "description": "Choose room exceptions, system effort displays or replacement indoor sensors.",
+            "data": {
+              "excluded_rooms": "Rooms to exclude",
+              "system_effort_views": "Show system effort on",
+              "accept_replacements": "Accept replacement indoor sensors for guidance"
+            },
+            "data_description": {
+              "system_effort_views": "Compare the past hour of humidity extraction requested by HI with run time reported by the mapped fan. Gaps show when readings were missing. Choose the cards where you want to see it, or clear both to hide it."
+            }
+          }
         }
       },
       "voc_index": {
@@ -964,6 +1013,28 @@
           "entity_id": "Provider index sensor",
           "label": "Display label",
           "action": "Action"
+        }
+      },
+      "guidance_openings": {
+        "title": "Windows and exterior doors",
+        "description": "Add the openings you want to see in a room. A contact sensor is optional. Return to ventilation guidance to keep your edits.",
+        "data": {
+          "opening": "Opening"
+        }
+      },
+      "guidance_opening": {
+        "title": "Room opening",
+        "description": "Choose an included room and give the opening a name you recognise.",
+        "data": {
+          "action": "Action",
+          "room": "Room",
+          "name": "Opening name",
+          "kind": "Opening type",
+          "contact": "Contact sensor",
+          "commissioned": "I have verified that this contact reports opening, closing and loss of connection"
+        },
+        "data_description": {
+          "commissioned": "Choose this after testing the contact. HI can then suggest closing this opening after it observes it go from closed to open."
         }
       }
     },
@@ -1006,7 +1077,14 @@
       "confirm_zone_outputs": "Confirm the zone’s output selection before activating it.",
       "invalid_zone_threshold": "Enter a finite number in the range shown, or leave the field blank to keep its saved value.",
       "unrecognised_zone_thresholds": "HI cannot read the saved thresholds for this zone. Its threshold settings have been preserved.",
-      "unrecognised_zone_settings": "HI cannot read these zone settings. Their saved values have been preserved."
+      "unrecognised_zone_settings": "HI cannot read these zone settings. Their saved values have been preserved.",
+      "presence_entities_required": "Choose at least one presence entity, or turn off presence conditions.",
+      "opening_room": "Choose an included room with a registered indoor temperature or humidity sensor.",
+      "opening_name": "Enter an opening name of 1 to 64 characters.",
+      "opening_duplicate_name": "Choose a distinct name for each opening in this room.",
+      "opening_contact": "Choose an available contact that is assigned to this opening only.",
+      "opening_position_required": "Wait for the selected contact to report Open or Closed, or leave reporting confirmation off.",
+      "opening_reconfirm": "The contact has changed. Confirm the reporting behaviour of the new contact, or leave the box clear."
     },
     "abort": {
       "user_cancelled": "Options closed without saving."

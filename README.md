@@ -504,14 +504,14 @@ must be reviewable from tracked repository files.
 
 ## Current Release Highlights
 
-**V2.2 Beta 4** names the rooms where venting may help. Open **Whole house** for readings and temperature cautions, then select a room to see its evidence and compare warming, cooling or waiting. [Beta notes](docs/releases/v2.2.0-beta.4.md)
+**V2.2 Beta 5** shows how many rooms share your outdoor readings. Add optional contacts to see which window or exterior door you could close when venting would take a room away from target. [Beta notes](docs/releases/v2.2.0-beta.5.md)
 
 **v2.1.3 — Air Quality in Focus** is the current Stable release, published
 24 November 2026. Its revision-27 cards add per-monitor VOC readings and keep
 verified AQ averages visible when Diagnostics is unavailable.
 [Stable release and upgrade guidance](docs/releases/v2.1.3.md)
 
-Beta 4 exports **revision 54**, superseding 1–53. When updating an older card,
+Beta 5 exports **revision 55**, superseding 1–54. When updating an older card,
 run `refresh_ui`, export with `view_cards` or `dump_cards`, and replace the
 saved YAML for each layout.
 
@@ -820,10 +820,9 @@ CO emergency pressure. Details are in
 
 ## Release Notes
 
-### v2.2.0-beta.4 — V2.2 Beta 4 (Unpublished candidate)
+### v2.2.0-beta.5 — V2.2 Beta 5 (Unpublished candidate)
 
-Mobile and Tablet name the rooms under the guidance logo. The Whole house table shows what venting could do in each room. Tap a room name to see which reading is holding up the comparison. The full guidance panel on all three cards leads with the room’s warming and cooling conclusion.
-[Beta notes and card compatibility](docs/releases/v2.2.0-beta.4.md)
+Ventilation settings show room coverage and keep advanced choices when you save. Room details can show several named windows and exterior doors. A confirmed open contact can prompt a resident to close that opening when the room’s readings support it. [Beta notes and card compatibility](docs/releases/v2.2.0-beta.5.md)
 
 ### v2.1.3 — Air Quality in Focus (Current Stable)
 
@@ -845,6 +844,11 @@ and Tablet cards at **revision 26 or earlier**, including cards from the final R
 under Previous Releases; CHANGELOG.md retains the complete detailed history. -->
 <details>
 <summary>Previous Releases</summary>
+
+### v2.2.0-beta.4 — V2.2 Beta 4 (Earlier unpublished candidate)
+
+Mobile and Tablet name the rooms under the guidance logo. The Whole house table shows what venting could do in each room. Tap a room name to see which reading is holding up the comparison. The full guidance panel on all three cards leads with the room’s warming and cooling conclusion.
+[Beta notes and card compatibility](docs/releases/v2.2.0-beta.4.md)
 
 ### v2.2.0-beta.3 — V2.2 Beta 3 (Earlier unpublished candidate)
 

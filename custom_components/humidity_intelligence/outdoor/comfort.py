@@ -5,6 +5,8 @@ from fractions import Fraction
 
 from .physics import displayed_rh, finite, rh_at_temperature
 
+OUTDOOR_TEMPERATURE_GAP_C = {"cold": 3, "hot": 2}
+
 
 def band_position(value, band):
     if value < band[0]:
@@ -21,6 +23,9 @@ def humidity_path(room, outdoor, band, change):
     destination = band_position(equivalent, band)
     if change == "overlap":
         impact = "steady" if need == "in" else "uncertain"
+    elif need == "in" and change == "lower" and destination == "low":
+        near_minimum = Fraction(str(room.humidity.value)) <= Fraction(str(band[0])) + 3
+        impact = "away" if near_minimum and displayed_rh(equivalent) < band[0] else "steady"
     elif need == "in":
         impact = "steady" if destination == "in" else "away"
     elif change != ("higher" if need == "low" else "lower"):
@@ -41,9 +46,30 @@ def incoming_estimate(room, equivalent):
     return f"At {room.temperature.value:g} °C, incoming air would be {rh}"
 
 
-def cold_outdoor_hold(indoor, outside, temp_band):
-    """Withhold otherwise favourable advice unless the room is above its target."""
-    return indoor - outside > 3 and (not temp_band or indoor <= Fraction(str(temp_band[1])))
+def outdoor_temperature_risk(indoor, outside, temp_band):
+    """Identify incoming air that could worsen temperature at either comfort limit."""
+    difference = outside - indoor
+    side = "cold" if difference < 0 else "hot"
+    if abs(difference) <= OUTDOOR_TEMPERATURE_GAP_C[side]:
+        return None
+    if not temp_band:
+        return side
+    low, high = (Fraction(str(limit)) for limit in temp_band)
+    if side == "cold" and indoor <= min(low + Fraction(1, 2), high):
+        return side
+    if side == "hot" and indoor >= max(high - Fraction(1, 2), low):
+        return side
+    return None
+
+
+def temperature_hold_text(side, band, *, whole_house=False):
+    direction = "colder" if side == "cold" else "warmer"
+    difference = f"more than {OUTDOOR_TEMPERATURE_GAP_C[side]} °C {direction}"
+    if not band:
+        return f"Outdoors is {difference}. HI needs the room’s temperature target before advising ventilation."
+    location = "every room is" if whole_house else "this room is"
+    edge = f"near or below its {band[0]:g} °C minimum" if side == "cold" else f"near or above its {band[1]:g} °C maximum"
+    return f"Hold off on venting. Outdoors is {difference}, and {location} {edge}."
 
 
 def airing_temperature_caution(room, outdoor, temp_band):
@@ -83,7 +109,7 @@ def airing_effect(need, impact):
         effect = ("Outdoor air could add moisture to this dry room." if need == "low"
                   else "Outdoor air could help this humid room dry.")
         overshoot = " Keeping a window open could take humidity past the target." if impact == "past" else ""
-        return effect + overshoot + " Outdoor air quality and opening conditions are unmonitored."
+        return effect + overshoot + " Outdoor air quality and rain exposure are unmonitored."
     if impact == "away":
         return {"low": "Outdoor air could dry this room further.",
                 "high": "Outdoor air could raise humidity further."}.get(

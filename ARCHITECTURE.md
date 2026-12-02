@@ -556,7 +556,9 @@ Explicit VOC index bindings live in an entry-local collection outside control te
 
 ## Outdoor moisture guidance
 
-Window advice is withheld for a room at or below its upper temperature target when outdoors is more than 3 °C colder. The qualified moisture comparison remains available. During a confirmed moisture alert, an affected room can receive brief venting advice whenever the qualified comparison supports drying, regardless of the temperature difference.
+HI withholds otherwise favourable routine window advice when outdoors is more than 3 °C colder and the room is below its temperature target or within 0.5 °C of the lower limit inside the band. The equivalent upper-limit check holds advice when outdoors is more than 2 °C warmer and the room is within 0.5 °C of its maximum or already above target. An in-range drying warning needs a room within three percentage points of the humidity floor and incoming RH below that floor at the displayed precision. The qualified moisture comparison remains available. During a confirmed moisture alert, an affected room can receive brief venting advice whenever the qualified comparison supports drying, regardless of the temperature difference.
+
+Named windows and exterior doors are optional room observations. A contact binds to a registered provider and an explicitly assigned HI room. After commissioning, the observer needs a closed-to-open transition while continuously available. A restart or loss of observation clears this evidence. Only an adverse, qualified room comparison can add a named closing suggestion. Contacts have no output or lane authority.
 
 An optional sensor observes one entry's registered outdoor temperature and relative
 humidity pair alongside its configured indoor room roles. Outdoor sources live in

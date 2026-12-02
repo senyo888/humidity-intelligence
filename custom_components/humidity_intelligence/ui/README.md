@@ -1,8 +1,8 @@
 # Humidity Intelligence V2 UI
 
-V2.2 Beta 4 exports Mobile and Tablet at revision **54**, with stamp schema
+V2.2 Beta 5 exports Mobile and Tablet at revision **55**, with stamp schema
 **1** and generator contract **1**. The logo shows **Target humidity** with the profile and percentage range. The second logo line appears when there is a useful detail to show. The logo reflects active alerts
-and qualified room advice. To update saved cards at revision 53 or earlier,
+and qualified room advice. To update saved cards at revision 54 or earlier,
 refresh the mappings, export each layout and replace the complete saved card.
 When guidance is enabled, the `ventilation_mini` export shares the same pause
 and alert messages. Its logo opens the compact graph and its body opens full guidance.

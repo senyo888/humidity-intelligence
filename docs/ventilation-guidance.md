@@ -6,13 +6,21 @@ humidity from one co-located outdoor instrument. Confirm whole-house coverage
 only if that exposure represents the incoming air for the whole house.
 
 HI includes existing and future rooms from your indoor mappings. Select any
-exceptions under **Rooms to exclude**. On an existing installation, choose
+exceptions under **Advanced settings → Rooms to exclude**. The form shows how many rooms inherit the outdoor readings. On an existing installation, choose
 **Keep guidance settings**, then **Save changes** on the main Settings page.
 During first setup, keeping guidance returns to Sensors. Add your first indoor
 sensor if needed, then continue the setup wizard. If you open **Add sensor**
 by mistake, **Back to Sensors without adding** keeps earlier edits in the
 session. The guidance form's Back action discards that form's edits. To turn
 guidance off, choose **Turn off ventilation guidance**, then **Save changes**.
+
+## Room openings and contacts
+
+In **Ventilation guidance**, choose **Set up windows and exterior doors**, then **Add an opening**. Pick the room, name the opening and choose **Window** or **Exterior door**. Each opening can have its own registered binary contact. Choose **No sensor** if you only want to show the name. Return to ventilation guidance and choose **Keep guidance settings**. In Settings, finish with **Save changes**.
+
+To enable closing advice, first check that Home Assistant reports both positions and shows the contact as unavailable when it loses connection. Confirm the reporting option for that opening. In the guidance panel, choose the room and open **Compare room options**. For example, if the window is open and the door is closed, only the window can show **Consider closing**. Each suggestion uses that room’s qualified humidity and temperature advice.
+
+An open contact seen at startup or after reconnection shows **Open · unconfirmed** until HI sees the opening close and open again. A contact that stays connected can remain confirmed while the opening stays open. After replacing the contact, select and verify the replacement in Settings. Room humidity guidance also works when you have no contacts.
 
 ## Reading the dashboard
 
@@ -32,13 +40,13 @@ rooms if a different room loses its readings.
 The Mobile and Tablet panels use the slate-blue HI dashboard palette. The target graph uses a solid blue indoor marker and a grey or amber outdoor ring. The mini-card and its dialogs keep their teal palette.
 
 An active HI alert turns the logo the same red as the alert chips, dashboard badges and alert history. Otherwise, the first applicable colour
-in the table wins. Gold and rust name the rooms that share the highlighted advice. In **Whole house**, each row shows a room’s temperature, relative humidity and what opening a window could do. A **Last reported** label identifies room values that still need fresh evidence. Tap the room name to open its **Calculation and sample evidence**. When outdoor air could push a room at or beyond a temperature limit further from comfort, the Venting column explains the risk. **Compare room options** leads with the conclusion and gives warming and cooling estimates within the active comfort band.
+in the table wins. Gold and rust name the rooms that share the highlighted advice. In **Whole house**, each row shows a room’s temperature, relative humidity and what opening a window could do. A **Last reported** label identifies room values that still need fresh evidence. Tap the room name to open its **Calculation and sample evidence**. The Venting column flags when outdoor air could make a room near its minimum too cold or a room near its maximum too hot. **Compare room options** leads with the conclusion and gives warming and cooling estimates within the active comfort band.
 
 | Colour | What the qualified readings say |
 | --- | --- |
 | Gold | **Window ventilation advised** means opening windows could move humidity towards target. Check outdoor conditions. |
 | Blue | **Venting can wait** means humidity is on target. |
-| Rust | **Hold off on venting** means venting could move humidity away from target or cool the room too much. |
+| Rust | **Hold off on venting** means outdoor air could move humidity away from target, cool the room too much, or make it too hot. |
 | Frosted grey | HI is waiting for a clear comparison or a current control decision. |
 
 When room advice differs or house coverage is incomplete, a gold logo directs you to the room breakdown. Select a room to see its window advice. The Whole house window-opening reminder appears when the readings support ventilation throughout the house.
@@ -73,8 +81,7 @@ outdoor relative humidity is high. A dry room may benefit from air containing
 more moisture. The dialog compares venting, warming, cooling and waiting against the active bands.
 Open **Outdoor moisture** for the expected RH of incoming air at room temperature.
 Indoor PM2.5 uses the room's mapped particle readings, or the available complete
-set of mapped sensors for the house. Outdoor particles, rain and opening position
-are unmonitored.
+set of mapped sensors for the house. Outdoor particles and rain exposure are unmonitored. Opening position is available for mapped contacts.
 An incomplete pair, similar indoor and outdoor moisture levels, mixed room needs, or a missing
 house average has its own explanation.
 
@@ -179,11 +186,28 @@ independently. A partial set of physical times and a partial set of reports cann
 be combined to qualify a room.
 
 Ventilation advice uses the reported measurements directly. Choose sensors you trust.
-When outdoors is more than 3 °C colder than a room, HI withholds a window recommendation unless the room is above the top of its temperature range. Exactly 3 °C is within the limit. HI checks each room separately. During a moisture alert, the 3 °C rule is suspended for corrective advice in the affected room. HI can advise brief venting there if fresh, aligned readings support drying.
+
+When venting could help humidity, HI checks the measured room temperature against its comfort band before giving ordinary window advice.
+
+| Room warning | Outdoor compared with the room | Measured room temperature |
+| --- | --- | --- |
+| **Outdoor air is too hot** | More than 2 °C warmer | Within the top 0.5 °C of the band or already above it |
+| **Outdoor air is too cold** | More than 3 °C colder | Within the bottom 0.5 °C of the band or already below it |
+
+For a 20–21 °C band with outdoors at 23 °C, HI shows the hot warning at 20.5 °C indoors. At 20.4 °C, humidity can guide the advice. A room already above target still needs the outdoor difference to exceed 2 °C. At exactly 2 °C warmer or 3 °C colder, the temperature check alone allows venting advice.
+
+During a confirmed moisture alert, HI can still suggest brief venting in the affected room when fresh, aligned readings support drying. The logo stays red. HI asks you to recheck humidity afterward. When the room and outdoor temperatures meet either warning condition above, it asks you to recheck temperature as well.
 
 HI estimates the outdoor relative humidity at the room’s temperature and compares
 it with the reported indoor humidity. If they match at the displayed precision
 of 0.1 percentage point, there is no clear drying or moistening benefit.
+For a room already in range, **Could get too dry** applies only within three
+percentage points of the lower humidity target and when the incoming-air estimate
+at room temperature is below that target after rounding to 0.1 percentage point.
+With a 49–60% target and incoming air
+equivalent to 40%, a room at 52% gets the warning. At 55%, venting can wait.
+The incoming-air estimate remains visible in both cases. A room already below
+target can still get drier, and a room above target can benefit from brief venting.
 The device registry can identify two measurements from the same device as a pair.
 
 An HA update timestamp alone cannot qualify a physical sample. A provider

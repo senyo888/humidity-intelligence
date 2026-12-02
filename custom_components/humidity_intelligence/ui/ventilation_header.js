@@ -1,12 +1,12 @@
 /* Embedded in the enabled V2 layout. The sensor owns every advisory decision. */
-const tag = 'hi-ventilation-header-v28';
+const tag = 'hi-ventilation-header-v29';
 if (!customElements.get(tag)) {
   __HI_HISTORY__
   customElements.define(tag, class extends HTMLElement {
     // button-card recompiles the outer expression on each update. Keep the Lit
     // template site stable so a live observation preserves the open room dialog.
     static view(hass, feed, mode) {
-      return html`<hi-ventilation-header-v28 data-hi-dashboard .connection=${hass.connection} .frame=${{hass,feed,mode}}></hi-ventilation-header-v28>`;
+      return html`<hi-ventilation-header-v29 data-hi-dashboard .connection=${hass.connection} .frame=${{hass,feed,mode}}></hi-ventilation-header-v29>`;
     }
     get effortView() { return "full"; }
     get targetRangeLabel() {
@@ -525,7 +525,16 @@ if (!customElements.get(tag)) {
       f.options.hidden = !room || gated;
       if (room) {
         for (const key of ['airing','warming','cooling','waiting']) f[key].textContent = room.options?.[key] || room.reason;
-        f.opening.textContent = 'Opening position and rain exposure are unmonitored.';
+        const positions = {closed:'Closed', open_confirmed:'Open', open_unconfirmed:'Open · unconfirmed',
+          unavailable:'Contact unavailable', no_sensor:'No sensor', check_mapping:'Check opening settings'};
+        const openings = Array.isArray(room.openings) ? room.openings : [];
+        f.opening.replaceChildren(...openings.map(opening => {
+          const line = document.createElement('div');
+          line.textContent = opening.name + ' · ' + (positions[opening.position] || 'Position unavailable');
+          if (opening.suggest_close === true) line.textContent += ' · Consider closing';
+          return line;
+        }));
+        if (!openings.length) f.opening.textContent = 'No opening contacts configured for this room.';
       }
       f.coverage.textContent = Number.isInteger(data?.qualified_rooms) ?
         data.qualified_rooms + ' of ' + data.included_rooms + ' included rooms qualified' +

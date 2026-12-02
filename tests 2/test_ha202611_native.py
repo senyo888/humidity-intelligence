@@ -178,17 +178,224 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
         options, _ = self.options()
         for flow in (setup, options):
             form = await flow.async_step_ventilation_guidance()
-            field = next(key for key in form["data_schema"].schema if str(key) == config.EFFORT_VIEWS)
+            field = next(key for key in form["data_schema"].schema["show_advanced_options"].schema.schema if str(key) == config.EFFORT_VIEWS)
             self.assertEqual(field.default(), ["full"])
             self.assertNotIn("use_ha_report_times", {str(key) for key in form["data_schema"].schema})
             for choice in (["full", "mini"], ["mini"], [], ["full"]):
-                await flow.async_step_ventilation_guidance({"action": "save", **station, config.EFFORT_VIEWS: choice})
+                await flow.async_step_ventilation_guidance({"action": "save", **station, "show_advanced_options": {config.EFFORT_VIEWS: choice}})
                 effective, _, _ = flow._sensor_editor_context()
                 self.assertEqual(config.system_effort_views(effective[config.SECTION]), choice)
                 self.assertEqual(effective[config.SECTION]["temperature"], providers["temperature"].id)
                 form = await flow.async_step_ventilation_guidance()
-                field = next(key for key in form["data_schema"].schema if str(key) == config.EFFORT_VIEWS)
+                field = next(key for key in form["data_schema"].schema["show_advanced_options"].schema.schema if str(key) == config.EFFORT_VIEWS)
                 self.assertEqual(field.default(), choice)
+
+    async def test_guidance_opening_editor_stages_changes_and_preserves_advanced_choices(self):
+        config = importlib.import_module(PACKAGE + ".outdoor.config")
+        openings = importlib.import_module(PACKAGE + ".outdoor.openings")
+        registry = er.async_get(self.hass)
+        station = {role: registry.async_get_or_create("sensor", "example", "outside_" + role, original_device_class=role)
+                   for role in ("temperature", "humidity")}
+        station_form = {role: record.entity_id for role, record in station.items()}
+        contacts = [registry.async_get_or_create("binary_sensor", "example", kind, original_device_class=kind)
+                    for kind in ("window", "door")]
+        for record in contacts:
+            self.hass.states.async_set(record.entity_id, "off")
+        rows = []
+        for room in ("First", "Second"):
+            record = registry.async_get_or_create("sensor", "example", room.lower(), original_device_class="humidity")
+            rows.append({"room": room, "sensor_type": "humidity", "entity_id": record.entity_id})
+        room, excluded = config.inventory(rows)
+        setup = flow_module.HumidityIntelligenceConfigFlow()
+        setup.hass = self.hass
+        options, _ = self.options()
+        for flow in (setup, options):
+            _, pending, _ = flow._sensor_editor_context()
+            pending["telemetry"] = rows
+            native = await flow.async_step_ventilation_guidance()
+            def submit(form, values):
+                return form["data_schema"](values)
+            self.assertEqual(native["description_placeholders"], {"included": "2", "total": "2"})
+            await flow.async_step_ventilation_guidance(submit(native, {
+                **station_form, "representative": True, "show_advanced_options": {
+                    config.EXCLUDED: [excluded], config.EFFORT_VIEWS: ["mini"]}}))
+            # An outdated replacement approval must never trap the user on a hidden field.
+            stale = await flow.async_step_ventilation_guidance({**station_form, "show_advanced_options": {
+                "accept_replacements": ["removed-registration"]}})
+            self.assertIn("guidance_replacement", stale["errors"].values())
+            await flow.async_step_ventilation_guidance(submit(stale, station_form))
+            saved = copy.deepcopy(pending[config.SECTION])
+            form = await flow.async_step_ventilation_guidance()
+            self.assertEqual(form["description_placeholders"]["included"], "1")
+            invalid = await flow.async_step_ventilation_guidance(submit(form, {
+                "humidity": station_form["temperature"], "show_advanced_options": {
+                    config.EXCLUDED: [], config.EFFORT_VIEWS: []}}))
+            self.assertIn("humidity", invalid["errors"])
+            self.assertEqual(invalid["description_placeholders"]["included"], "2")
+            await flow.async_step_ventilation_guidance(submit(invalid, station_form))
+            self.assertEqual(pending[config.SECTION][config.EXCLUDED], [])
+            self.assertEqual(pending[config.SECTION][config.EFFORT_VIEWS], [])
+            pending[config.SECTION] = saved
+            form = await flow.async_step_ventilation_guidance()
+            await flow.async_step_ventilation_guidance(submit(form, {"action": "openings"}))
+            window = {"action": "save", "room": room, "name": "Side window", "kind": "window",
+                      "contact": contacts[0].id, "commissioned": True}
+            await flow.async_step_guidance_openings({"opening": "add"})
+            await flow.async_step_guidance_opening(window)
+            await flow.async_step_guidance_openings({"opening": "add"})
+            errors = (await flow.async_step_guidance_opening({**window, "name": " side  WINDOW "}))["errors"]
+            self.assertEqual(set(errors), {"name", "contact"})
+            await flow.async_step_guidance_opening({**window, "name": "Exterior door", "kind": "door", "contact": contacts[1].id})
+            await flow.async_step_guidance_openings({"opening": "add"})
+            await flow.async_step_guidance_opening({**window, "name": "Upper window", "contact": "none"})
+            back = await flow.async_step_guidance_openings({"opening": "back"})
+            self.assertEqual(pending[config.SECTION], saved)
+            await flow.async_step_ventilation_guidance(submit(back, {}))
+            settings = pending[config.SECTION]
+            self.assertEqual(settings[config.EXCLUDED], [excluded])
+            self.assertEqual(settings[config.EFFORT_VIEWS], ["mini"])
+            self.assertTrue(settings["representative"])
+            stored = copy.deepcopy(settings[openings.OPENINGS])
+            self.assertEqual([item["contact"] for item in stored], [contacts[0].id, contacts[1].id, None])
+            self.assertFalse(stored[-1]["commissioned"])
+            await flow.async_step_ventilation_guidance({"action": "openings", **station_form})
+            await flow.async_step_guidance_openings({"opening": "0"})
+            await flow.async_step_guidance_opening({**window, "commissioned": False})
+            registry.async_update_entity(contacts[0].entity_id, disabled_by=er.RegistryEntryDisabler.USER)
+            await flow.async_step_guidance_openings({"opening": "0"})
+            invalid = await flow.async_step_guidance_opening(window)
+            self.assertEqual(invalid["errors"].get("commissioned"), "opening_position_required")
+            registry.async_update_entity(contacts[0].entity_id, disabled_by=None)
+            await flow.async_step_guidance_opening({"action": "back"})
+            await flow.async_step_guidance_openings({"opening": "back"})
+            await flow.async_step_ventilation_guidance({"action": "back"})
+            await flow.async_step_ventilation_guidance({"action": "openings", **station_form,
+                                                       "show_advanced_options": {config.EXCLUDED: [room, excluded]}})
+            menu = await flow.async_step_guidance_openings()
+            picker = menu["data_schema"].schema["opening"]
+            self.assertNotIn("add", [item["value"] for item in picker.config["options"]])
+            form = await flow.async_step_guidance_openings({"opening": "0"})
+            self.assertNotIn("save", [item["value"] for item in form["data_schema"].schema["action"].config["options"]])
+            await flow.async_step_guidance_opening({"action": "remove"})
+            await flow.async_step_guidance_openings({"opening": "back"})
+            await flow.async_step_ventilation_guidance({"action": "back"})
+            self.assertEqual(pending[config.SECTION][openings.OPENINGS], stored)
+            self.assertEqual(pending[config.SECTION][config.EXCLUDED], [excluded])
+
+    async def test_opening_events_require_qualified_room_and_continuously_observed_contact(self):
+        from types import MappingProxyType
+        from unittest.mock import patch
+        from homeassistant.config_entries import ConfigEntry
+        from homeassistant.util import dt as dt_util
+
+        guidance = importlib.import_module(PACKAGE + ".outdoor.sensor")
+        openings = importlib.import_module(PACKAGE + ".outdoor.openings")
+        privacy = importlib.import_module(PACKAGE + ".helpers.diagnostics_redaction")
+        registry = er.async_get(self.hass)
+        now = dt_util.utcnow().timestamp()
+        settings = {"representative": True, "indoor_registry_ids": {}}
+        telemetry = []
+        for place, humidity in (("inside", 35), ("outside", 25)):
+            for role, value, unit in (("temperature", 21, "°C"), ("humidity", humidity, "%")):
+                record = registry.async_get_or_create("sensor", "example", place + role, original_device_class=role)
+                self.hass.states.async_set(record.entity_id, str(value), {"device_class": role, "unit_of_measurement": unit,
+                     "sample_exposure": place, "sampled_at": now})
+                if place == "outside":
+                    settings[role] = record.id
+                else:
+                    telemetry.append({"room": "Example", "sensor_type": role, "entity_id": record.entity_id})
+                    settings["indoor_registry_ids"][record.entity_id] = record.id
+        room = next(iter(guidance.inventory(telemetry)))
+        door, window = [registry.async_get_or_create("binary_sensor", "example", kind, original_device_class=kind)
+                        for kind in ("door", "window")]
+        base = {"room": room, "room_sources": list(settings["indoor_registry_ids"].values()), "kind": "window"}
+        settings[openings.OPENINGS] = [
+            {**base, "name": "Side window", "contact": window.id, "contact_identity": openings.contact_identity(window), "commissioned": True},
+            {**base, "name": "Exterior door", "kind": "door", "contact": door.id, "contact_identity": openings.contact_identity(door), "commissioned": True},
+            {**base, "name": "Upper window", "contact": None},
+        ]
+        self.assertNotIn("Side window", str(privacy.redact_diagnostics_payload(settings)))
+        entry = ConfigEntry(domain=guidance.DOMAIN, version=1, minor_version=1, title="Example", source="user", unique_id=None,
+                            discovery_keys=MappingProxyType({}), subentries_data=[],
+                            data={"telemetry": telemetry, "target_profile": "winter", "alert_only_mode": True,
+                                  "ventilation_guidance": settings}, options={})
+        self.hass.config_entries._entries[entry.entry_id] = entry
+        reason = {"schema": "hi.reason.v1", "locale": "en", "family": "normal", "variant": "alert_only_monitoring",
+                  "attention": "neutral", "truncated": False, "headline": "Monitoring",
+                  "lines": [{"role": "why", "scope": "system", "code": "normal.alert_only_monitoring",
+                             "truth": "observed", "text": "Monitoring."}]}
+        runtime = {"automation_engine": SimpleNamespace(guidance_sources=set(), guidance_decision_is_current=lambda: True),
+                   "runtime_mode": "normal", "runtime_display_reason": reason}
+        self.hass.data.setdefault(guidance.DOMAIN, {})[entry.entry_id] = runtime
+        native = {}
+        for key, value in (("co", "off"), ("mode", "normal"), ("reason", "Monitoring")):
+            domain, suffix = guidance.NATIVE[key]
+            record = registry.async_get_or_create(domain, guidance.DOMAIN, f"hi_{entry.entry_id}_{suffix}", config_entry=entry)
+            native[key] = record.entity_id
+            self.hass.states.async_set(record.entity_id, value, {"display_reason": reason} if key == "reason" else {})
+        self.hass.states.async_set(window.entity_id, "on")
+        self.hass.states.async_set(door.entity_id, "off")
+        await self.hass.async_block_till_done()
+        observer = guidance.VentilationGuidance(entry, "example_guidance", settings)
+        observer.hass, observer.entity_id = self.hass, "sensor.example_guidance"
+        self.addAsyncCleanup(observer.async_will_remove_from_hass)
+
+        def result():
+            return observer.extra_state_attributes["rooms"][0]
+        def positions():
+            return [item["position"] for item in result()["openings"]]
+        def prompts():
+            return [item["name"] for item in result()["openings"] if item["suggest_close"]]
+        async def report(entity_id, value, attributes=None):
+            self.hass.states.async_set(entity_id, value, attributes or {})
+            await self.hass.async_block_till_done()
+
+        with patch.object(observer, "async_write_ha_state"), patch.object(observer, "async_on_remove", side_effect=self.addCleanup):
+            await observer.async_added_to_hass()
+            self.assertEqual(result()["status"], "adverse", result()["reason"])
+            self.assertEqual(positions(), ["open_unconfirmed", "closed", "no_sensor"])
+            await report(door.entity_id, "on")
+            self.assertEqual(prompts(), ["Exterior door"])
+            observer._refresh()
+            self.assertEqual(prompts(), ["Exterior door"])
+            for lost, attrs in (("unavailable", {}), ("on", {"restored": True}), ("on", {"assumed_state": True}),
+                               ("on", {"device_class": ["door"]})):
+                await report(door.entity_id, lost, attrs)
+                self.assertFalse(prompts())
+                await report(door.entity_id, "on")
+                self.assertEqual(positions()[1], "open_unconfirmed")
+                await report(door.entity_id, "off")
+                await report(door.entity_id, "on")
+                self.assertEqual(prompts(), ["Exterior door"])
+            await report(native["co"], "on")
+            self.assertFalse(prompts())
+            await report(native["co"], "off")
+            outdoor = registry.async_get(settings["humidity"]).entity_id
+            sample = dict(self.hass.states.get(outdoor).attributes)
+            await report(outdoor, "25", {**sample, "sampled_at": now - 901})
+            self.assertFalse(prompts())
+            await report(outdoor, "50", sample)
+            self.assertEqual(result()["status"], "conditional")
+            self.assertFalse(prompts())
+            await report(outdoor, "25", sample)
+            self.assertEqual(prompts(), ["Exterior door"])
+            registry.async_update_entity(door.entity_id, new_unique_id="replacement")
+            await self.hass.async_block_till_done()
+            self.assertEqual(positions()[1], "check_mapping")
+            self.assertFalse(prompts())
+            renamed = registry.async_update_entity(window.entity_id, new_entity_id="binary_sensor.example_renamed")
+            await self.hass.async_block_till_done()
+            await report(renamed.entity_id, "on")
+            self.assertEqual(positions()[0], "open_unconfirmed")
+            await report(renamed.entity_id, "off")
+            await report(renamed.entity_id, "on")
+            self.assertEqual(prompts(), ["Side window"])
+            registry.async_remove(renamed.entity_id)
+            registry.async_get_or_create("binary_sensor", "example", "another", suggested_object_id="example_renamed",
+                                         original_device_class="window")
+            await self.hass.async_block_till_done()
+            self.assertFalse(prompts())
+            self.assertEqual(positions()[0], "unavailable")
 
     def guidance_fixture(self, rooms=(("a", 21, 70), ("b", 21, 38)), *, outside=(18, 38)):
         model = importlib.import_module(PACKAGE + ".outdoor.model")
@@ -862,9 +1069,34 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((room["equivalent"], room["direction"], room["status"]), ([35.1, 35.1], "overlap", "uncertain"))
         self.assertIn("about 35.1% RH", room["comparison"])
 
+    async def test_in_range_dry_warning_uses_room_proximity_and_incoming_air(self):
+        model = importlib.import_module(PACKAGE + ".outdoor.model")
+        _, states, compare = self.guidance_fixture((("example", 21, 52),), outside=(21, 40))
+        for current, incoming, note, tone in [
+            (48, 40, "Could get even drier", "rust"),
+            (49, 40, "Could get too dry", "rust"),
+            (52, 40, "Could get too dry", "rust"),
+            (52.1, 40, "Already in target", "blue"),
+            (55, 40, "Already in target", "blue"),
+            (52, 49, "Already in target", "blue"),
+            (52, 48.99, "Already in target", "blue"),
+            (52, 50, "Already in target", "blue"),
+            (65, 40, "May bring down humidity", "gold"),
+            (48, 55, "May bring up humidity", "gold"),
+            (55, 70, "Could get too damp", "rust"),
+        ]:
+            with self.subTest(current=current, incoming=incoming):
+                states["sensor.example_example_humidity"].state = str(current)
+                states["sensor.example_outside_humidity"].state = str(incoming)
+                result, _ = compare()
+                row, = result["rooms"]
+                self.assertEqual(row["equivalent"], [round(incoming, 1)] * 2)
+                self.assertEqual(row["airing_note"], note)
+                self.assertEqual(model.logo_presentation(result)["logo_tone"], tone)
+
     async def test_cold_outdoors_holds_ordinary_advice_and_exempts_confirmed_alert_rooms(self):
         model = importlib.import_module(PACKAGE + ".outdoor.model")
-        _, states, compare = self.guidance_fixture((("cool", 22, 70), ("warm", 23, 70)), outside=(18, 45))
+        _, states, compare = self.guidance_fixture((("cool", 19.5, 70), ("warm", 20, 70)), outside=(15, 45))
         sources = [("humidity_danger", f"sensor.example_{name}_humidity", name) for name in ("cool", "warm")]
         def snapshot(**kwargs):
             return compare(temperature_band=(19, 22), **kwargs)[0]
@@ -879,16 +1111,20 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
         alert = snapshot(authority="alert", alert_sources=sources)
         self.assertEqual([r["room"] for r in alert["alert_airing"]["rooms"]], ["cool", "warm"])
         self.assertEqual(alert["rooms"][0]["airing_note"], "Venting briefly may help")
+        self.assertIn("This could cool the room.", alert["alert_airing"]["rooms"][0]["text"])
+        self.assertIn("Recheck temperature and humidity", alert["alert_airing"]["rooms"][0]["text"])
+        self.assertIn("Recheck humidity", alert["alert_airing"]["rooms"][1]["text"])
         self.assertEqual(model.logo_presentation(alert)["logo_tone"], "red")
 
-        states["sensor.example_warm_temperature"].state = "18"
+        states["sensor.example_warm_temperature"].state = "15"
         same_as_outdoors = snapshot()
         self.assertEqual(model.logo_presentation(same_as_outdoors)["logo_detail"], "warm")
-        states["sensor.example_warm_temperature"].state = "21.5"
+        states["sensor.example_warm_temperature"].state = "19"
         held = snapshot()
         self.assertTrue(held["whole_house_qualified"])
         self.assertEqual((held["status"], model.logo_presentation(held)["logo_tone"]), ("adverse", "rust"))
         self.assertIn("3 °C colder", held["house_note"])
+        self.assertIn("19 °C minimum", held["house_note"])
         one_alert = snapshot(authority="alert", alert_sources=sources[:1])
         self.assertEqual([r["room"] for r in one_alert["alert_airing"]["rooms"]], ["cool"])
         self.assertEqual(one_alert["rooms"][1]["airing_note"], "No confirmed venting benefit for this alert")
@@ -911,20 +1147,73 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(no_target["face_headline"], "Check temperature target")
 
         outside = states["sensor.example_outside_temperature"]
-        for value, unit, expected in [(19, "°C", "conditional"), (18.9999999995, "°C", "adverse"),
-                                      (66.2, "°F", "conditional"), (66.1, "°F", "adverse")]:
+        for value, unit, expected in [(16.5, "°C", "conditional"), (16.4999999995, "°C", "adverse"),
+                                      (61.7, "°F", "conditional"), (61.69, "°F", "adverse")]:
             with self.subTest(value=value, unit=unit):
                 outside.state = str(value)
                 outside.attributes["unit_of_measurement"] = unit
                 self.assertEqual(snapshot()["rooms"][0]["status"], expected)
-        states["sensor.example_cool_temperature"].state = "22.0000000005"
-        self.assertEqual(snapshot()["rooms"][0]["status"], "conditional")
         indoor = states["sensor.example_cool_temperature"]
+        outside.state, outside.attributes["unit_of_measurement"] = "14", "°C"
+        for value, expected in [("18.4", "adverse"), ("19.5", "adverse"), ("19.5000000005", "conditional"),
+                                ("21", "conditional"), ("22", "conditional"), ("22.1", "conditional")]:
+            with self.subTest(indoor=value):
+                indoor.state = value
+                self.assertEqual(snapshot()["rooms"][0]["status"], expected)
+        indoor.state = "19.4"
+        narrow = compare(temperature_band=(19, 19.3))[0]
+        self.assertEqual(narrow["rooms"][0]["status"], "conditional")
+        indoor.state, indoor.attributes["unit_of_measurement"] = "67.1", "°F"  # Exactly 19.5 °C.
+        self.assertEqual(snapshot()["rooms"][0]["status"], "adverse")
+        indoor.state = "67.10001"
+        self.assertEqual(snapshot()["rooms"][0]["status"], "conditional")
         indoor.state, indoor.attributes["unit_of_measurement"] = "60.9", "°F"
+        outside.attributes["unit_of_measurement"] = "°F"
         outside.state = "55.5"  # Exactly 3 °C colder, even though both Celsius values recur.
         self.assertEqual(snapshot()["rooms"][0]["status"], "conditional")
         outside.state = "55.4999"
         self.assertEqual(snapshot()["rooms"][0]["status"], "adverse")
+
+    async def test_hot_outdoors_holds_near_upper_limit_and_keeps_alert_correction(self):
+        model = importlib.import_module(PACKAGE + ".outdoor.model")
+        _, states, compare = self.guidance_fixture((("example", 21.5, 65),), outside=(25, 30))
+        indoor = states["sensor.example_example_temperature"]
+        outdoor = states["sensor.example_outside_temperature"]
+        for value, outside, status in [
+            (21.5, 23.5, "conditional"), (21.5, 23.500001, "adverse"),
+            (21.5, 24.5, "adverse"), (21.4, 24.5, "conditional"),
+            (22.2, 24.2, "conditional"), (22.2, 24.3, "adverse"),
+            (18.8, 25, "conditional"),
+        ]:
+            with self.subTest(indoor=value, outdoor=outside):
+                indoor.state, outdoor.state = str(value), str(outside)
+                result, _ = compare(temperature_band=(19, 22))
+                self.assertEqual(result["rooms"][0]["status"], status)
+                if status == "adverse":
+                    self.assertEqual(result["rooms"][0]["airing_note"], "Outdoor air is too hot")
+                    self.assertIn("more than 2 °C warmer", result["rooms"][0]["reason"])
+                    self.assertIn("22 °C maximum", result["house_note"])
+                    self.assertEqual(model.logo_presentation(result)["logo_tone"], "rust")
+        indoor.state, outdoor.state = "21.5", "23.6"
+        alert, _ = compare(temperature_band=(19, 22), authority="alert", alert_sources=[
+            ("humidity_danger", "sensor.example_example_humidity", "example")])
+        message = alert["alert_airing"]["rooms"][0]["text"]
+        self.assertIn("warm the room above target", message)
+        self.assertIn("Recheck temperature and humidity", message)
+        self.assertEqual(model.logo_presentation(alert)["logo_tone"], "red")
+        indoor.state, outdoor.state = "22", "23"
+        mild_alert, _ = compare(temperature_band=(19, 22), authority="alert", alert_sources=[
+            ("humidity_danger", "sensor.example_example_humidity", "example")])
+        mild_message = mild_alert["alert_airing"]["rooms"][0]["text"]
+        self.assertIn("Could warm this room above target.", mild_message)
+        self.assertIn("Recheck humidity after venting.", mild_message)
+        indoor.state, outdoor.state = "21.5", "23.6"
+        self.assertEqual(compare(temperature_band=None)[0]["rooms"][0]["status"], "uncertain")
+        _, _, mixed_sides = self.guidance_fixture((("cool", 18.5, 70), ("warm", 25, 70)), outside=(21, 30))
+        unknown, _ = mixed_sides(temperature_band=None)
+        self.assertTrue(unknown["whole_house_qualified"])
+        self.assertEqual(unknown["caption"], "Temperature target unavailable")
+        self.assertIn("needs the indoor temperature target", unknown["house_note"])
 
     async def test_room_temperature_tradeoffs_and_localised_timing_evidence(self):
         rows, states, compare = self.guidance_fixture((("study", 17, 68),), outside=(16.5, 40))
@@ -943,6 +1232,9 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
         states["sensor.example_study_temperature"].state = "26"
         self.assertNotIn("cool this room", room()["airing_note"])
         states["sensor.example_outside_temperature"].state = "30"
+        self.assertEqual(room()["airing_note"], "Outdoor air is too hot")
+        self.assertIn("warm this room further", room()["thermal"])
+        states["sensor.example_outside_temperature"].state = "28"
         self.assertIn("Could warm this room further.", room()["airing_note"])
         for row in rows:
             row["room"] = "Outdoor"
@@ -968,7 +1260,8 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("23.6 °C", room["options"]["warming"])
         self.assertIn("59.8% RH", room["options"]["warming"])
         self.assertIn("away from target", room["options"]["cooling"])
-        self.assertIn("Hold off on venting", room["options"]["airing"])
+        self.assertEqual(room["status"], "conditional")
+        self.assertIn("could help this humid room dry", room["options"]["airing"])
         self.assertIn("cool this room", room["thermal"])
 
         states["sensor.example_outside_temperature"].state = "35"
@@ -1466,7 +1759,7 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
                 values = schema({"enable_time_gate": False, "enable_presence_gate": False})
                 self.assertIn("start_time", values)
 
-    async def test_hidden_gate_settings_preserve_staged_options_and_explicit_clear(self):
+    async def test_hidden_gate_settings_preserve_staged_options_and_reject_empty_enabled_presence(self):
         flow, entry = self.options()
         before = copy.deepcopy(entry.data)
         flow._options["time_gate"] = dict(before["time_gate"], start="07:00")
@@ -1490,8 +1783,9 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
         submitted = {"enable_time_gate": False, "enable_presence_gate": True, "presence_entities": []}
         if hasattr(data_entry_flow, "_strip_hidden_fields"):
             schema, submitted = data_entry_flow._strip_hidden_fields(schema, submitted)
-        await flow.async_step_options_gates(schema(submitted))
-        self.assertEqual(flow._options["presence_gate"]["entities"], [])
+        invalid = await flow.async_step_options_gates(schema(submitted))
+        self.assertEqual(invalid["errors"], {"presence_entities": "presence_entities_required"})
+        self.assertEqual(flow._options["presence_gate"]["entities"], ["person.example"])
 
     async def test_fresh_disabled_gates_receive_existing_defaults(self):
         flow = flow_module.HumidityIntelligenceConfigFlow()
@@ -1622,10 +1916,11 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
         result = await flow.async_step_presence_states()
         self.assertEqual(result["data_schema"]({}), {"present_states": [], "away_states": []})
         result = await flow.async_step_gates()
-        await flow.async_step_gates(result["data_schema"]({
+        invalid = await flow.async_step_gates(result["data_schema"]({
             "enable_time_gate": True, "enable_presence_gate": True, "presence_entities": [],
         }))
-        self.assertEqual(flow._data["presence_gate"]["entities"], [])
+        self.assertEqual(invalid["errors"], {"presence_entities": "presence_entities_required"})
+        self.assertEqual(flow._data["presence_gate"]["entities"], ["person.example"])
 
     async def test_options_rejects_unmatched_residual_slope_without_changing_saved_pairs(self):
         flow, entry = self.options()

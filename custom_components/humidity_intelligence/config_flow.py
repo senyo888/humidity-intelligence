@@ -101,6 +101,10 @@ from .const import (
 _LOGGER = logging.getLogger(__name__)
 
 ADVANCED_OPTIONS_FIELD = "show_advanced_options"
+_GATE_ADVANCED_FIELDS = (
+    "engine_interval_minutes", CONF_AUTO_REFRESH_UI_ON_STARTUP, CONF_SHOW_OUTPUT_ENTITY_DETAILS,
+    "custom_target_low", "custom_target_high", "temperature_comfort_custom_low", "temperature_comfort_custom_high",
+)
 ADVANCED_DEFAULTS_NOTE = (
     "Humidity Intelligence applies recommended defaults unless you customise these settings."
 )
@@ -114,8 +118,8 @@ CONFIGURATION_WALKTHROUGH_URL = (
 )
 
 
-def _advanced_section(fields: Dict[Any, Any]) -> Any:
-    return section(vol.Schema(fields), {"collapsed": True})
+def _advanced_section(fields: Dict[Any, Any], *, collapsed: bool = True) -> Any:
+    return section(vol.Schema(fields), {"collapsed": collapsed})
 
 
 def _gate_optional(field: str, *, default: Any) -> Any:
@@ -185,6 +189,10 @@ def _flatten_advanced_section_input(user_input: Optional[Dict[str, Any]]) -> Opt
     flattened.pop(ADVANCED_OPTIONS_FIELD, None)
     flattened.update(advanced_values)
     return flattened
+
+
+def _gate_advanced_values(values: Dict[str, Any]) -> Dict[str, Any]:
+    return {key: values[key] for key in _GATE_ADVANCED_FIELDS if key in values}
 
 
 def _form_input_default(user_input: Optional[Dict[str, Any]], field: str, default: Any) -> Any:
@@ -395,6 +403,7 @@ class HumidityIntelligenceConfigFlow(VentilationGuidanceEditor, VocIndexEditor, 
         self._alerts: List[Dict[str, Any]] = []
         self._pending_zone_key: Optional[str] = None
         self._pending_aq_level: Optional[str] = None
+        self._gate_advanced_retry: Dict[str, Any] = {}
         self._cancel_return_step = "telemetry"
 
     async def async_step_user(self, user_input: Optional[Dict[str, Any]] = None):
@@ -422,49 +431,35 @@ class HumidityIntelligenceConfigFlow(VentilationGuidanceEditor, VocIndexEditor, 
         Reuse staged defaults on revisits and preserve omitted Advanced settings.
         Stage submissions, then open presence-state selection when enabled with
         entities, or continue to telemetry otherwise."""
+        errors: Dict[str, str] = {}
         if user_input is not None:
-            user_input = dict(_flatten_advanced_section_input(user_input))
+            # Native submissions can omit the whole optional Advanced section.
+            user_input = {
+                **_gate_advanced_values(self._data),
+                **self._gate_advanced_retry,
+                **_flatten_advanced_section_input(user_input),
+            }
 
-            # A collapsed Advanced section can be absent from a native submission.
-            # Keep previously staged values while allowing explicit replacements.
-            for field in (
-                "engine_interval_minutes", CONF_AUTO_REFRESH_UI_ON_STARTUP,
-                CONF_SHOW_OUTPUT_ENTITY_DETAILS, "custom_target_low", "custom_target_high",
-                "temperature_comfort_custom_low", "temperature_comfort_custom_high",
-            ):
-                if field not in user_input and field in self._data:
-                    user_input[field] = self._data[field]
+            limits = {}
+            for profile in _TARGET_PROFILES:
+                for limit in profile.limits:
+                    value = _finite_float(user_input.get(limit.key, limit.default))
+                    if value is None or not limit.minimum <= value <= limit.maximum:
+                        errors["base"] = "profile_value_invalid"
+                    else:
+                        limits[limit.key] = value
+                low, high = profile.limits
+                if low.key in limits and high.key in limits and limits[low.key] >= limits[high.key]:
+                    errors.setdefault("base", profile.range_error)
 
-            target_profile = _normalize_target_profile(user_input.get("target_profile", "auto"))
-            custom_low = _bounded_float(
-                user_input.get("custom_target_low"),
-                TARGET_CUSTOM_LOW_MIN,
-                TARGET_CUSTOM_LOW_MAX,
-                45.0,
-            )
-            custom_high = _bounded_float(
-                user_input.get("custom_target_high"),
-                TARGET_CUSTOM_HIGH_MIN,
-                TARGET_CUSTOM_HIGH_MAX,
-                55.0,
-            )
-            if custom_high <= custom_low:
-                custom_high = min(float(TARGET_CUSTOM_HIGH_MAX), custom_low + 1.0)
-            temp_comfort_low = _bounded_float(
-                user_input.get("temperature_comfort_custom_low"),
-                TEMPERATURE_COMFORT_CUSTOM_LOW_MIN,
-                TEMPERATURE_COMFORT_CUSTOM_LOW_MAX,
-                DEFAULT_TEMPERATURE_COMFORT_CUSTOM_LOW,
-            )
-            temp_comfort_high = _bounded_float(
-                user_input.get("temperature_comfort_custom_high"),
-                TEMPERATURE_COMFORT_CUSTOM_HIGH_MIN,
-                TEMPERATURE_COMFORT_CUSTOM_HIGH_MAX,
-                DEFAULT_TEMPERATURE_COMFORT_CUSTOM_HIGH,
-            )
-            if temp_comfort_high <= temp_comfort_low:
-                temp_comfort_high = min(float(TEMPERATURE_COMFORT_CUSTOM_HIGH_MAX), temp_comfort_low + 0.5)
+            previous_presence = self._data.get("presence_gate", {})
+            presence_enabled = user_input.get("enable_presence_gate", False)
+            entities = _sanitize_entity_ids(user_input.get("presence_entities", previous_presence.get("entities", [])))
+            if presence_enabled and not entities:
+                errors["presence_entities"] = "presence_entities_required"
+            self._gate_advanced_retry = _gate_advanced_values(user_input) if errors else {}
 
+        if user_input is not None and not errors:
             self._data["time_gate"] = {
                 "enabled": user_input.get("enable_time_gate", False),
                 "start": user_input.get("start_time", self._data.get("time_gate", {}).get("start", DEFAULT_TIME_START)),
@@ -485,19 +480,13 @@ class HumidityIntelligenceConfigFlow(VentilationGuidanceEditor, VocIndexEditor, 
                     DEFAULT_SHOW_OUTPUT_ENTITY_DETAILS,
                 )
             )
-            self._data["target_profile"] = target_profile
-            self._data["custom_target_low"] = custom_low
-            self._data["custom_target_high"] = custom_high
+            self._data["target_profile"] = _normalize_target_profile(user_input.get("target_profile", "auto"))
+            self._data.update(limits)
             self._data["temperature_comfort_mode"] = _normalize_temperature_comfort_mode(
                 user_input.get("temperature_comfort_mode", DEFAULT_TEMPERATURE_COMFORT_MODE)
             )
-            self._data["temperature_comfort_custom_low"] = temp_comfort_low
-            self._data["temperature_comfort_custom_high"] = temp_comfort_high
-            presence_enabled = user_input.get("enable_presence_gate", False)
-            previous_presence = self._data.get("presence_gate", {})
-            entities = user_input.get("presence_entities", previous_presence.get("entities", []))
             self._data["presence_gate"] = _presence_gate_for_entities(previous_presence, entities, presence_enabled)
-            if presence_enabled and entities:
+            if presence_enabled:
                 return await self.async_step_presence_states()
             return await self.async_step_telemetry()
 
@@ -538,8 +527,9 @@ class HumidityIntelligenceConfigFlow(VentilationGuidanceEditor, VocIndexEditor, 
                 selector.EntitySelectorConfig(multiple=True)
             ),
         }
+        advanced_defaults = {**self._data, **(user_input or {})}
         schema_fields[vol.Optional(ADVANCED_OPTIONS_FIELD)] = _advanced_section({
-            vol.Optional("engine_interval_minutes", default=self._data.get("engine_interval_minutes", ENGINE_INTERVAL_MINUTES_DEFAULT)): selector.NumberSelector(
+            vol.Optional("engine_interval_minutes", default=advanced_defaults.get("engine_interval_minutes", ENGINE_INTERVAL_MINUTES_DEFAULT)): selector.NumberSelector(
                 selector.NumberSelectorConfig(
                     min=ENGINE_INTERVAL_MIN,
                     max=ENGINE_INTERVAL_MAX,
@@ -550,19 +540,19 @@ class HumidityIntelligenceConfigFlow(VentilationGuidanceEditor, VocIndexEditor, 
             ),
             vol.Optional(
                 CONF_AUTO_REFRESH_UI_ON_STARTUP,
-                default=self._data.get(
+                default=advanced_defaults.get(
                     CONF_AUTO_REFRESH_UI_ON_STARTUP,
                     DEFAULT_AUTO_REFRESH_UI_ON_STARTUP,
                 ),
             ): selector.BooleanSelector(),
             vol.Optional(
                 CONF_SHOW_OUTPUT_ENTITY_DETAILS,
-                default=self._data.get(
+                default=advanced_defaults.get(
                     CONF_SHOW_OUTPUT_ENTITY_DETAILS,
                     DEFAULT_SHOW_OUTPUT_ENTITY_DETAILS,
                 ),
             ): selector.BooleanSelector(),
-            vol.Optional("custom_target_low", default=self._data.get("custom_target_low", 45.0)): selector.NumberSelector(
+            vol.Optional("custom_target_low", default=advanced_defaults.get("custom_target_low", 45.0)): selector.NumberSelector(
                 selector.NumberSelectorConfig(
                     min=TARGET_CUSTOM_LOW_MIN,
                     max=TARGET_CUSTOM_LOW_MAX,
@@ -571,7 +561,7 @@ class HumidityIntelligenceConfigFlow(VentilationGuidanceEditor, VocIndexEditor, 
                     unit_of_measurement="%",
                 )
             ),
-            vol.Optional("custom_target_high", default=self._data.get("custom_target_high", 55.0)): selector.NumberSelector(
+            vol.Optional("custom_target_high", default=advanced_defaults.get("custom_target_high", 55.0)): selector.NumberSelector(
                 selector.NumberSelectorConfig(
                     min=TARGET_CUSTOM_HIGH_MIN,
                     max=TARGET_CUSTOM_HIGH_MAX,
@@ -582,7 +572,7 @@ class HumidityIntelligenceConfigFlow(VentilationGuidanceEditor, VocIndexEditor, 
             ),
             vol.Optional(
                 "temperature_comfort_custom_low",
-                default=self._data.get("temperature_comfort_custom_low", DEFAULT_TEMPERATURE_COMFORT_CUSTOM_LOW),
+                default=advanced_defaults.get("temperature_comfort_custom_low", DEFAULT_TEMPERATURE_COMFORT_CUSTOM_LOW),
             ): selector.NumberSelector(
                 selector.NumberSelectorConfig(
                     min=TEMPERATURE_COMFORT_CUSTOM_LOW_MIN,
@@ -594,7 +584,7 @@ class HumidityIntelligenceConfigFlow(VentilationGuidanceEditor, VocIndexEditor, 
             ),
             vol.Optional(
                 "temperature_comfort_custom_high",
-                default=self._data.get("temperature_comfort_custom_high", DEFAULT_TEMPERATURE_COMFORT_CUSTOM_HIGH),
+                default=advanced_defaults.get("temperature_comfort_custom_high", DEFAULT_TEMPERATURE_COMFORT_CUSTOM_HIGH),
             ): selector.NumberSelector(
                 selector.NumberSelectorConfig(
                     min=TEMPERATURE_COMFORT_CUSTOM_HIGH_MIN,
@@ -604,11 +594,12 @@ class HumidityIntelligenceConfigFlow(VentilationGuidanceEditor, VocIndexEditor, 
                     unit_of_measurement="°C",
                 )
             ),
-        })
+        }, collapsed="base" not in errors)
         gates_schema = vol.Schema(schema_fields)
         return self.async_show_form(
             step_id="gates",
             data_schema=gates_schema,
+            errors=errors,
             description_placeholders={"advanced_note": ADVANCED_DEFAULTS_NOTE},
         )
 
@@ -665,7 +656,8 @@ class HumidityIntelligenceConfigFlow(VentilationGuidanceEditor, VocIndexEditor, 
         options.append(SelectOptionDict(value="voc_index", label="VOC index (display only)"))
         if self._telemetry:
             options.append(SelectOptionDict(value="manage", label="Manage sensors"))
-            options.append(SelectOptionDict(value="done", label="Continue to temperature change settings"))
+            next_page = "temperature change settings" if self._temperature_entities() else "zones"
+            options.append(SelectOptionDict(value="done", label=f"Continue to {next_page}"))
         options.append(SelectOptionDict(value="back", label="Back to operating schedule and limits"))
 
         schema = vol.Schema({
@@ -951,9 +943,12 @@ class HumidityIntelligenceConfigFlow(VentilationGuidanceEditor, VocIndexEditor, 
             },
         )
 
+    def _temperature_entities(self) -> List[str]:
+        return [row["entity_id"] for row in self._telemetry if row["sensor_type"] == "temperature"]
+
     async def async_step_slope(self, user_input: Optional[Dict[str, Any]] = None):
         """Configure temperature slope sensors."""
-        temp_entities = [t["entity_id"] for t in self._telemetry if t["sensor_type"] == "temperature"]
+        temp_entities = self._temperature_entities()
         if not temp_entities:
             self._data["slope"] = {
                 "mode": SLOPE_MODE_NONE,
@@ -1043,7 +1038,7 @@ class HumidityIntelligenceConfigFlow(VentilationGuidanceEditor, VocIndexEditor, 
                 "zone1",
                 "zone2",
                 "zones_done",
-                "zones_back",
+                "zones_back" if self._temperature_entities() else "telemetry",
             ],
             description_placeholders={"configured_zones": zone_summary},
         )
@@ -1238,6 +1233,8 @@ class HumidityIntelligenceConfigFlow(VentilationGuidanceEditor, VocIndexEditor, 
         return await self.async_step_humidifiers()
 
     async def async_step_zones_back(self, user_input: Optional[Dict[str, Any]] = None):
+        if not self._temperature_entities():
+            return await self.async_step_telemetry()
         return await self.async_step_slope()
 
     async def async_step_humidifiers(self, user_input: Optional[Dict[str, Any]] = None):
@@ -1711,7 +1708,7 @@ class _OptionsProfile(NamedTuple):
     range_error: str
 
 
-_OPTIONS_PROFILES = (
+_TARGET_PROFILES = (
     _OptionsProfile(
         "humidity_targets", "target_profile", TARGET_PROFILE_OPTIONS, "%", TARGET_CUSTOM_STEP,
         (_ProfileLimit("custom_target_low", "Humidity lower limit", TARGET_CUSTOM_LOW_MIN, TARGET_CUSTOM_LOW_MAX, 45),
@@ -1750,6 +1747,7 @@ class HumidityIntelligenceOptionsFlow(VentilationGuidanceEditor, VocIndexEditor,
         self._aq_review: _AQThresholdReview | None = None
         self._pending_alert_index: Optional[int] = None
         self._pending_presence_gate: Optional[Dict[str, Any]] = None
+        self._gate_advanced_retry: Dict[str, Any] = {}
         self._cancel_return_step = "options_telemetry"
 
     def _section(self, key: str, default: Any) -> Any:
@@ -1931,9 +1929,16 @@ class HumidityIntelligenceOptionsFlow(VentilationGuidanceEditor, VocIndexEditor,
 
         default_presence_entities = _sanitize_entity_ids(presence_gate.get("entities", []))
 
+        errors: Dict[str, str] = {}
         if user_input is not None:
-            user_input = _flatten_advanced_section_input(user_input)
+            user_input = {**self._gate_advanced_retry, **_flatten_advanced_section_input(user_input)}
+            presence_enabled = user_input.get("enable_presence_gate", False)
+            entities = _sanitize_entity_ids(user_input.get("presence_entities", default_presence_entities))
+            if presence_enabled and not entities:
+                errors["presence_entities"] = "presence_entities_required"
+            self._gate_advanced_retry = _gate_advanced_values(user_input) if errors else {}
 
+        if user_input is not None and not errors:
             self._options["time_gate"] = {
                 "enabled": user_input.get("enable_time_gate", False),
                 "start": user_input.get("start_time", time_gate.get("start", DEFAULT_TIME_START)),
@@ -1958,11 +1963,9 @@ class HumidityIntelligenceOptionsFlow(VentilationGuidanceEditor, VocIndexEditor,
                 "engine_interval_minutes",
                 self._section("engine_interval_minutes", ENGINE_INTERVAL_MINUTES_DEFAULT),
             )
-            presence_enabled = user_input.get("enable_presence_gate", False)
-            entities = _sanitize_entity_ids(user_input.get("presence_entities", default_presence_entities))
             pending_presence = _presence_gate_for_entities(presence_gate, entities, presence_enabled)
 
-            if presence_enabled and entities:
+            if presence_enabled:
                 self._pending_presence_gate = pending_presence
                 return await self.async_step_options_presence_states()
 
@@ -2031,6 +2034,7 @@ class HumidityIntelligenceOptionsFlow(VentilationGuidanceEditor, VocIndexEditor,
         return self.async_show_form(
             step_id="options_gates",
             data_schema=gates_schema,
+            errors=errors,
             description_placeholders={"advanced_note": ADVANCED_DEFAULTS_NOTE},
         )
 
@@ -2115,7 +2119,7 @@ class HumidityIntelligenceOptionsFlow(VentilationGuidanceEditor, VocIndexEditor,
         changes = {}
         errors = {}
         notes = []
-        for profile in _OPTIONS_PROFILES:
+        for profile in _TARGET_PROFILES:
             submitted = (user_input or {}).get(profile.group, {})
             mode = str(config.get(profile.mode_key) or "auto").strip().lower()
             choices = [item["value"] for item in profile.modes]
@@ -4258,14 +4262,6 @@ def _normalize_temperature_comfort_mode(value: Any) -> str:
     if raw in allowed:
         return raw
     return DEFAULT_TEMPERATURE_COMFORT_MODE
-
-
-def _bounded_float(value: Any, min_value: float, max_value: float, fallback: float) -> float:
-    try:
-        parsed = float(value)
-    except (TypeError, ValueError):
-        parsed = fallback
-    return max(float(min_value), min(float(max_value), parsed))
 
 
 def _fan_output_level_options() -> List[SelectOptionDict]:

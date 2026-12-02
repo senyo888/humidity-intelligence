@@ -7,8 +7,9 @@ from datetime import datetime
 from fractions import Fraction
 
 from ..const import ROOM_SCOPED_ALERT_TRIGGERS
-from .comfort import (airing_effect, airing_temperature_caution, cold_outdoor_hold, humidity_path, incoming_estimate, room_options,
-                      thermal_context, valid_temperature_band)
+from .comfort import (airing_effect, airing_temperature_caution, humidity_path, incoming_estimate,
+                      outdoor_temperature_risk, room_options, temperature_hold_text, thermal_context,
+                      valid_temperature_band)
 from .physics import MAX_AGE, MAX_SPREAD, Channel, Pair, compare, displayed_rh, finite
 
 
@@ -118,7 +119,7 @@ def channel(state, kind):
     if kind == "temperature" and finite(value) and unit in ("°C", "°F"):
         exact_celsius = Fraction(str(value))
         if unit == "°F":
-            # Keep the exact conversion for the 3 °C boundary, including recurring decimals.
+            # Keep exact Celsius differences at the hot and cold limits, including recurring decimals.
             exact_celsius = (exact_celsius - 32) * 5 / 9
             value, unit = float(exact_celsius), "°C"
     if kind == "humidity" and unit == "%":
@@ -281,7 +282,7 @@ GAP_HEADLINES = {
 }
 
 TEXT = {
-    "conditional": "Outdoor moisture could move humidity toward target. Outdoor air quality and opening conditions are unmonitored. Check both before you vent the room.",
+    "conditional": "Outdoor moisture could move humidity toward target. Outdoor air quality and rain exposure are unmonitored. Check both before you vent the room.",
     "adverse": "Outdoor moisture could move humidity away from the active target.",
     "steady": "Humidity is on target. Venting can wait.",
     "uncertain": "The reported moisture levels are too similar to recommend opening a window.",
@@ -587,7 +588,7 @@ def evaluate(
     results = []
     display_names = room_display_names(rooms)
     house_estimates = []
-    cold_holds = 0
+    temperature_holds = Counter()
     grouped_rooms = {}
     for key, room in selected.items():
         basis = room_clocks[key]
@@ -631,7 +632,8 @@ def evaluate(
         saturation_note = None
         airing = evidence or comparison
         airing_note = None
-        cold_hold = False
+        temperature_risk = None
+        temperature_hold = False
         if direction:
             need, impact, equivalent = humidity_path(pair, outdoor, rh_band, direction)
             status = {"toward": "conditional", "past": "conditional", "away": "adverse",
@@ -650,15 +652,14 @@ def evaluate(
             airing = airing_effect(need, impact)
             airing_note = room_airing_note(status, direction, need)
             # A confirmed moisture alert has its own room-specific drying advice below.
-            cold_hold = not gate and status == "conditional" and cold_outdoor_hold(
+            temperature_risk = outdoor_temperature_risk(
                 pair.temperature.exact_celsius, outdoor.temperature.exact_celsius, temperature_band)
-            if cold_hold:
-                cold_holds += 1
+            temperature_hold = not gate and status == "conditional" and temperature_risk is not None
+            if temperature_hold:
+                temperature_holds[temperature_risk] += 1
                 status = "adverse" if temperature_band else "uncertain"
-                airing_note = "Outdoor air is too cold" if temperature_band else "Temperature target unavailable"
-                airing = ("Hold off on venting. Outdoors is more than 3 °C colder, and this room is "
-                          "already at or below the top of its temperature range." if temperature_band else
-                          "Outdoors is more than 3 °C colder. HI needs the room’s temperature target before advising ventilation.")
+                airing_note = f"Outdoor air is too {temperature_risk}" if temperature_band else "Temperature target unavailable"
+                airing = temperature_hold_text(temperature_risk, temperature_band)
             moisture = {"lower": "Outdoor air contains less water vapour than this room.",
                         "higher": "Outdoor air contains more water vapour than this room.",
                         "overlap": "Indoor and outdoor moisture levels are similar."}[direction]
@@ -669,17 +670,21 @@ def evaluate(
         temperature_caution = airing_temperature_caution(pair, outdoor, temperature_band) if direction else ""
         if helps_alert:
             caution = " Keeping a window open could take humidity below target." if impact == "past" else ""
+            near_limit = temperature_band and temperature_risk
             if temperature_caution:
                 caution += " " + temperature_caution
+            elif near_limit:
+                caution += " This could cool the room." if temperature_risk == "cold" else " This could warm the room above target."
+            recheck = "temperature and humidity" if near_limit else "humidity"
             corrective.append({"key": key, "room": room.label,
                                "text": f"Briefly opening a window may help lower humidity in {room.label} during this alert. "
-                                       f"Check outdoor air quality and opening conditions first.{caution} Recheck humidity after venting."})
+                                       f"Check outdoor air quality and opening conditions first.{caution} Recheck {recheck} after venting."})
         qualified_indoor = pair if not indoor_gaps else None
         thermal = thermal_context(qualified_indoor, outdoor if direction else None, temperature_band)
         if qualified_indoor and temperature_band:
             thermal += " Warming and cooling estimates assume unchanged water vapour. Air conditioning can also remove moisture."
         caption, source = CAPTIONS[gate or status], "Ventilation guidance · Indoor and outdoor moisture"
-        if cold_hold and not temperature_band:
+        if temperature_hold and not temperature_band:
             caption = airing_note
         if gate == "alert":
             if helps_alert:
@@ -697,7 +702,7 @@ def evaluate(
             caption, source = gap_heading(location, out_gaps or room_gaps)
             if not out_gaps:
                 source += " · " + room.label
-        if temperature_caution and not cold_hold and (not gate or helps_alert):
+        if temperature_caution and not temperature_hold and (not gate or helps_alert):
             airing_note += ". " + temperature_caution
             airing += " " + temperature_caution
         options, option_summary = room_options(qualified_indoor, rh_band, temperature_band,
@@ -705,7 +710,7 @@ def evaluate(
         room_reason = TEXT[gate or status]
         if not gate and cause:
             room_reason = evidence + " " + gap_action[cause]
-        elif cold_hold:
+        elif temperature_hold:
             room_reason = airing
         clock_notes = timing_details(basis, now, display_names[key], (pair, room_gaps), (outdoor, out_gaps)) if gaps else []
         results.append({
@@ -802,14 +807,16 @@ def evaluate(
             frozenset({"lower"}): "Outdoor air holds less moisture than the air in each room. Whether that helps depends on the room’s humidity.",
             frozenset({"higher"}): "Outdoor air holds more moisture than the air in each room. Whether that helps depends on the room’s humidity.",
         }.get(frozenset(directions), "The moisture difference depends on the room.")
-    if whole and cold_holds:
-        if cold_holds == len(results):
-            face_detail = "Colder outdoor air"
-            if not temperature_band:
-                caption = "Temperature target unavailable"
-                face_headline = "Check temperature target"
-            reason = ("Hold off on venting. Outdoors is more than 3 °C colder than each room, and none is above its temperature target."
-                      if temperature_band else "Outdoors is more than 3 °C colder than each room. HI needs a temperature target before advising ventilation.")
+    if whole and temperature_holds:
+        all_held = sum(temperature_holds.values()) == len(results)
+        if all_held and not temperature_band:
+            caption = "Temperature target unavailable"
+            face_headline, face_detail = "Check temperature target", "Indoor comfort range needed"
+            reason = "HI needs the indoor temperature target to assess how venting could warm or cool each room."
+        elif all_held and len(temperature_holds) == 1:
+            side = next(iter(temperature_holds))
+            face_detail = "Colder outdoor air" if side == "cold" else "Warmer outdoor air"
+            reason = temperature_hold_text(side, temperature_band, whole_house=True)
         else:
             face_detail = "Check room conditions"
             reason = "Window advice varies with room temperature and humidity. Check each room’s advice."

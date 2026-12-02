@@ -104,6 +104,92 @@ class NativeCancelTests(unittest.IsolatedAsyncioTestCase):
         return {role: registry.async_get_or_create('sensor', 'example', 'outside_' + role)
                 for role in ('temperature', 'humidity')}
 
+    async def test_presence_requires_an_entity_before_staging_gate_changes(self):
+        original = {'enabled': True, 'entities': ['person.example'], 'present_states': ['home']}
+        self.entry.data['presence_gate'] = copy.deepcopy(original)
+        for options in (False, True):
+            with self.subTest(options=options):
+                flow = self.flow(options)
+                step = flow.async_step_options_gates if options else flow.async_step_gates
+                staged = flow._options if options else flow._data
+                if not options:
+                    staged['presence_gate'] = copy.deepcopy(original)
+                before = copy.deepcopy(staged)
+                form = await step()
+                submission = form['data_schema']({
+                    'enable_presence_gate': True, 'presence_entities': [], 'alert_only_mode': True,
+                    'show_advanced_options': {'engine_interval_minutes': 3},
+                })
+                error = await step(submission)
+                self.assertEqual(error['errors'], {'presence_entities': 'presence_entities_required'})
+                self.assertEqual(staged, before)
+                self.assertEqual(self.entry.data['presence_gate'], original)
+                retry = error['data_schema']({'show_advanced_options': {}})
+                self.assertTrue(retry['enable_presence_gate'])
+                self.assertTrue(retry['alert_only_mode'])
+                self.assertEqual(retry['presence_entities'], [])
+                self.assertEqual(retry['show_advanced_options']['engine_interval_minutes'], 3)
+                retry = error['data_schema']({'presence_entities': ['person.example']})
+                self.assertNotIn('show_advanced_options', retry)
+                mapping = await step(retry)
+                self.assertEqual(mapping['step_id'], 'options_presence_states' if options else 'presence_states')
+                self.assertEqual(mapping['data_schema']({})['present_states'], ['home'])
+                self.assertEqual(staged['engine_interval_minutes'], 3)
+
+    async def test_setup_custom_ranges_keep_entered_values_until_the_pair_is_valid(self):
+        for mode, low, high, invalid, valid, error_key in (
+            ('target_profile', 'custom_target_low', 'custom_target_high', (55, 54), (48, 60), 'humidity_range_invalid'),
+            ('temperature_comfort_mode', 'temperature_comfort_custom_low', 'temperature_comfort_custom_high',
+             (22, 22), (19, 23), 'temperature_range_invalid'),
+        ):
+            with self.subTest(mode=mode):
+                flow = self.flow()
+                before = copy.deepcopy(flow._data)
+                form = await flow.async_step_gates()
+                error = await flow.async_step_gates(form['data_schema']({
+                    mode: 'custom', 'enable_time_gate': True, 'start_time': '08:30:00',
+                    'show_advanced_options': {low: invalid[0], high: invalid[1], 'engine_interval_minutes': 3},
+                }))
+                self.assertEqual(error['errors'], {'base': error_key})
+                self.assertEqual(flow._data, before)
+                self.assertFalse(error['data_schema'].schema['show_advanced_options'].options['collapsed'])
+                omitted = error['data_schema']({})
+                self.assertNotIn('show_advanced_options', omitted)
+                error = await flow.async_step_gates(omitted)
+                self.assertEqual(error['errors'], {'base': error_key})
+                self.assertEqual(flow._data, before)
+                retry = error['data_schema']({'show_advanced_options': {}})
+                advanced = retry['show_advanced_options']
+                self.assertEqual((advanced[low], advanced[high]), invalid)
+                self.assertEqual(advanced['engine_interval_minutes'], 3)
+                self.assertEqual(retry[mode], 'custom')
+                self.assertEqual(retry['start_time'], '08:30:00')
+                advanced.update({low: valid[0], high: valid[1]})
+                result = await flow.async_step_gates(retry)
+                self.assertEqual(result['step_id'], 'telemetry')
+                self.assertEqual((flow._data[low], flow._data[high]), valid)
+                self.assertEqual(flow._data['engine_interval_minutes'], 3)
+
+    async def test_setup_sensor_forward_and_zones_back_follow_temperature_inventory(self):
+        for with_temperature in (False, True):
+            with self.subTest(with_temperature=with_temperature):
+                flow = self.flow()
+                if with_temperature:
+                    flow._telemetry.append(dict(self.sensor, entity_id='sensor.example_temperature', sensor_type='temperature'))
+                sensors = await flow.async_step_telemetry()
+                choices = next(iter(sensors['data_schema'].schema.values())).config['options']
+                next_label = next(choice['label'] for choice in choices if choice['value'] == 'done')
+                self.assertEqual(next_label, 'Continue to temperature change settings' if with_temperature else 'Continue to zones')
+                next_page = await flow.async_step_telemetry({'action': 'done'})
+                if with_temperature:
+                    self.assertEqual(next_page['step_id'], 'slope')
+                    next_page = await flow.async_step_slope({'slope_mode': 'none'})
+                self.assertEqual(next_page['step_id'], 'zones')
+                back = next_page['menu_options'][-1]
+                self.assertEqual(back, 'zones_back' if with_temperature else 'telemetry')
+                self.assertEqual((await getattr(flow, 'async_step_' + back)())['step_id'],
+                                 'slope' if with_temperature else 'telemetry')
+
     async def test_retired_clock_preferences_disappear_on_save(self):
         from homeassistant import config_entries
         sensors = self.outdoor_pair()

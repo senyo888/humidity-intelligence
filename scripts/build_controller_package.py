@@ -29,7 +29,8 @@ V22_OUTDOOR_FILES = {
     "outdoor/membership.py", "outdoor/model.py", "outdoor/physics.py", "outdoor/sensor.py",
 }
 V22_REPORT_FILE = "outdoor/reports.py"
-OUTDOOR_PACKAGE_FILES = V22_OUTDOOR_FILES | {V22_REPORT_FILE}
+V22_OPENING_FILES = {"outdoor/openings.py", "outdoor/opening_config.py"}
+OUTDOOR_PACKAGE_FILES = V22_OUTDOOR_FILES | {V22_REPORT_FILE} | V22_OPENING_FILES
 V22_GUIDANCE_FILES = V22_OUTDOOR_FILES | {
     "ui/ventilation_card.py", "ui/ventilation_dialog.html",
     "ui/ventilation_header.js", "ui/ventilation_history.js",
@@ -214,7 +215,7 @@ def _write_new_file(path: Path, content: bytes) -> None:
 
 def _contract_for_version(version: str) -> str:
     """Select the public package contract for an admitted manifest version."""
-    if version in {"2.2.0-beta.1", "2.2.0-beta.2", "2.2.0-beta.3", "2.2.0-beta.4"}:
+    if version in {"2.2.0-beta.1", "2.2.0-beta.2", "2.2.0-beta.3", "2.2.0-beta.4", "2.2.0-beta.5"}:
         return V22_CONTRACT_ID
     if SEMANTIC_VERSION.fullmatch(version) and version.startswith("2.0."):
         return CONTRACT_ID
@@ -313,12 +314,14 @@ def build_package(repository: Path, commitish: str, output: Path) -> dict[str, o
             required = V22_BETA2_GUIDANCE_FILES if manifest_version != "2.2.0-beta.1" else V22_GUIDANCE_FILES
             # Earlier Beta 2 commits predate the optional report-time receiver.
             observer = package_root / "outdoor/sensor.py"
-            if manifest_version in {"2.2.0-beta.3", "2.2.0-beta.4"} or (observer.is_file() and b"from .reports import" in observer.read_bytes()):
+            if manifest_version in {"2.2.0-beta.3", "2.2.0-beta.4", "2.2.0-beta.5"} or (observer.is_file() and b"from .reports import" in observer.read_bytes()):
                 required = required | {V22_REPORT_FILE}
+            if manifest_version == "2.2.0-beta.5":
+                required = required | V22_OPENING_FILES
             missing = sorted(required - selected_paths)
             if missing:
                 raise PackageBuildError(f"Required guidance file is missing: {missing[0]}")
-        elif (V22_BETA2_GUIDANCE_FILES | {V22_REPORT_FILE}) & selected_paths:
+        elif (V22_BETA2_GUIDANCE_FILES | {V22_REPORT_FILE} | V22_OPENING_FILES) & selected_paths:
             raise PackageBuildError("Guidance files require the V2.2 package contract")
 
         package_hash = _package_hash(package_files)

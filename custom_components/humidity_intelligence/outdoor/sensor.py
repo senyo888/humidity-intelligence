@@ -20,6 +20,7 @@ from ..ui.revision import revision_metadata
 from .config import EFFORT_VIEWS, SECTION, system_effort_views
 from .effort import EffortWindow
 from .membership import exclusions
+from .openings import OpeningObserver
 from .reports import ChangeSource, ReportClock, report_source
 from .model import ROLES, SourceGap, evaluate, inventory, logo_presentation
 
@@ -182,6 +183,7 @@ class VentilationGuidance(SensorEntity):
         self._attr_unique_id = unique
         self._section = section
         self._config = {**entry.data, **entry.options}
+        self._openings = OpeningObserver()
         self._effort = EffortWindow(self._config)
         self._reports = ReportClock(self._refresh)
         self._particle_pins = {}
@@ -227,6 +229,7 @@ class VentilationGuidance(SensorEntity):
 
     @callback
     def _state_changed(self, event):
+        self._openings.changed(event.data["entity_id"], event.data.get("old_state"), event.data.get("new_state"))
         self._reports.state_changed(event.data["entity_id"], event.data.get("new_state"), event.time_fired.timestamp(),
                                     old_state=event.data.get("old_state"))
         self._refresh()
@@ -276,6 +279,10 @@ class VentilationGuidance(SensorEntity):
                   for key, (domain, suffix) in NATIVE.items()}
         particle_sources = {row["entity_id"] for row in rows if row.get("sensor_type") == "pm25" and row.get("entity_id")}
         watch = (sources | particle_sources | set(outdoor) | set(native.values()) | {self._effort.fan_entity_id}) - {None, self.entity_id}
+        self._openings.bind(self._section, rooms, reg, self.hass.states)
+        self._pins.update(self._openings.pins)
+        watch.update(record.entity_id for pin in self._openings.pins
+                     if (record := reg.async_get(pin)) and record.id == pin and record.domain == "binary_sensor")
         runtime = self.hass.data[DOMAIN][self._entry.entry_id]
         engine = runtime.get("automation_engine")
         if engine:
@@ -356,6 +363,7 @@ class VentilationGuidance(SensorEntity):
                               source=f"Ventilation guidance · Native house {missing} average",
                               house_note=f"The house {missing} average is unavailable. You can still check individual rooms.",
                               reason=f"The native house {missing} average is unavailable. Check the individual rooms.")
+        self._openings.annotate(result["rooms"])
         result.update(logo_presentation(result))
         history = {}
         indoor_ids = {row.get("entity_id") for row in rows}

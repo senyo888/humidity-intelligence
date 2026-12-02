@@ -8,7 +8,11 @@ async function checkRoomAdviceScope(page, cards) {
   const roomName = 'Ground floor multipurpose family room with a separate seating area';
   const rooms = [
     {key:'one',room:roomName,status:'conditional'},
-    {key:'two',room:'Second room',status:'adverse'},
+    {key:'two',room:'Second room',status:'adverse',openings:[
+      {name:'Side <window>',position:'open_confirmed',suggest_close:true},
+      {name:'Exterior door',position:'closed',suggest_close:false},
+      {name:'High window',position:'no_sensor',suggest_close:false},
+    ]},
   ];
   const prompt = 'Before opening windows, check the room temperature, outdoor air quality and rain.';
   async function publish(status, attrs) {
@@ -30,7 +34,12 @@ async function checkRoomAdviceScope(page, cards) {
         await correction.getByText('Choose a room to see its window advice.',{exact:true}).waitFor();
         await location.selectOption('one');
         await correction.getByText(prompt,{exact:true}).waitFor();
+        const openings = full.locator('[data-field=opening]');
+        assert.match(await openings.textContent(), /No opening contacts configured/);
         await location.selectOption('two');
+        const lines = await openings.locator('div').allTextContents();
+        assert.deepEqual(lines, ['Side <window> · Open · Consider closing','Exterior door · Closed','High window · No sensor']);
+        assert.equal(await openings.locator('window').count(), 0);
         await correction.waitFor({state:'hidden'});
         await location.selectOption('');
       }
@@ -62,7 +71,7 @@ async function checkRoomAdviceScope(page, cards) {
 }
 
 export async function checkVentilationMini(page, engine, layout, touchGesture) {
-  const mini = page.locator('hi-ventilation-mini-v28');
+  const mini = page.locator('hi-ventilation-mini-v29');
   const logo = mini.getByRole('button', {name:/^Open whole-house indoor target graph/});
   const body = mini.getByRole('button', {name:'Open full ventilation guidance'});
   async function holdLogo() {
@@ -118,7 +127,7 @@ export async function checkVentilationMini(page, engine, layout, touchGesture) {
   assert.deepEqual(await page.evaluate(() => fixture.events.services), []);
 
   await page.evaluate(layout => fixture.duplicate(layout + '_guidance'), layout);
-  const main = page.locator('hi-ventilation-header-v28');
+  const main = page.locator('hi-ventilation-header-v29');
   const mainDialog = main.getByRole('dialog',{name:'Indoor and outdoor air'});
   await checkRoomAdviceScope(page, [[mini, body], [main, main.locator('#logo')]]);
   // A verified alert can coexist with Manual before the native mode becomes alert.

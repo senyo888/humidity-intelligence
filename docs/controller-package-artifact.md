@@ -16,7 +16,7 @@ approval.
 - Package contract: `hi-package-public-v20-conventional-1` for V2.0;
   `hi-package-public-v21-conventional-1` for V2.1.0 through V2.1.2 beta/rc/stable
   and the exact versions `2.1.3-beta.1`, `2.1.3-rc.1` and `2.1.3`.
-  The `2.2.0-beta.1`, `2.2.0-beta.2`, `2.2.0-beta.3` and `2.2.0-beta.4` candidates use `hi-package-public-v22-conventional-1`.
+  The `2.2.0-beta.1`, `2.2.0-beta.2`, `2.2.0-beta.3`, `2.2.0-beta.4` and `2.2.0-beta.5` candidates use `hi-package-public-v22-conventional-1`.
   All include the outdoor observer and shared card renderer. Beta 2 through Beta 4 require the standalone mini-card. Beta 3 and Beta 4 also require the timing receiver.
   Builds with report-time support include its receiver. The optional Zigbee2MQTT listener is installed separately on the bridge. External
   consumers must recognize that contract to accept the artifact.

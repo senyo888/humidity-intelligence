@@ -52,6 +52,7 @@ TO_REDACT = (
     "source_identity",
     "provider_identity",
     "confirmations",
+    "room_openings",
     "retired",
     "url",
     "user",
