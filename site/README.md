@@ -1,27 +1,17 @@
 # Humidity Intelligence website
 
-The landing page mirrors tracked product and release claims; the repository and
-Wiki own setup, compatibility and operational detail. V2.1.2 has a text section directly below the established hero, **Home Assistant 2026.11 Harmonization**, with Marketplace delivery,
-air-quality units, update status and revision-16 card upgrade guidance. V2.1.2 is the current published Stable release, dated 8 November 2026.
+The landing page mirrors the published Stable release. The section below the hero
+links to its upgrade guide and tells Mobile and Tablet users which saved cards need
+replacement. The repository and Wiki cover setup, compatibility and detailed guidance.
 
 The product hero uses the same image as the issue welcome message:
 `assets/first-interaction-welcome.png`, behind the Humidity Intelligence wording.
 The V2.1 release artwork, LED overlay and pause control
 belong in section 02 alongside Stability Score. The illustration is not live
 telemetry. Release emphasis does not authorize replacing the product hero.
-A compact linked history connects 2.1.0, 2.1.1 and
-2.1.2 without repeating their detailed notes. Credits in the release block thank
-the #145 reporters without implying they tested the fix.
-
-The main-only Pages workflow includes the V2.1, v2.1.1 and v2.1.2 artwork.
-The release block identifies v2.1.2 as current Stable and links to its published
-release. Its tag resolves to `7b578f5`; the 80-file install ZIP matches the accepted
-`9f52a22` component. Manual Stable acceptance recorded 13 passes, 3 explained
-warnings and no failures; both saved V2 layouts were verified at revision 16.
-The draft asset and subsequent public download were verified against the exact tag.
-Final stable Marketplace discovery and installation remain separate checks;
-earlier beta and candidate installer results retain their exact package scope.
-See the canonical release record for complete validation and upgrade guidance.
+The release history links to earlier versions and credits the reporters of the
+v2.1.2 Marketplace packaging issue. The [v2.1.2 release record](../docs/releases/v2.1.2.md)
+preserves the validation results for that package.
 
 The approved product hero, Stability artwork and controls are preserved. Pages
 publishes website changes only after they reach main; branch preparation and preview

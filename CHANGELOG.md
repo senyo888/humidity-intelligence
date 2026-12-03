@@ -6,7 +6,7 @@ All notable changes to Humidity Intelligence will be documented in this file.
 
 This project follows a practical changelog format for Home Assistant and HACS users. Add new entries under a fresh `Unreleased` section before publishing a future release.
 
-## v2.1.3 — Stable release preparation
+## v2.1.3 — Published Stable (2026-11-24)
 
 **Air Quality in Focus** advances Mobile and Tablet to revision 27. Both cards keep
 verified AQ averages visible during a Diagnostics outage, pick up returning history
