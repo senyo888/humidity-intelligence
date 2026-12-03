@@ -10,7 +10,8 @@ This project follows a practical changelog format for Home Assistant and HACS us
 
 - Revision 56 acknowledges reported open windows and exterior doors. Qualified room observations can suggest one additional closed window after 30 minutes with the same openings.
 - Routine changes in room humidity count towards the trend as HI updates its air control decision. Window advice resumes once HI confirms the decision.
-- Open-plan areas can use combined mean helpers for window advice while keeping separate equipment and house telemetry mappings. The configured sensor inventory now expands beneath the sensor settings actions. [Beta 6 notes](docs/releases/v2.2.0-beta.6.md)
+- When an open window or exterior door can help dry a room near or below its minimum temperature, HI allows a larger outdoor temperature difference before suggesting closure. The closing threshold is more than 4 °C colder, rising to more than 8 °C colder when room humidity is more than 2.5 percentage points above its upper target.
+- Revision 57 names the source beside the indoor readings when part of a combined room qualifies. Open-plan areas use their configured means when all members qualify together. A member with a complete temperature and humidity pair can provide window advice while other members wait for readings. The configured sensor inventory now expands beneath the sensor settings actions. [Beta 6 notes](docs/releases/v2.2.0-beta.6.md)
 
 ## v2.2.0-beta.5 — V2.2 Beta 5 (unpublished candidate)
 

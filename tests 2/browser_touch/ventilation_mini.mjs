@@ -71,7 +71,7 @@ async function checkRoomAdviceScope(page, cards) {
 }
 
 export async function checkVentilationMini(page, engine, layout, touchGesture) {
-  const mini = page.locator('hi-ventilation-mini-v30');
+  const mini = page.locator('hi-ventilation-mini-v31');
   const logo = mini.getByRole('button', {name:/^Open whole-house indoor target graph/});
   const body = mini.getByRole('button', {name:'Open full ventilation guidance'});
   async function holdLogo() {
@@ -127,7 +127,7 @@ export async function checkVentilationMini(page, engine, layout, touchGesture) {
   assert.deepEqual(await page.evaluate(() => fixture.events.services), []);
 
   await page.evaluate(layout => fixture.duplicate(layout + '_guidance'), layout);
-  const main = page.locator('hi-ventilation-header-v30');
+  const main = page.locator('hi-ventilation-header-v31');
   const mainDialog = main.getByRole('dialog',{name:'Indoor and outdoor air'});
   await checkRoomAdviceScope(page, [[mini, body], [main, main.locator('#logo')]]);
   // A verified alert can coexist with Manual before the native mode becomes alert.

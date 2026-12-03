@@ -64,10 +64,21 @@ def measured_channels(*pairs):
             for part in (reading.contributors or (reading,))]
 
 
-def compare(room, outdoor):
-    times = [c.sample_s for c in measured_channels(room, outdoor)]
+def timing_spread(readings, basis):
+    times = [c.sample_s for c in readings]
     if max(times) - min(times) > MAX_SPREAD:
-        return None, f"The {'four ' if len(times) == 4 else ''}physical sample times span more than {MAX_SPREAD // 60} minutes."
+        return "misaligned"
+    if basis == "ha_report":
+        bridge = [c.bridge_s for c in readings]
+        if max(bridge) - min(bridge) > MAX_SPREAD:
+            return "delayed"
+    return "aligned"
+
+
+def compare(room, outdoor):
+    readings = measured_channels(room, outdoor)
+    if timing_spread(readings, "physical_sample") != "aligned":
+        return None, f"The {'four ' if len(readings) == 4 else ''}physical sample times span more than {MAX_SPREAD // 60} minutes."
     # Compare at the RH precision shown in the guidance panel.
     incoming = displayed_rh(rh_at_temperature(outdoor, room.temperature.value))
     indoor = displayed_rh(room.humidity.value)

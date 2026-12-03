@@ -17,17 +17,18 @@ class Evidence:
     humidity_times: tuple[float, ...]
     valid_until: float
     overshoot: bool
+    members: tuple[str, ...] = ()
 
     @classmethod
-    def from_pairs(cls, indoor, outdoor, overshoot):
+    def from_pairs(cls, indoor, outdoor, overshoot, members=()):
         humidity = indoor.humidity.contributors or (indoor.humidity,)
         return cls(tuple(c.oldest_stamp for c in humidity),
-                   min(c.oldest_stamp for c in measured_channels(indoor, outdoor)) + MAX_AGE, overshoot)
+                   min(c.oldest_stamp for c in measured_channels(indoor, outdoor)) + MAX_AGE, overshoot, members)
 
     def stage_signature(self, row, result):
         openings = tuple((o["name"], o["kind"], o["position"]) for o in row["openings"])
         return (openings, tuple(result["target_band"]), tuple(result.get("temperature_band") or ()),
-                row["timing_basis"], row["direction"], self.overshoot)
+                row["timing_basis"], row["direction"], self.overshoot, self.members)
 
 
 @dataclass

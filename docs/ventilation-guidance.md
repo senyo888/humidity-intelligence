@@ -18,7 +18,11 @@ guidance off, choose **Turn off ventilation guidance**, then **Save changes**.
 
 ## Open-plan rooms
 
-Choose **Combine rooms for guidance → Add a combined room** when two or more HI rooms share one air space. Give it a name and select the indoor temperature and humidity averages. Use a numerical sensor group or **Combine the state of several sensors** helper set to **Mean** with two or more decimal places, or a custom average. A custom average must list the exact contributing entities in its `source_entities` attribute, one source per member for each measurement. HI uses the reported mean when all members are present and the value agrees with the underlying readings to two decimal places. A partial mean can appear as **Last reported**. Advice waits until every contributor and the outdoor pair meet the usual freshness and alignment limits.
+Choose **Combine rooms for guidance → Add a combined room** when two or more HI rooms share one air space. Give it a name and select the indoor temperature and humidity averages. Use a numerical sensor group or **Combine the state of several sensors** helper set to **Mean** with two or more decimal places, or a custom average. A custom average must list the exact contributing entities in its `source_entities` attribute, one source per member for each measurement. HI uses the reported mean when all members are present and the value agrees with the underlying readings to two decimal places.
+
+If only one member qualifies, its own temperature and humidity can guide the shared windows and doors. For example, the dining area can provide advice while the kitchen sensor is waiting to report. The room detail names the source. HI needs both measurements from that member and both outdoor readings. All four must be at most 15 minutes old and no more than ten minutes apart. A temperature from one member and humidity from another cannot form a pair.
+
+When several members qualify together, HI uses their average. In a larger space, a partial average uses just the qualifying members. If the readings use different clocks or span more than ten minutes, HI starts with the most recent complete comparison and includes members that fit its clock and time window. A change in the contributing members starts a fresh 30-minute window observation. If no member qualifies, the last reported average can still be displayed.
 
 The guidance panel counts the space once. Its windows and exterior doors retain individual names and positions. Excluding any member excludes the whole combined room from advice. Native house averages, equipment zones and alert origins keep their individual mappings. To split a space again, edit the combined room and choose **Use the individual rooms again**, then keep and save the settings.
 
@@ -206,6 +210,8 @@ When venting could help humidity, HI checks the measured room temperature agains
 | --- | --- | --- |
 | **Outdoor air is too hot** | More than 2 °C warmer | Within the top 0.5 °C of the band or already above it |
 | **Outdoor air is too cold** | More than 3 °C colder | Within the bottom 0.5 °C of the band or already below it |
+
+If a window or exterior door is already open and outdoor air can bring humidity closer to target, **Consider closing** takes the room’s humidity into account. With a 60% upper humidity target, outdoors must be more than 4 °C colder when room humidity is at or below 62.5%. Above 62.5%, it must be more than 8 °C colder. At exactly 8 °C in that higher-humidity case, HI keeps watching the current opening and holds off on suggesting another. Both thresholds use the same lower temperature limit in the table.
 
 For a 20–21 °C band with outdoors at 23 °C, HI shows the hot warning at 20.5 °C indoors. At 20.4 °C, humidity can guide the advice. A room already above target still needs the outdoor difference to exceed 2 °C. At exactly 2 °C warmer or 3 °C colder, the temperature check alone allows venting advice.
 

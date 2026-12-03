@@ -62,9 +62,16 @@ def outdoor_temperature_risk(indoor, outside, temp_band):
     return None
 
 
-def temperature_hold_text(side, band, *, whole_house=False):
+def temperature_hold_gap(side, humidity, upper_target, *, opening_in_use):
+    """Allow a larger cold gap while an open room still needs substantial drying."""
+    if side == "cold" and opening_in_use:
+        return 8 if Fraction(str(humidity)) > Fraction(str(upper_target)) + Fraction(5, 2) else 4
+    return OUTDOOR_TEMPERATURE_GAP_C[side]
+
+
+def temperature_hold_text(side, band, gap, *, whole_house=False):
     direction = "colder" if side == "cold" else "warmer"
-    difference = f"more than {OUTDOOR_TEMPERATURE_GAP_C[side]} °C {direction}"
+    difference = f"more than {gap:g} °C {direction}"
     if not band:
         return f"Outdoors is {difference}. HI needs the room’s temperature target before advising ventilation."
     location = "every room is" if whole_house else "this room is"

@@ -502,7 +502,7 @@
       },
       "guidance_combined_room": {
         "title": "Combined guidance room",
-        "description": "Choose the HI rooms that share this space and their two average sensors. Choose a Home Assistant mean helper or a custom average that lists its contributing entities in source_entities. HI checks every contributor before offering advice. The individual HI sensor mappings, house averages and equipment zones keep their existing settings.",
+        "description": "Choose the HI rooms that share this space and their two average sensors. Choose a Home Assistant mean helper or a custom average that lists its contributing entities in source_entities. HI uses the averages when all areas qualify together. One area with current temperature and humidity readings can give guidance for the shared space. The individual HI sensor mappings, house averages and equipment zones keep their existing settings.",
         "data": {
           "action": "Action",
           "name": "Display name",
@@ -1108,7 +1108,7 @@
       },
       "guidance_combined_room": {
         "title": "Combined guidance room",
-        "description": "Choose the HI rooms that share this space and their two average sensors. Choose a Home Assistant mean helper or a custom average that lists its contributing entities in source_entities. HI checks every contributor before offering advice. The individual HI sensor mappings, house averages and equipment zones keep their existing settings.",
+        "description": "Choose the HI rooms that share this space and their two average sensors. Choose a Home Assistant mean helper or a custom average that lists its contributing entities in source_entities. HI uses the averages when all areas qualify together. One area with current temperature and humidity readings can give guidance for the shared space. The individual HI sensor mappings, house averages and equipment zones keep their existing settings.",
         "data": {
           "action": "Action",
           "name": "Display name",

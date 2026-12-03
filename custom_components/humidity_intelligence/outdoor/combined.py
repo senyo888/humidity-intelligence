@@ -3,8 +3,9 @@ from __future__ import annotations
 
 from collections import Counter
 from dataclasses import replace
+from fractions import Fraction
 
-from .physics import Pair, finite
+from .physics import Pair, finite, measured_channels, timing_spread
 
 
 def member_attribute(hass, record):
@@ -75,8 +76,9 @@ def combined_inventory(raw, settings, registry, hass):
     return rooms
 
 
-def combined_read(room, lookup, now, deadlines, missing, clock, basis):
-    from .model import ROLES, SourceGap, channel, read_pair
+def combined_read(room, lookup, read_room, station_for, now):
+    """Prefer the configured mean; one qualified member can speak for the space."""
+    from .model import ROLES, RoomReading, SourceGap, channel, mapped_exposures, timing_status
 
     def group_lookup(entity):
         state = lookup(entity)
@@ -85,24 +87,7 @@ def combined_read(room, lookup, now, deadlines, missing, clock, basis):
                 return SourceGap("waiting for a new report from the replacement sensor", "identity")
         return state
 
-    pairs, gaps = [], []
-    observed = []
-    inputs = {role: [] for role in ROLES}
-    for member in room.members.values():
-        roles = [member.channels.get(role, ()) for role in ROLES]
-        pair, problems, _ = read_pair(roles, group_lookup, now, deadlines, missing, clock, basis=basis)
-        gaps.extend(replace(problem, reason=f"{member.name}: {problem.reason}") for problem in problems)
-        if pair:
-            pairs.append(pair)
-        for role, entities in zip(ROLES, roles, strict=True):
-            inputs[role].extend(entities)
-
-    exposures = [p.temperature.exposure for p in pairs if p.temperature.exposure]
-    if len(set(exposures)) != len(exposures):
-        gaps.append(SourceGap("the same indoor instrument appears in multiple members", "mapping"))
-    if room.mapping_issue:
-        gaps.append(SourceGap("combined room membership has changed; review its settings", "mapping"))
-    readings = []
+    means, observed = {}, []
     for role, unit in zip(ROLES, ("°C", "% RH"), strict=True):
         eid = room.means.get(role)
         state = group_lookup(eid) if eid else None
@@ -110,21 +95,75 @@ def combined_read(room, lookup, now, deadlines, missing, clock, basis):
         mean = channel(state, role)
         valid = mean and mean.unit == unit and finite(mean.value) and 0 <= mean.value <= (50 if role == "temperature" else 100)
         observed.append(mean.value if valid else None)
-        expected = inputs[role]
-        if not valid or len(expected) < 2 or len(set(expected)) != len(expected) or sorted(source_list(state, room.source_fields.get(role, "source_entities"))) != sorted(expected):
-            gaps.append(SourceGap("select an available room average with the matching source list", "mapping", role))
-            continue
-        attrs = state.attributes
-        if (attrs.get("coverage", "complete") != "complete" or attrs.get("source_count", len(expected)) != len(expected)
-                or attrs.get("expected_sources", len(expected)) != len(expected) or len(pairs) != len(room.members)):
-            gaps.append(SourceGap("the room average is waiting for all its sensors", "unavailable", role))
-            continue
-        parts = [getattr(pair, role) for pair in pairs]
-        if any(c.unit != unit or not finite(c.value) for c in parts) or abs(mean.value - sum(c.value for c in parts) / len(parts)) > 0.0050001:
-            gaps.append(SourceGap("the room average has not caught up with its sensors", "alignment", role))
-            continue
-        stamps = [c.sample_s for c in parts]
-        bridges = [c.bridge_s for c in parts]
-        readings.append(replace(mean, contributors=tuple(parts), sample_s=min(stamps) if all(finite(s) for s in stamps) else None,
-                                bridge_s=min(bridges) if all(finite(s) for s in bridges) else None))
-    return Pair(*readings) if len(readings) == 2 else None, gaps, observed
+        if valid:
+            means[role] = (state, mean)
+
+    members = {key: read_room(member, group_lookup) for key, member in sorted(room.members.items())}
+    exposures = Counter()
+    for key, member in room.members.items():
+        instruments = mapped_exposures((e for ids in member.channels.values() for e in ids), group_lookup)
+        pair = members[key].pair
+        if pair and pair.temperature.exposure:
+            instruments.add(pair.temperature.exposure)
+        exposures.update(instruments)
+    if room.mapping_issue or any(count > 1 for count in exposures.values()) or not members:
+        gap = SourceGap("combined room membership has changed; review its settings", "mapping")
+        return RoomReading(None, [gap], observed, "physical_sample")
+
+    eligible = []
+    gaps = []
+    for key, reading in members.items():
+        outdoor, outside_gaps, _ = station_for(reading.basis)
+        if not reading.gaps and not outside_gaps and timing_status(reading.pair, outdoor, now, reading.basis) == "aligned":
+            oldest = min(c.oldest_stamp for c in measured_channels(reading.pair, outdoor))
+            eligible.append((oldest, key))
+        gaps.extend(replace(g, reason=f"{room.members[key].label}: {g.reason}") for g in reading.gaps)
+    if not eligible:
+        # Keep cross-pair timing details available when the room and station
+        # are individually fresh but their readings are too far apart.
+        first = next(iter(members.values()))
+        return RoomReading(first.pair, gaps, observed, first.basis)
+
+    # Start with the most recent complete comparison. Other members may
+    # contribute only if all their readings fit the same clock and time span.
+    eligible.sort(key=lambda item: (-item[0], item[1]))
+    key = eligible[0][1]
+    first = members[key]
+    selected = [key]
+    channels = measured_channels(first.pair, station_for(first.basis)[0])
+    for _, member in eligible[1:]:
+        reading = members[member]
+        if reading.basis == first.basis:
+            joined = channels + measured_channels(reading.pair)
+            if timing_spread(joined, first.basis) == "aligned":
+                selected.append(member)
+                channels = joined
+    if len(selected) == 1:
+        return replace(first, members=(key,))
+
+    keys = tuple(sorted(selected))
+    readings = []
+    for role in ROLES:
+        parts = tuple(getattr(members[k].pair, role) for k in keys)
+        exact = sum(c.exact_celsius if role == "temperature" else Fraction(str(c.value)) for c in parts) / len(parts)
+        mean = replace(parts[0], value=float(exact), exact_celsius=exact if role == "temperature" else None)
+        if len(keys) == len(members):
+            state, helper = means.get(role, (None, None))
+            sources = source_list(state, room.source_fields.get(role, "source_entities"))
+            if not helper or sorted(sources) != sorted(room.channels[role]):
+                gaps.append(SourceGap("select an available room average with the matching source list", "mapping", role))
+                continue
+            attrs = state.attributes
+            if (attrs.get("coverage", "complete") != "complete" or attrs.get("source_count", len(keys)) != len(keys)
+                    or attrs.get("expected_sources", len(keys)) != len(keys)):
+                gaps.append(SourceGap("the room average is waiting for all its sensors", "unavailable", role))
+                continue
+            if abs(helper.value - mean.value) > 0.0050001:
+                gaps.append(SourceGap("the room average has not caught up with its sensors", "alignment", role))
+                continue
+            mean = helper
+        readings.append(replace(mean, contributors=parts, sample_s=min(c.sample_s for c in parts),
+                                bridge_s=min(c.bridge_s for c in parts) if first.basis == "ha_report" else None))
+    if len(readings) != 2:
+        return RoomReading(None, gaps, observed, first.basis)
+    return RoomReading(Pair(*readings), [], [c.value for c in readings], first.basis, keys)

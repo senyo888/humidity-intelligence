@@ -17,6 +17,24 @@ export async function checkOutdoorMarker(page, surface) {
     }, {id, original, qualified, observed, basis});
   }
   try {
+    const picker = surface.getByRole('combobox', {name:'Location'});
+    if (await picker.count()) {
+      const member = original.attributes.rooms?.[0] || {key:'shared', room:'Open plan', indoor:[21,55]};
+      const previous = await picker.inputValue();
+      await page.evaluate(({id, original, member}) => {
+        const attrs = original.attributes;
+        const rows = attrs.rooms?.length ? attrs.rooms : [member];
+        const rooms = rows.map((row, i) => i ? row : {...row, reading_source:'East side', timing_basis:'physical_sample'});
+        fixture.setState(id, original.state, {...attrs, rooms});
+      }, {id, original, member});
+      await picker.selectOption(member.key);
+      await surface.locator('[data-field="where"]').getByText('East side', {exact:true}).waitFor();
+      const note = await surface.locator('[data-field="timingBasis"]').textContent();
+      assert.match(note, /physical samples/);
+      assert.doesNotMatch(note, /\bfour\b/i);
+      await picker.selectOption(previous);
+      await page.evaluate(({id, original}) => fixture.setState(id, original.state, original.attributes), {id, original});
+    }
     // Move only the indoor bubble. Outdoors stays at the centre, including when indoor is missing.
     for (const [indoor,lit] of [[[21,50],true], [[21,61],false], [[20,49],true], [[23,50],false], [[22,60],true], [null,false]]) {
       await page.evaluate(({id,original,indoor}) => {

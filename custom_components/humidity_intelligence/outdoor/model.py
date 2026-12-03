@@ -10,11 +10,11 @@ from fractions import Fraction
 
 from ..const import ROOM_SCOPED_ALERT_TRIGGERS
 from .comfort import (airing_effect, airing_temperature_caution, humidity_path, incoming_estimate,
-                      outdoor_temperature_risk, room_options, temperature_hold_text, thermal_context,
+                      outdoor_temperature_risk, room_options, temperature_hold_gap, temperature_hold_text, thermal_context,
                       valid_temperature_band)
 from .combined import combined_read
 from .response import Evidence, shared_opening_headline
-from .physics import MAX_AGE, MAX_SPREAD, Channel, Pair, compare, displayed_rh, finite, measured_channels
+from .physics import MAX_AGE, MAX_SPREAD, Channel, Pair, compare, displayed_rh, finite, measured_channels, timing_spread
 
 
 @dataclass
@@ -156,6 +156,15 @@ class SourceGap:
     channel: str = ""
     # A per-reading duration is local display evidence. Shared fault grouping uses the cause.
     timing_note: str = field(default="", compare=False)
+
+
+@dataclass
+class RoomReading:
+    pair: Pair | None
+    gaps: list[SourceGap]
+    observed: list
+    basis: str
+    members: tuple[str, ...] = ()
 
 
 def elapsed_minutes(seconds):
@@ -461,12 +470,7 @@ def timing_status(room, outdoor, now, basis):
         return "waiting"
     if now - min(c.oldest_stamp for c in readings) > MAX_AGE:
         return "stale"
-    if max(times) - min(times) > MAX_SPREAD:
-        return "misaligned"
-    if basis == "value_change":
-        return "aligned"
-    bridge = [c.bridge_s for c in readings]
-    return "delayed" if max(bridge) - min(bridge) > MAX_SPREAD else "aligned"
+    return timing_spread(readings, basis)
 
 
 def has_sample_times(pair):
@@ -536,7 +540,7 @@ def evaluate(
     report_clock=None,
     registry_devices=None,
     change_devices=None,
-    corrective_keys=None,
+    corrective_members=None,
     response_samples=None,
     open_locations=None,
     decision_pending=False,
@@ -546,8 +550,8 @@ def evaluate(
     temperature_band = list(temperature_band) if valid_temperature_band(temperature_band) else None
     selected = {k: r for k, r in rooms.items() if k not in excluded}
     alert_rooms = _alert_room_keys(rooms, alert_sources) if gate == "alert" else set()
-    if corrective_keys is not None:
-        alert_rooms = corrective_keys
+    if corrective_members is not None:
+        alert_rooms = corrective_members.keys()
     corrective = []
     counts = Counter(
         e
@@ -568,15 +572,12 @@ def evaluate(
         return stations[basis]
 
     station, _, observed_outdoor = station_for("physical_sample")
-    pairs, reasons, observed_rooms, room_clocks = {}, {}, {}, {}
-    for key, room in selected.items():
+    def read_room(room, room_lookup):
         roles = [room.channels.get(role, ()) for role in ROLES]
         def read(basis):
-            if room.combined:
-                return combined_read(room, lookup, now, deadlines, room_gap, report_clock, basis)
-            return read_pair(roles, lookup, now, deadlines, room_gap, report_clock, basis=basis)
+            return read_pair(roles, room_lookup, now, deadlines, room_gap, report_clock, basis=basis)
 
-        pair, gaps, observed_rooms[key] = read("physical_sample")
+        pair, gaps, observed = read("physical_sample")
         # Select a complete stronger clock before checking its age or spread.
         basis = "physical_sample"
         if report_clock is not None and not (has_sample_times(pair) and has_sample_times(station)):
@@ -589,10 +590,16 @@ def evaluate(
                     basis = "value_change"
                     station_for(basis)
                     pair, gaps, _ = read(basis)
-        room_clocks[key] = basis
-        if any(counts[e] != 1 for values in roles for e in values):
-            gaps.append(SourceGap("indoor source reused across roles or rooms", "mapping"))
-        pairs[key], reasons[key] = pair, gaps
+        return RoomReading(pair, gaps, observed, basis)
+
+    readings_by_room = {}
+    for key, room in selected.items():
+        reading = (combined_read(room, lookup, read_room, station_for, now) if room.combined
+                   else read_room(room, lookup))
+        if any(counts[e] != 1 for values in room.channels.values() for e in values):
+            reading.gaps.append(SourceGap("indoor source reused across roles or rooms", "mapping"))
+        readings_by_room[key] = reading
+    room_clocks = {key: reading.basis for key, reading in readings_by_room.items()}
     bases = set(room_clocks.values())
     if not bases:
         bases.add("ha_report" if report_clock is not None and not has_sample_times(station) else "physical_sample")
@@ -628,8 +635,8 @@ def evaluate(
         basis = room_clocks[key]
         outdoor, out_gaps, _ = stations[basis]
         gap_action = TIMING_ACTIONS[basis]
-        pair = pairs[key]
-        indoor_gaps = reasons[key]
+        reading = readings_by_room[key]
+        pair, indoor_gaps = reading.pair, reading.gaps
         if any(exposures[name] > 1 for name in indoor_exposures[key]):
             indoor_gaps.append(SourceGap("indoor exposure mapped to multiple rooms", "mapping"))
         if shared_exposures.intersection(indoor_exposures[key]) or any(
@@ -642,7 +649,7 @@ def evaluate(
         if basis != "physical_sample":
             timing = timing_status(pair, outdoor, now, basis)
             timing_text = CHANGE_TIMING_TEXT if basis == "value_change" else REPORT_TIMING_TEXT
-            if room.combined:
+            if len(reading.members) > 1:
                 timing_text = {key: text.replace("the four readings", "the readings").replace(" four ", " ")
                                for key, text in timing_text.items()}
             if timing in ("misaligned", "delayed"):
@@ -658,9 +665,8 @@ def evaluate(
         gaps = [*out_gaps, *room_gaps]
         cause = gaps[0].cause if gaps else None
         location = "Outdoor" if out_gaps else "Indoor"
-        readings = None
-        if pair and not indoor_gaps:
-            readings = [pair.temperature.value, pair.humidity.value]
+        qualified_indoor = pair if not indoor_gaps and (not room.combined or reading.members) else None
+        readings = [pair.temperature.value, pair.humidity.value] if qualified_indoor else None
         status = "incomplete"
         evidence = " ".join(part for part in (gap_detail("Outdoor", out_gaps),
                                                gap_detail(room.label, room_gaps)) if part)
@@ -671,6 +677,7 @@ def evaluate(
         airing_note = None
         temperature_risk = None
         temperature_hold = False
+        open_here = key in (open_locations or ())
         if direction:
             need, impact, equivalent = humidity_path(pair, outdoor, rh_band, direction)
             status = {"toward": "conditional", "past": "conditional", "away": "adverse",
@@ -693,17 +700,25 @@ def evaluate(
                 pair.temperature.exact_celsius, outdoor.temperature.exact_celsius, temperature_band)
             temperature_hold = not gate and status == "conditional" and temperature_risk is not None
             if temperature_hold:
-                temperature_holds[temperature_risk] += 1
-                status = "adverse" if temperature_band else "uncertain"
-                airing_note = f"Outdoor air is too {temperature_risk}" if temperature_band else "Temperature target unavailable"
-                airing = temperature_hold_text(temperature_risk, temperature_band)
+                gap = temperature_hold_gap(temperature_risk, pair.humidity.value, rh_band[1],
+                                           opening_in_use=open_here and temperature_band is not None)
+                if abs(pair.temperature.exact_celsius - outdoor.temperature.exact_celsius) > gap:
+                    temperature_holds[temperature_risk, gap] += 1
+                    status = "adverse" if temperature_band else "uncertain"
+                    airing_note = f"Outdoor air is too {temperature_risk}" if temperature_band else "Temperature target unavailable"
+                    airing = temperature_hold_text(temperature_risk, temperature_band, gap)
+                else:
+                    airing_note = "Watch room temperature"
+                    airing += " The room is already cool. Keep an eye on its temperature while venting."
             moisture = {"lower": "Outdoor air contains less water vapour than this room.",
                         "higher": "Outdoor air contains more water vapour than this room.",
                         "overlap": "Indoor and outdoor moisture levels are similar."}[direction]
             evidence = moisture + " This estimate uses the reported temperature and humidity."
         if timing:
             evidence = timing_text[timing] + " " + evidence
-        helps_alert = key in alert_rooms and direction == "lower" and status == "conditional"
+        missing_alert_origin = (key in alert_rooms and room.combined
+                                and not (corrective_members and corrective_members[key].issubset(reading.members)))
+        helps_alert = key in alert_rooms and not missing_alert_origin and direction == "lower" and status == "conditional"
         temperature_caution = airing_temperature_caution(pair, outdoor, temperature_band) if direction else ""
         if helps_alert:
             caution = " Keeping a window open could take humidity below target." if impact == "past" else ""
@@ -713,7 +728,6 @@ def evaluate(
             elif near_limit:
                 caution += " This could cool the room." if temperature_risk == "cold" else " This could warm the room above target."
             recheck = "temperature and humidity" if near_limit else "humidity"
-            open_here = open_locations and key in open_locations
             instruction = ("An opening is already in use. Brief venting may help lower humidity"
                            if open_here else "Briefly opening a window may help lower humidity")
             check = "Check outdoor conditions." if open_here else "Check outdoor air quality and opening conditions first."
@@ -721,9 +735,8 @@ def evaluate(
                                "text": f"{instruction} in {room.label} during this alert. "
                                        f"{check}{caution} Recheck {recheck} after venting."})
         if (response_samples is not None and direction and status == "conditional"
-                and (not gate or (decision_pending and temperature_risk is None))):
-            response_samples[key] = Evidence.from_pairs(pair, outdoor, impact == "past")
-        qualified_indoor = pair if not indoor_gaps else None
+                and temperature_risk is None and (not gate or decision_pending)):
+            response_samples[key] = Evidence.from_pairs(pair, outdoor, impact == "past", reading.members)
         thermal = thermal_context(qualified_indoor, outdoor if direction else None, temperature_band)
         if qualified_indoor and temperature_band:
             thermal += " Warming and cooling estimates assume unchanged water vapour. Air conditioning can also remove moisture."
@@ -735,6 +748,8 @@ def evaluate(
                 airing_note = "Opening in use · Recheck humidity" if open_here else "Venting briefly may help"
             elif cause:
                 airing_note = room_gap_note(location, out_gaps or room_gaps)
+            elif missing_alert_origin:
+                airing_note = "The current comparison does not cover the area with the alert"
             elif key in alert_rooms:
                 airing_note = "Venting is unlikely to help this alert"
             else:
@@ -756,18 +771,26 @@ def evaluate(
             room_reason = evidence + " " + gap_action[cause]
         elif temperature_hold:
             room_reason = airing
+        reading_source = None
+        if reading.members and direction and len(reading.members) < len(room.members):
+            reading_source = ", ".join(room.members[member].label for member in reading.members)
+            scope_note = f"Based on temperature and humidity from {reading_source}."
+            evidence = scope_note + " " + evidence
+            room_reason += " " + scope_note
+            house_estimates[-1] += " " + scope_note
         clock_notes = timing_details(basis, now, display_names[key], (pair, room_gaps), (outdoor, out_gaps)) if gaps else []
         results.append({
             "timing_basis": basis, "outdoor_qualified": not out_gaps,
             **({"change_timing" if basis == "value_change" else "report_timing": timing} if timing else {}),
             "key": key, "room": room.label, "direction": direction, "indoor": readings,
             "display_name": display_names[key],
+            **({"reading_source": reading_source} if reading_source else {}),
             "airing_note": airing_note,
             **({"timing_details": clock_notes} if clock_notes else {}),
             "status": "priority" if gate in ("alert", "user_paused") else gate or status, "cause": gate or cause,
             "caption": caption, "source": source,
             "reason": room_reason,
-            "evidence": evidence, "observed_indoor": observed_rooms[key],
+            "evidence": evidence, "observed_indoor": reading.observed,
             "equivalent": equivalent_range, "comparison": comparison, "thermal": thermal,
             **({"saturation_note": saturation_note} if saturation_note else {}),
             "options": options, "option_summary": option_summary,
@@ -857,10 +880,14 @@ def evaluate(
             caption = "Temperature target unavailable"
             face_headline, face_detail = "Check temperature target", "Indoor comfort range needed"
             reason = "HI needs the indoor temperature target to assess how venting could warm or cool each room."
-        elif all_held and len(temperature_holds) == 1:
-            side = next(iter(temperature_holds))
+        elif all_held and len({side for side, gap in temperature_holds}) == 1:
+            side, gap = next(iter(temperature_holds))
             face_detail = "Colder outdoor air" if side == "cold" else "Warmer outdoor air"
-            reason = temperature_hold_text(side, temperature_band, whole_house=True)
+            if len(temperature_holds) == 1:
+                reason = temperature_hold_text(side, temperature_band, gap, whole_house=True)
+            else:
+                reason = ("Each room is near or below its minimum temperature. "
+                          "Colder outdoor air could cool every room further.")
         else:
             face_detail = "Check room conditions"
             reason = "Window advice varies with room temperature and humidity. Check each room’s advice."

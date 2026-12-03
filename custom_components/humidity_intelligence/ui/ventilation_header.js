@@ -1,12 +1,12 @@
 /* Embedded in the enabled V2 layout. The sensor owns every advisory decision. */
-const tag = 'hi-ventilation-header-v30';
+const tag = 'hi-ventilation-header-v31';
 if (!customElements.get(tag)) {
   __HI_HISTORY__
   customElements.define(tag, class extends HTMLElement {
     // button-card recompiles the outer expression on each update. Keep the Lit
     // template site stable so a live observation preserves the open room dialog.
     static view(hass, feed, mode) {
-      return html`<hi-ventilation-header-v30 data-hi-dashboard .connection=${hass.connection} .frame=${{hass,feed,mode}}></hi-ventilation-header-v30>`;
+      return html`<hi-ventilation-header-v31 data-hi-dashboard .connection=${hass.connection} .frame=${{hass,feed,mode}}></hi-ventilation-header-v31>`;
     }
     get effortView() { return "full"; }
     get targetRangeLabel() {
@@ -407,7 +407,7 @@ if (!customElements.get(tag)) {
       ].join(' · ');
       const bandLabel = completeBand(temperature) ? temperature.map(v => format.format(v)).join('–') + ' °C' : 'Temperature target unavailable';
       f.band.textContent = (this.targetRangeLabel || 'Target humidity unavailable') + ' · ' + bandLabel;
-      f.where.textContent = room?.room || 'HI house average';
+      f.where.textContent = room?.reading_source || room?.room || 'HI house average';
       f.indoor.textContent = (room && !room.indoor && indoor?.some(numerical) ? 'Last reported · ' : '') + pairLabel(indoor);
       f.outdoor.textContent = pairLabel(outdoor);
       this.targetView.toggleAttribute('data-last-reported', lastReported);
@@ -490,13 +490,13 @@ if (!customElements.get(tag)) {
                : estimates.length ? 'Estimated humidity of outdoor air once it reaches each room’s temperature. The room itself changes as the air mixes.'
                : data?.comparison || 'Select a room to compare indoor and outdoor moisture.';
       f.sample.textContent = room?.evidence || (!room && !data?.whole_house_qualified && data?.reason) || data?.outdoor_evidence ||
-        (room?.direction ? 'This room’s four samples qualified for the moisture comparison.' : scope?.reason || 'Sample evidence unavailable.');
+        (room?.direction ? 'This room’s samples qualified for the moisture comparison.' : scope?.reason || 'Sample evidence unavailable.');
       const basis = room?.timing_basis || data?.timing_basis;
       const timingNotes = {
-        mixed: 'Timing varies by room. Select a room to see whether HI uses sample times, verified reports or value changes for its four readings.',
-        value_change: 'Based on value changes. HI uses when Home Assistant saw each temperature or humidity value change. All four changes must be within the last 15 minutes and within ten minutes of each other.',
-        ha_report: 'HI checks all four report times at both the bridge and Home Assistant. Each report must be at most 15 minutes old, with no more than ten minutes between the first and last.',
-        physical_sample: 'HI uses the times of all four physical samples. They must be no more than 15 minutes old and taken within ten minutes of each other.',
+        mixed: 'Timing varies by room. Select a room to see whether HI uses sample times, verified reports or value changes for its readings.',
+        value_change: 'Based on value changes. HI uses the time Home Assistant saw each temperature or humidity value change. Every change must be at most 15 minutes old, with no more than ten minutes between the first and last.',
+        ha_report: 'HI checks each report time at both the bridge and Home Assistant. Each report must be at most 15 minutes old, with no more than ten minutes between the first and last.',
+        physical_sample: 'HI uses the times of the physical samples. They must be no more than 15 minutes old and taken within ten minutes of each other.',
       };
       f.timingBasis.textContent = timingNotes[basis] || 'The timing source for these readings is unavailable.';
       this.evidencePanel.querySelector('summary').textContent = (room ? name + ' · ' : '') + 'Calculation and sample evidence';

@@ -443,20 +443,20 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
                     rows.append({"room": name, "sensor_type": role, "entity_id": source})
 
         def compare(now=1001, authority=None, representative=True, excluded=(), alert_sources=(),
-                    report_clock=None, registry_devices=None, unassigned=(), temperature_band=(18, 25)):
+                    report_clock=None, registry_devices=None, unassigned=(), temperature_band=(18, 25), open_locations=()):
             return model.evaluate(model.inventory(rows), set(excluded),
                                   ["sensor.example_outside_temperature", "sensor.example_outside_humidity"],
                                   representative, states.get, now, profile=profile, gate=authority,
                                   temperature_band=temperature_band, alert_sources=alert_sources, report_clock=report_clock,
-                                  registry_devices=registry_devices, unassigned=unassigned)
+                                  registry_devices=registry_devices, unassigned=unassigned, open_locations=open_locations)
 
         return rows, states, compare
 
-    async def test_combined_room_uses_complete_aligned_constituents_and_keeps_its_pins(self):
+    def combined_guidance_fixture(self, members=(("east", 21, 68), ("west", 23, 72))):
         model = importlib.import_module(PACKAGE + ".outdoor.model")
         combined = importlib.import_module(PACKAGE + ".outdoor.combined")
         seasonal = importlib.import_module(PACKAGE + ".helpers.seasonal")
-        rows, states, _ = self.guidance_fixture(rooms=(("east", 21, 68), ("west", 23, 72)))
+        rows, states, _ = self.guidance_fixture(rooms=members)
         registry = er.async_get(self.hass)
         for eid in states:
             registry.async_get_or_create("sensor", "example", eid, suggested_object_id=eid.split(".")[1])
@@ -466,7 +466,8 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
             group["members"][key] = {
                 role: combined.source_identity(registry.async_get(next(iter(ids))))
                 for role, ids in room.channels.items()}
-        for role, value, unit in (("temperature", 22, "°C"), ("humidity", 70, "%")):
+        for index, (role, unit) in enumerate((("temperature", "°C"), ("humidity", "%")), 1):
+            value = sum(member[index] for member in members) / len(members)
             eid = f"sensor.example_mean_{role}"
             rec = registry.async_get_or_create("sensor", "template", eid, suggested_object_id=eid.split(".")[1])
             sources = [r["entity_id"] for r in rows if r["sensor_type"] == role]
@@ -474,22 +475,43 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
             states[eid] = SimpleNamespace(state=str(value), attributes={"device_class": role,
                 "unit_of_measurement": unit, "source_entities": sources, "coverage": "complete"})
 
-        def evaluate(now=1700):
+        def evaluate(now=1700, gate=None, **options):
             rooms = combined.combined_inventory(raw, {"combined_rooms": {"shared": group}}, registry, self.hass)
             return model.evaluate(rooms, set(), [f"sensor.example_outside_{role}" for role in model.ROLES],
-                                  True, states.get, now, gate=None, profile=seasonal.resolve_target_profile({}),
-                                  temperature_band=(18, 25))[0]
+                                  True, states.get, now, gate=gate, profile=seasonal.resolve_target_profile({"target_profile": "winter"}),
+                                  temperature_band=(18, 25), **options)[0]
 
+        return states, evaluate
+
+    async def test_combined_room_prefers_the_confirmed_mean_and_accepts_either_member(self):
+        states, evaluate = self.combined_guidance_fixture()
+        registry = er.async_get(self.hass)
         initial = evaluate()
         self.assertEqual(initial["configured_rooms"], 1)
         self.assertTrue(initial["whole_house_qualified"])
         self.assertEqual(initial["rooms"][0]["indoor"], [22, 70])
+        self.assertNotIn("reading_source", initial["rooms"][0])
         state = states["sensor.example_west_temperature"]
         state.attributes["sampled_at"] = 1600
         self.assertTrue(evaluate()["whole_house_qualified"])
         state.attributes["sampled_at"] = 1601
-        self.assertFalse(evaluate()["whole_house_qualified"])
+        east_only = evaluate()
+        self.assertTrue(east_only["whole_house_qualified"])
+        self.assertEqual(east_only["rooms"][0]["indoor"], [21, 68])
+        self.assertEqual(east_only["rooms"][0]["reading_source"], "east")
+        self.assertIn("from east", east_only["rooms"][0]["evidence"])
         state.attributes["sampled_at"] = 1000
+        east_rh = states["sensor.example_east_humidity"]
+        east_rh.state = "unavailable"
+        west_only = evaluate()
+        self.assertEqual(west_only["rooms"][0]["indoor"], [23, 72])
+        self.assertIn("from west", west_only["rooms"][0]["reason"])
+        state.state = "unavailable"
+        neither = evaluate()
+        self.assertIsNone(neither["rooms"][0]["direction"])  # Cannot pair east temperature with west humidity.
+        self.assertFalse(neither["whole_house_qualified"])
+        east_rh.state, state.state = "68", "23"
+
         self.assertFalse(evaluate(1901)["whole_house_qualified"])
         mean = states["sensor.example_mean_temperature"]
         mean.attributes["coverage"] = "partial"
@@ -500,6 +522,79 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
         mean.state = "22"
         registry.async_update_entity("sensor.example_mean_temperature", new_unique_id="replacement")
         self.assertFalse(evaluate()["whole_house_qualified"])
+
+    async def test_combined_room_value_changes_can_qualify_one_side_and_reset_the_window_trend(self):
+        reports = importlib.import_module(PACKAGE + ".outdoor.reports")
+        response = importlib.import_module(PACKAGE + ".outdoor.response").WindowResponse()
+        states, evaluate = self.combined_guidance_fixture()
+        clock = reports.ReportClock(lambda: None)
+        self.addCleanup(clock.close)
+        sources = {}
+        for eid, state in states.items():
+            if "sampled_at" not in state.attributes:
+                continue
+            attrs = state.attributes
+            attrs.pop("sampled_at")
+            sources[eid] = reports.ChangeSource(eid, attrs.pop("sample_exposure"), attrs["device_class"], "example")
+        clock.bind(self.hass, {}, sources)
+
+        def change(eid, value, stamp):
+            previous = states[eid]
+            states[eid] = SimpleNamespace(state=str(value), attributes=dict(previous.attributes))
+            clock.state_changed(eid, states[eid], stamp, old_state=previous)
+
+        for eid in sources:
+            value = float(states[eid].state)
+            change(eid, value + 1, 900)
+            if "_west_" not in eid:
+                change(eid, value, 1000)
+
+        def current(stamp):
+            samples = {}
+            data = evaluate(now=stamp, report_clock=clock, response_samples=samples)
+            row, = data["rooms"]
+            row["openings"] = [{"name": "Side window", "kind": "window", "position": "open_confirmed"}]
+            response.update(data, samples, stamp)
+            return row
+
+        row = current(1000)
+        self.assertEqual((row["timing_basis"], row["indoor"], row["window_action"]),
+                         ("value_change", [21, 68], "watching"))
+        for eid in sources:
+            if "_west_" in eid:
+                change(eid, float(states[eid].state) - 1, 1100)
+        self.assertEqual(current(1100)["indoor"], [22, 70])
+        self.assertEqual(response.stages["shared"].start, 1100)
+        change("sensor.example_east_temperature", "unavailable", 1200)
+        self.assertEqual(current(1200)["indoor"], [23, 72])
+        self.assertEqual(response.stages["shared"].start, 1200)
+        self.assertIsNone(current(1901)["direction"])  # The outdoor pair expired.
+
+    async def test_combined_mean_owns_advice_when_current_members_differ(self):
+        states, evaluate = self.combined_guidance_fixture((("east", 21, 65), ("west", 21, 49)))
+        room, = evaluate()["rooms"]
+        self.assertEqual((room["indoor"], room["status"]), ([21, 57], "steady"))
+        states["sensor.example_west_humidity"].state = "unavailable"
+        self.assertEqual(evaluate()["rooms"][0]["status"], "conditional")
+        states["sensor.example_west_humidity"].state = "49"
+        states["sensor.example_east_temperature"].state = "unavailable"
+        self.assertEqual(evaluate()["rooms"][0]["status"], "adverse")
+
+    async def test_combined_room_uses_only_compatible_members_for_shared_openings_and_alerts(self):
+        states, evaluate = self.combined_guidance_fixture((("east", 21, 68), ("west", 23, 72), ("north", 22, 34)))
+        states["sensor.example_north_humidity"].state = "unavailable"
+        room, = evaluate()["rooms"]
+        self.assertEqual(room["indoor"], [22, 70])  # Stored three-member humidity mean includes the dry member.
+        self.assertIn("east, west", room["evidence"])
+        states["sensor.example_east_temperature"].attributes["sampled_at"] = 700
+        states["sensor.example_west_temperature"].attributes["sampled_at"] = 1400
+        room, = evaluate(now=1500)["rooms"]  # Each qualifies separately, but together the span is 700 seconds.
+        self.assertEqual(room["indoor"], [23, 72])
+        keys = {name: json.dumps(["", name]) for name in ("north", "west")}
+        missing_origin = evaluate(now=1500, gate="alert", corrective_members={"shared": {keys["north"]}})
+        self.assertIsNone(missing_origin["alert_airing"])
+        self.assertIn("does not cover the area", missing_origin["rooms"][0]["airing_note"])
+        self.assertTrue(evaluate(now=1500, gate="alert", corrective_members={"shared": {keys["west"]}})["alert_airing"])
 
     async def test_window_response_tracks_confirmed_moves_and_independent_room_samples(self):
         response = importlib.import_module(PACKAGE + ".outdoor.response")
@@ -1432,6 +1527,85 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(snapshot()["rooms"][0]["status"], "conditional")
         outside.state = "55.4999"
         self.assertEqual(snapshot()["rooms"][0]["status"], "adverse")
+
+    async def test_open_room_cold_closing_threshold_tracks_excess_humidity(self):
+        model = importlib.import_module(PACKAGE + ".outdoor.model")
+        openings = importlib.import_module(PACKAGE + ".outdoor.openings").OpeningObserver()
+        response = importlib.import_module(PACKAGE + ".outdoor.response").WindowResponse()
+        rows, states, _ = self.guidance_fixture((("example", 20.5, 63),), outside=(16.5, 45))
+        rooms = model.inventory(rows)
+        key, = rooms
+        outside = ["sensor.example_outside_temperature", "sensor.example_outside_humidity"]
+
+        def snapshot(rh, gap, *, position="open_confirmed", kind="window", upper=60, indoor=20.5,
+                     gate=None, now=1001, temperature_band=(20, 22)):
+            states["sensor.example_example_humidity"].state = str(rh)
+            states["sensor.example_example_temperature"].state = str(indoor)
+            states[outside[0]].state = str(indoor - gap)
+            openings.rooms[key] = [{"name": "Side opening", "kind": kind, "position": position},
+                                   {"name": "Other window", "kind": "window", "position": "closed"}]
+            samples = {}
+            data, _ = model.evaluate(rooms, (), outside, True, states.get, now,
+                profile=SimpleNamespace(low=49, high=upper, label="Example"), gate=gate,
+                alert_sources=[("humidity_danger", "sensor.example_example_humidity", "example")],
+                temperature_band=temperature_band, open_locations={key} if position == "open_confirmed" else set(),
+                response_samples=samples)
+            openings.annotate(data["rooms"])
+            response.update(data, samples, now)
+            data.update(model.logo_presentation(data))
+            return data, data["rooms"][0]
+
+        for rh, gap, expected in [
+            (62.5, 3, "watching"), (62.5, 4, "watching"), (62.5, 4.01, "consider_closing"),
+            (62.51, 4.01, "watching"), (63, 8, "watching"), (63, 8.01, "consider_closing"),
+        ]:
+            for kind in ("door", "window"):
+                with self.subTest(rh=rh, gap=gap, kind=kind):
+                    data, row = snapshot(rh, gap, kind=kind)
+                    self.assertEqual(row["window_action"], expected)
+                    closing = expected == "consider_closing"
+                    self.assertEqual([o["suggest_close"] for o in row["openings"]], [closing, False])
+                    self.assertEqual(data["logo_tone"], "rust" if closing else "teal")
+                    if closing:
+                        cutoff = "4" if rh <= 62.5 else "8"
+                        self.assertIn(f"more than {cutoff} °C colder", row["reason"])
+                        self.assertIn(f"more than {cutoff} °C colder", data["house_note"])
+                    elif gap > 3:
+                        self.assertFalse(response.stages)  # No evidence towards opening another window.
+                        self.assertEqual(row["airing_note"], "Watch room temperature")
+
+        for position in ("closed", "unavailable"):
+            _, row = snapshot(63, 4, position=position)
+            self.assertEqual(row["airing_note"], "Outdoor air is too cold")
+            self.assertNotIn("window_action", row)
+            self.assertFalse(any(o["suggest_close"] for o in row["openings"]))
+
+        self.assertEqual(snapshot(63, 8.1, indoor=20.6)[1]["window_action"], "watching")
+        self.assertEqual(snapshot(65.5, 5, upper=63)[1]["window_action"], "consider_closing")
+        self.assertEqual(snapshot(65.51, 5, upper=63)[1]["window_action"], "watching")
+        self.assertEqual(snapshot(63, -2.1, indoor=22)[1]["window_action"], "consider_closing")
+        self.assertEqual(snapshot(63, 4, temperature_band=None)[1]["status"], "uncertain")
+        self.assertEqual(snapshot(63, 4, now=1901)[1]["status"], "incomplete")
+        alert, row = snapshot(63, 4, gate="alert")
+        self.assertIn("Recheck temperature and humidity", alert["alert_airing"]["text"])
+        self.assertFalse(row["openings"][0]["suggest_close"])
+        states[outside[1]].state = "100"  # Cold outdoor air would add moisture to this humid room.
+        _, row = snapshot(63, 4)
+        self.assertEqual(row["window_action"], "consider_closing")
+        self.assertEqual(row["direction"], "higher")
+        _, dry = snapshot(40, 4)
+        self.assertEqual(dry["window_action"], "watching")
+        self.assertIn("add moisture", dry["options"]["airing"])
+
+    async def test_whole_house_cold_warning_with_two_different_closing_thresholds(self):
+        model = importlib.import_module(PACKAGE + ".outdoor.model")
+        rooms, _, compare = self.guidance_fixture((("east", 20.5, 62.5), ("west", 20.5, 63)), outside=(12, 72))
+        data, _ = compare(temperature_band=(20, 22), open_locations=set(model.inventory(rooms)))
+        self.assertEqual([row["status"] for row in data["rooms"]], ["adverse", "adverse"])
+        self.assertIn("4 °C colder", data["rooms"][0]["reason"])
+        self.assertIn("8 °C colder", data["rooms"][1]["reason"])
+        self.assertIn("Colder outdoor air", data["house_note"])
+        self.assertNotIn("varies", data["house_note"])
 
     async def test_hot_outdoors_holds_near_upper_limit_and_keeps_alert_correction(self):
         model = importlib.import_module(PACKAGE + ".outdoor.model")

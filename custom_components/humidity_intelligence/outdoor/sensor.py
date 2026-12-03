@@ -375,21 +375,21 @@ class VentilationGuidance(SensorEntity):
             if gate == "alert" and paused is False else (),
         )
         inputs = outdoor, self._section.get("representative") is True, lookup, now.timestamp()
-        corrective_keys = None
+        corrective_members = None
         if evaluation["alert_sources"] and self._section.get("combined_rooms"):
             # A room average alone cannot establish that venting helps the originating sensor.
             individual, _ = evaluate(inherited, raw_skipped, *inputs, **evaluation)
             confirmed = {r["key"] for r in (individual["alert_airing"] or {}).get("rooms", [])}
-            corrective_keys = confirmed.intersection(rooms)
+            corrective_members = {key: set() for key in confirmed.intersection(rooms)}
             origins = _alert_room_keys(inherited, evaluation["alert_sources"])
             for key, room in rooms.items():
                 affected = origins.intersection(room.members)
                 if affected and affected <= confirmed:
-                    corrective_keys.add(key)
+                    corrective_members[key] = affected
         response_samples = {}
         open_locations = {key for key, openings in self._openings.rooms.items()
                           if any(item["position"] == "open_confirmed" for item in openings)}
-        result, deadline = evaluate(rooms, skipped, *inputs, **evaluation, corrective_keys=corrective_keys,
+        result, deadline = evaluate(rooms, skipped, *inputs, **evaluation, corrective_members=corrective_members,
                                     response_samples=response_samples, open_locations=open_locations,
                                     decision_pending=decision_pending)
         if result["whole_house_qualified"] and None in indoor:
