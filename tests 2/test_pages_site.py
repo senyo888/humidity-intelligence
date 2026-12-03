@@ -174,11 +174,11 @@ class PagesSiteTests(unittest.TestCase):
         self.assertIn("assets/first-interaction-welcome.png", assets)
         self.assertIn("assets/release_banner/v2.1_release.png", parser.images)
         self.assertIn("Home Assistant 2026.11 Harmonization", html)
-        self.assertIn("v2.1.2 · Current Stable", html)
+        self.assertIn("v2.1.3 · Current Stable", html)
         # Publication updates the release labels while preserving product identity.
-        self.assertIn("V2.1.2 · Stable", normalized_html)
-        self.assertIn("V2.1.2 · 8 November 2026", normalized_html)
-        self.assertIn("Stable version</span><span class=\"badge-value\">v2.1.2", html)
+        self.assertIn("V2.1.3 · Stable", normalized_html)
+        self.assertIn("Published 24 November 2026", normalized_html)
+        self.assertIn("Stable version</span><span class=\"badge-value\">v2.1.3", html)
         self.assertIn("releases/tag/v2.1.2", html)
         self.assertIn("releases/tag/v2.1.1", html)
         self.assertIn("release-packaging.md#earlier-versions-and-current-evidence-limits", html)
@@ -190,6 +190,33 @@ class PagesSiteTests(unittest.TestCase):
                 source_asset = ROOT / asset
                 self.assertTrue(source_asset.exists(), f"{source_asset} is missing")
                 self.assertIn(f"cp {asset}", workflow)
+
+    def test_stable_card_upgrade_covers_the_last_superseded_revision(self) -> None:
+        # The public upgrade path applies to saved cards, including final RC exports.
+        # Check each front door separately so historical release text cannot satisfy it.
+        changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+        published = re.search(r"^## (v\d+\.\d+\.\d+) — (?:Published )?Stable \(\d{4}-\d{2}-\d{2}\)", changelog, re.M)
+        self.assertIsNotNone(published, "Expected a dated Stable release in the changelog")
+        version = published[1]
+        guide = (ROOT / "docs" / "releases" / f"{version}.md").read_text(encoding="utf-8")
+        updating = guide.split("## Updating and rollback", 1)[1].split("\n## ", 1)[0].lower()
+        cutoff = re.search(r"revision (\d+) or earlier", updating)
+        current = re.search(r"layouts are \*{0,2}revision (\d+)", updating)
+        self.assertIsNotNone(cutoff, "The upgrade guide should identify the affected saved revisions")
+        self.assertIsNotNone(current, "The upgrade guide should identify the Mobile and Tablet revision")
+
+        html, _ = parse_index()
+        site_upgrade = html.split("Updating your home</p>", 1)[1].split("</div>", 1)[0]
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        readme_upgrade = readme.split("## TL;DR", 1)[1].split("---", 1)[0]
+        for name, content in (("homepage", site_upgrade), ("README", readme_upgrade)):
+            with self.subTest(surface=name):
+                text = " ".join(re.sub(r"<[^>]+>|\*\*", "", content).lower().split())
+                self.assertIn(f"revision {current[1]}", text)
+                self.assertIn(f"revision {cutoff[1]} or earlier", text)
+                for step in ("restart home assistant", "refresh the hi mappings", "re-export", "entire manual-card yaml"):
+                    self.assertIn(step, text)
+                self.assertIn(f"releases/tag/{version}#updating-and-rollback", content)
 
     def test_pages_workflow_builds_validated_inspector_at_public_route(self) -> None:
         workflow = (ROOT / ".github/workflows/pages.yml").read_text(encoding="utf-8")
