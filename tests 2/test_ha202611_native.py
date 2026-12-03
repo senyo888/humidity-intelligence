@@ -3,6 +3,7 @@ import asyncio
 import copy
 import gc
 import importlib
+import json
 from pathlib import Path
 import sys
 import tempfile
@@ -15,6 +16,7 @@ from homeassistant.config_entries import ConfigEntries
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er, device_registry as dr, config_validation as cv
 from homeassistant.helpers import area_registry, issue_registry, label_registry
+from homeassistant.helpers.entity import entity_sources
 import voluptuous as vol
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -35,8 +37,9 @@ def tearDownModule():
     Preserve HA's dependency pins; see docs/config-flow-testing.md for the
     orjson.Fragment shutdown reproducer and the fixture-cleanup boundary.
     """
-    for registry in (er, dr, area_registry, issue_registry, label_registry):
-        clear = getattr(registry.async_get, "cache_clear", None)
+    for getter in (er.async_get, dr.async_get, area_registry.async_get, issue_registry.async_get,
+                   label_registry.async_get, entity_sources):
+        clear = getattr(getter, "cache_clear", None)
         if callable(clear):
             clear()
     gc.collect()
@@ -569,6 +572,70 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(observe(1857, 63, "A")[:2], ("watching", "teal"))
         observe(1858, 63, "AB", pending=True, status="unknown")
         self.assertFalse(observer.stages)
+
+    async def test_recorder_keeps_diagnostics_history_with_large_live_mappings(self):
+        from homeassistant.components.recorder.db_schema import MAX_STATE_ATTRS_BYTES, StateAttributes
+        from homeassistant.const import EVENT_STATE_CHANGED
+
+        sensor = importlib.import_module(PACKAGE + ".sensor").HIDiagnosticsSensor(self.hass, "example")
+        sensor.entity_id = "sensor.example_diagnostics"
+        sensor.platform = SimpleNamespace(platform_name="humidity_intelligence", config_entry=None)
+        await sensor.async_internal_added_to_hass()
+        sources = [f"sensor.example_humidity_{i}" for i in range(600)]
+        config = {"telemetry": [{"entity_id": eid, "sensor_type": "humidity"} for eid in sources]}
+        self.hass.data["humidity_intelligence"] = {"example": {
+            "config": config, "slope_map": {eid: f"{eid}_slope" for eid in sources},
+            "unresolved_placeholders": sources[:20],
+        }}
+        sensor.update(publish=False)
+        attrs = sensor.extra_state_attributes
+        self.assertGreater(len(json.dumps(attrs["config"]).encode()), MAX_STATE_ATTRS_BYTES)
+        self.hass.states.async_set(sensor.entity_id, sensor.native_value, attrs, state_info=sensor._state_info)
+        state = self.hass.states.get(sensor.entity_id)
+        self.assertEqual(len(state.attributes["config"]["telemetry"]), len(sources))
+        self.assertEqual(len(state.attributes["slope_map"]), len(sources))
+        self.assertEqual(state.attributes["unresolved_placeholders"], sources[:20])
+        event = core.Event(EVENT_STATE_CHANGED, {"new_state": state})
+        recorded = json.loads(StateAttributes.shared_attrs_bytes_from_event(event, None))
+        self.assertFalse({"config", "slope_map", "unresolved_placeholders", "stability_score"} & recorded.keys())
+        self.assertEqual(recorded["counts"]["telemetry"], len(sources))
+        self.assertEqual(recorded["diagnostics_summary"], attrs["diagnostics_summary"])
+
+    async def test_recorder_retains_active_alerts_and_stability_in_a_large_installation(self):
+        from homeassistant.components.recorder.db_schema import MAX_STATE_ATTRS_BYTES, StateAttributes
+        from homeassistant.const import EVENT_STATE_CHANGED
+
+        sensor = importlib.import_module(PACKAGE + ".sensor").HIDiagnosticsSensor(self.hass, "example")
+        sensor.entity_id = "sensor.example_diagnostics"
+        sensor.platform = SimpleNamespace(platform_name="humidity_intelligence", config_entry=None)
+        await sensor.async_internal_added_to_hass()
+        rooms = [f"Example upstairs room {i}" for i in range(8)]
+        triggers = ("humidity_danger", "condensation_risk", "mould_risk", "mould_danger", "condensation_danger")
+        rules = [{"trigger_type": triggers[i % 5], "room": rooms[i % 8], "enabled": True,
+                  "threshold": 70, "lights": ["light.example_warning"]} for i in range(20)]
+        active = [{**rule, "zone": "1", "measured": 78, "threshold_source": "target_profile",
+                   "source": f"sensor.example_{i}_humidity", "outputs": ["fan.example_vent"]}
+                  for i, rule in enumerate(rules[:5])]
+        config = {"alerts": rules, "telemetry": [
+            {"entity_id": f"sensor.example_{i}_{kind}", "room": room, "sensor_type": kind}
+            for i, room in enumerate(rooms) for kind in ("temperature", "humidity", "co2", "pm25")
+        ]}
+        self.hass.data["humidity_intelligence"] = {"example": {"config": config, "alert_telemetry": active}}
+        sensor.update()
+        attrs = sensor.extra_state_attributes
+        self.hass.states.async_set(sensor.entity_id, sensor.native_value, attrs, state_info=sensor._state_info)
+        event = core.Event(EVENT_STATE_CHANGED, {"new_state": self.hass.states.get(sensor.entity_id)})
+        payload = StateAttributes.shared_attrs_bytes_from_event(event, None)
+        self.assertLess(len(payload), MAX_STATE_ATTRS_BYTES)
+        recorded = json.loads(payload)
+        summary = recorded["diagnostics_summary"]
+        self.assertTrue(summary["additional_live_details"])
+        self.assertEqual(recorded["counts"]["active_alerts"], 5)
+        self.assertEqual(len(summary["active_alert_resolution"]), 5)
+        self.assertEqual(summary["stability_score"]["availability"], attrs["stability_score"]["availability"])
+        self.assertNotIn("diagnostics_detail", recorded)
+        self.assertTrue(attrs["diagnostics_detail"].keys().isdisjoint(summary))
+        self.assertEqual(len((summary | attrs["diagnostics_detail"])["alert_mappings"]), len(rules))
 
     async def test_open_door_and_window_headlines_follow_reported_contacts(self):
         response = importlib.import_module(PACKAGE + ".outdoor.response")

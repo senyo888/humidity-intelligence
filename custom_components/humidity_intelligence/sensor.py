@@ -280,10 +280,50 @@ def _refresh_stability_aq(hass, runtime_data: dict) -> None:
     runtime_data["stability_selected_aq"] = capture_configured_aq_evidence(hass, config, stability_selection=True)
 
 
+# Reserve 2 KiB of Recorder's 16 KiB limit for HA's entity attributes.
+_DIAGNOSTICS_HISTORY_BUDGET = 14 * 1024
+_DIAGNOSTICS_LIVE_ONLY = frozenset({"config", "slope_map", "unresolved_placeholders",
+                                    "stability_score", "diagnostics_detail"})
+
+
+def _fit_diagnostics_history(attributes: dict) -> None:
+    """Keep history useful if a large installation outgrows the compact summary."""
+    def size(value: dict) -> int:
+        return len(json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode())
+
+    recorded = {k: v for k, v in attributes.items() if k not in _DIAGNOSTICS_LIVE_ONLY}
+    if size(recorded) <= _DIAGNOSTICS_HISTORY_BUDGET:
+        return
+
+    summary = recorded["diagnostics_summary"]
+    retained = {"additional_live_details": True}
+    recorded["diagnostics_summary"] = retained
+    remaining = _DIAGNOSTICS_HISTORY_BUDGET - size(recorded)
+    details = {}
+    # Keep whole sections. Prefer the history that explains a control decision to
+    # inventories that can be inspected on the current entity or in a support dump.
+    priority = ("runtime_control", "target_profile", "voc_index_sources", "aq_inputs",
+                "stability_score", "active_alert_resolution", "unavailable_or_unknown_entities_count")
+    mappings = ("zone_mappings", "alert_mappings", "visual_alerts")
+    other = [key for key in summary if key not in priority and key not in mappings]
+    for key in (*priority, *other, *mappings):
+        value = summary[key]
+        # A new member replaces the enclosing braces of {key:value} with one comma.
+        cost = size({key: value}) - 1
+        if cost <= remaining:
+            retained[key] = value
+            remaining -= cost
+        else:
+            details[key] = value
+    attributes["diagnostics_summary"] = retained
+    attributes["diagnostics_detail"] = details
+
+
 class HIDiagnosticsSensor(SensorEntity):
     """Expose configuration and entity mapping diagnostics."""
     _attr_should_poll = True
-    _unrecorded_attributes = frozenset({"stability_score"})
+    # The cards read these live inventories. History uses the compact summary and counts.
+    _unrecorded_attributes = _DIAGNOSTICS_LIVE_ONLY
 
     def __init__(self, hass: HomeAssistant, entry_id: str) -> None:
         self.hass = hass
@@ -323,7 +363,9 @@ class HIDiagnosticsSensor(SensorEntity):
         )
         compact_summary = _compact_diagnostics_summary(summary)
         previous_attributes = getattr(self, "_attr_extra_state_attributes", None) or {}
-        previous_score = previous_attributes.get("diagnostics_summary", {}).get("stability_score", {})
+        previous_score = previous_attributes.get("diagnostics_summary", {}).get("stability_score")
+        if previous_score is None:
+            previous_score = previous_attributes.get("diagnostics_detail", {}).get("stability_score", {})
         compact_score = compact_summary.get("stability_score", {})
         previous_movement = previous_score.get("movement", {})
         current_movement = compact_score.get("movement", {})
@@ -366,6 +408,7 @@ class HIDiagnosticsSensor(SensorEntity):
             },
             "full_diagnostics": "Use service humidity_intelligence.dump_diagnostics for full config, options, entity map, and state export.",
         }
+        _fit_diagnostics_history(self._attr_extra_state_attributes)
 
 
 def _readable_stability_score(score) -> str:
