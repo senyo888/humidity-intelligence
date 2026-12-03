@@ -229,7 +229,6 @@ class VentilationGuidance(SensorEntity):
 
     @callback
     def _state_changed(self, event):
-        self._openings.changed(event.data["entity_id"], event.data.get("old_state"), event.data.get("new_state"))
         self._reports.state_changed(event.data["entity_id"], event.data.get("new_state"), event.time_fired.timestamp(),
                                     old_state=event.data.get("old_state"))
         self._refresh()

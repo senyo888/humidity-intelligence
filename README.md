@@ -822,7 +822,7 @@ CO emergency pressure. Details are in
 
 ### v2.2.0-beta.5 — V2.2 Beta 5 (Unpublished candidate)
 
-Ventilation settings show room coverage and keep advanced choices when you save. Room details can show several named windows and exterior doors. A confirmed open contact can prompt a resident to close that opening when the room’s readings support it. [Beta notes and card compatibility](docs/releases/v2.2.0-beta.5.md)
+Ventilation settings show room coverage and keep advanced choices when you save. Room details can show several named windows and exterior doors. When Home Assistant reports an opening is open, HI can suggest closing it if venting would move the room away from target. [Beta notes and card compatibility](docs/releases/v2.2.0-beta.5.md)
 
 ### v2.1.3 — Air Quality in Focus (Current Stable)
 

@@ -6,7 +6,7 @@ from homeassistant.helpers import entity_registry as er, selector
 
 from .membership import exclusions, room_identities
 from .model import inventory
-from .openings import KINDS, OPENINGS, contact_identity, contact_position, contact_supported, opening_name, saved_openings
+from .openings import KINDS, OPENINGS, contact_identity, contact_supported, opening_name, saved_openings
 
 
 def select(choices):
@@ -17,7 +17,6 @@ def select(choices):
 class OpeningEditor:
     _guidance_draft = None
     _opening_index = None
-    _review_contact = None
 
     def _opening_rooms(self):
         rooms = inventory(self._sensor_editor_context()[0].get("telemetry", []))
@@ -37,7 +36,6 @@ class OpeningEditor:
         if user_input and (choice := user_input.get("opening")) in choices:
             if choice == "back":
                 return await self.async_step_ventilation_guidance()
-            self._review_contact = None
             self._opening_index = None if choice == "add" else int(choice)
             return await self.async_step_guidance_opening()
         return self.async_show_form(step_id="guidance_openings", data_schema=vol.Schema({
@@ -58,8 +56,6 @@ class OpeningEditor:
         previous = saved.get("contact")
         if previous and previous not in contacts:
             contacts[previous] = "Previously selected contact (unavailable)"
-        previous_record = registry.async_get(previous) if previous else None
-        same_source = bool(previous_record and saved.get("contact_identity") == contact_identity(previous_record))
         errors = {}
         if user_input is not None:
             action = user_input.get("action")
@@ -81,34 +77,28 @@ class OpeningEditor:
                 errors["kind"] = "required"
             if contact not in contacts or (contact != "none" and any(row.get("contact") == contact for row in others)):
                 errors["contact"] = "opening_contact"
-            record = registry.async_get(contact) if contact != "none" else None
-            identity = contact_identity(record) if record else None
             if not errors:
-                commissioned = user_input.get("commissioned") is True and contact != "none"
-                # Replacing a contact requires a new explicit reporting confirmation.
-                replacing = previous and (contact != previous or not same_source)
-                retained = contact == previous and same_source and saved.get("commissioned") is True
-                state = self.hass.states.get(record.entity_id) if record else None
-                if commissioned and not retained and contact_position(record, state) is None:
-                    errors["commissioned"] = "opening_position_required"
-                elif replacing and commissioned and saved.get("commissioned") and self._review_contact != identity:
-                    self._review_contact = identity
-                    errors["commissioned"] = "opening_reconfirm"
+                record = registry.async_get(contact) if contact != "none" else None
+                item = {
+                    "room": room, "name": name, "kind": kind,
+                    "contact": None if contact == "none" else contact,
+                    "contact_identity": contact_identity(record) if record else None,
+                    "room_sources": sorted(room_identities(rooms[room], registry)),
+                }
+                if previous and contact == previous:
+                    # Saving the form must not silently accept a replaced provider.
+                    item["contact_identity"] = saved.get("contact_identity")
+                    if "contact_report_since" in saved:
+                        item["contact_report_since"] = saved["contact_report_since"]
+                elif record:
+                    # A registry identity can change before its first state report.
+                    item["contact_report_since"] = record.modified_at.timestamp()
+                if editing is None:
+                    rows.append(item)
                 else:
-                    # Keep the old identity when an unavailable saved contact is retained.
-                    if previous and contact == previous and not commissioned and not same_source:
-                        identity = saved.get("contact_identity")
-                    item = {
-                        "room": room, "name": name, "kind": kind, "commissioned": commissioned,
-                        "contact": None if contact == "none" else contact, "contact_identity": identity,
-                        "room_sources": sorted(room_identities(rooms[room], registry)),
-                    }
-                    if editing is None:
-                        rows.append(item)
-                    else:
-                        rows[editing] = item
-                    self._guidance_draft[OPENINGS] = rows
-                    return await self.async_step_guidance_openings()
+                    rows[editing] = item
+                self._guidance_draft[OPENINGS] = rows
+                return await self.async_step_guidance_openings()
         actions = {"save": "Keep opening"} if choices else {}
         actions["back"] = "Back without changing this opening"
         if saved:
@@ -123,6 +113,4 @@ class OpeningEditor:
         fields[vol.Optional("name", default=values.get("name", ""))] = str
         fields[vol.Optional("kind", default=values.get("kind", "window"))] = select(KINDS)
         fields[vol.Optional("contact", default=values.get("contact") or "none")] = select(contacts)
-        confirmed = not errors.get("commissioned") and values.get("commissioned") is True and (user_input is not None or same_source)
-        fields[vol.Optional("commissioned", default=confirmed)] = bool
         return self.async_show_form(step_id="guidance_opening", data_schema=vol.Schema(fields), errors=errors)

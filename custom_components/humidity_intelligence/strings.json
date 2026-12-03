@@ -465,11 +465,7 @@
           "room": "Room",
           "name": "Opening name",
           "kind": "Opening type",
-          "contact": "Contact sensor",
-          "commissioned": "I have verified that this contact reports opening, closing and loss of connection"
-        },
-        "data_description": {
-          "commissioned": "Choose this after testing the contact. HI can then suggest closing this opening after it observes it go from closed to open."
+          "contact": "Contact sensor"
         }
       }
     },
@@ -496,9 +492,7 @@
       "opening_room": "Choose an included room with a registered indoor temperature or humidity sensor.",
       "opening_name": "Enter an opening name of 1 to 64 characters.",
       "opening_duplicate_name": "Choose a distinct name for each opening in this room.",
-      "opening_contact": "Choose an available contact that is assigned to this opening only.",
-      "opening_position_required": "Wait for the selected contact to report Open or Closed, or leave reporting confirmation off.",
-      "opening_reconfirm": "The contact has changed. Confirm the reporting behaviour of the new contact, or leave the box clear."
+      "opening_contact": "Choose an available contact that is assigned to this opening only."
     },
     "abort": {
       "user_cancelled": "Setup closed without saving."
@@ -1030,11 +1024,7 @@
           "room": "Room",
           "name": "Opening name",
           "kind": "Opening type",
-          "contact": "Contact sensor",
-          "commissioned": "I have verified that this contact reports opening, closing and loss of connection"
-        },
-        "data_description": {
-          "commissioned": "Choose this after testing the contact. HI can then suggest closing this opening after it observes it go from closed to open."
+          "contact": "Contact sensor"
         }
       }
     },
@@ -1082,9 +1072,7 @@
       "opening_room": "Choose an included room with a registered indoor temperature or humidity sensor.",
       "opening_name": "Enter an opening name of 1 to 64 characters.",
       "opening_duplicate_name": "Choose a distinct name for each opening in this room.",
-      "opening_contact": "Choose an available contact that is assigned to this opening only.",
-      "opening_position_required": "Wait for the selected contact to report Open or Closed, or leave reporting confirmation off.",
-      "opening_reconfirm": "The contact has changed. Confirm the reporting behaviour of the new contact, or leave the box clear."
+      "opening_contact": "Choose an available contact that is assigned to this opening only."
     },
     "abort": {
       "user_cancelled": "Options closed without saving."

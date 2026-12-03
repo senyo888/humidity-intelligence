@@ -239,9 +239,11 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
             form = await flow.async_step_ventilation_guidance()
             await flow.async_step_ventilation_guidance(submit(form, {"action": "openings"}))
             window = {"action": "save", "room": room, "name": "Side window", "kind": "window",
-                      "contact": contacts[0].id, "commissioned": True}
-            await flow.async_step_guidance_openings({"opening": "add"})
-            await flow.async_step_guidance_opening(window)
+                      "contact": contacts[0].id}
+            editor = await flow.async_step_guidance_openings({"opening": "add"})
+            self.assertNotIn("commissioned", editor["data_schema"].schema)
+            binding_time = registry.async_get(contacts[0].entity_id).modified_at.timestamp()
+            await flow.async_step_guidance_opening(submit(editor, window))
             await flow.async_step_guidance_openings({"opening": "add"})
             errors = (await flow.async_step_guidance_opening({**window, "name": " side  WINDOW "}))["errors"]
             self.assertEqual(set(errors), {"name", "contact"})
@@ -257,16 +259,16 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(settings["representative"])
             stored = copy.deepcopy(settings[openings.OPENINGS])
             self.assertEqual([item["contact"] for item in stored], [contacts[0].id, contacts[1].id, None])
-            self.assertFalse(stored[-1]["commissioned"])
+            self.assertTrue(all("commissioned" not in item for item in stored))
+            self.assertEqual(stored[0]["contact_report_since"], binding_time)
             await flow.async_step_ventilation_guidance({"action": "openings", **station_form})
-            await flow.async_step_guidance_openings({"opening": "0"})
-            await flow.async_step_guidance_opening({**window, "commissioned": False})
             registry.async_update_entity(contacts[0].entity_id, disabled_by=er.RegistryEntryDisabler.USER)
-            await flow.async_step_guidance_openings({"opening": "0"})
-            invalid = await flow.async_step_guidance_opening(window)
-            self.assertEqual(invalid["errors"].get("commissioned"), "opening_position_required")
+            editor = await flow.async_step_guidance_openings({"opening": "0"})
+            self.assertNotIn("commissioned", editor["data_schema"].schema)
+            retained = await flow.async_step_guidance_opening(submit(editor, window))
+            self.assertEqual(retained["step_id"], "guidance_openings")
+            self.assertEqual(flow._guidance_draft[openings.OPENINGS][0], stored[0])
             registry.async_update_entity(contacts[0].entity_id, disabled_by=None)
-            await flow.async_step_guidance_opening({"action": "back"})
             await flow.async_step_guidance_openings({"opening": "back"})
             await flow.async_step_ventilation_guidance({"action": "back"})
             await flow.async_step_ventilation_guidance({"action": "openings", **station_form,
@@ -282,7 +284,7 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(pending[config.SECTION][openings.OPENINGS], stored)
             self.assertEqual(pending[config.SECTION][config.EXCLUDED], [excluded])
 
-    async def test_opening_events_require_qualified_room_and_continuously_observed_contact(self):
+    async def test_closing_advice_uses_current_mapped_contact_and_qualified_room(self):
         from types import MappingProxyType
         from unittest.mock import patch
         from homeassistant.config_entries import ConfigEntry
@@ -310,7 +312,7 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
                         for kind in ("door", "window")]
         base = {"room": room, "room_sources": list(settings["indoor_registry_ids"].values()), "kind": "window"}
         settings[openings.OPENINGS] = [
-            {**base, "name": "Side window", "contact": window.id, "contact_identity": openings.contact_identity(window), "commissioned": True},
+            {**base, "name": "Side window", "contact": window.id, "contact_identity": openings.contact_identity(window), "commissioned": False},
             {**base, "name": "Exterior door", "kind": "door", "contact": door.id, "contact_identity": openings.contact_identity(door), "commissioned": True},
             {**base, "name": "Upper window", "contact": None},
         ]
@@ -353,19 +355,21 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(observer, "async_write_ha_state"), patch.object(observer, "async_on_remove", side_effect=self.addCleanup):
             await observer.async_added_to_hass()
             self.assertEqual(result()["status"], "adverse", result()["reason"])
-            self.assertEqual(positions(), ["open_unconfirmed", "closed", "no_sensor"])
+            self.assertEqual(positions(), ["open_confirmed", "closed", "no_sensor"])
+            self.assertEqual(prompts(), ["Side window"])
+            await report(window.entity_id, "off")
+            self.assertFalse(prompts())
             await report(door.entity_id, "on")
             self.assertEqual(prompts(), ["Exterior door"])
             observer._refresh()
             self.assertEqual(prompts(), ["Exterior door"])
-            for lost, attrs in (("unavailable", {}), ("on", {"restored": True}), ("on", {"assumed_state": True}),
+            for lost, attrs in (("unknown", {}), ("unavailable", {}), ("on", {"restored": True}), ("on", {"assumed_state": True}),
                                ("on", {"device_class": ["door"]})):
                 await report(door.entity_id, lost, attrs)
                 self.assertFalse(prompts())
+                self.assertEqual(positions()[1], "unavailable")
                 await report(door.entity_id, "on")
-                self.assertEqual(positions()[1], "open_unconfirmed")
-                await report(door.entity_id, "off")
-                await report(door.entity_id, "on")
+                self.assertEqual(positions()[1], "open_confirmed")
                 self.assertEqual(prompts(), ["Exterior door"])
             await report(native["co"], "on")
             self.assertFalse(prompts())
@@ -383,12 +387,22 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
             await self.hass.async_block_till_done()
             self.assertEqual(positions()[1], "check_mapping")
             self.assertFalse(prompts())
+            # A deliberately rebound provider cannot inherit the previous device’s Open.
+            replacement = registry.async_get(door.entity_id)
+            mapped_door = settings[openings.OPENINGS][1]
+            mapped_door.update(contact_identity=openings.contact_identity(replacement),
+                               contact_report_since=replacement.modified_at.timestamp())
+            observer._refresh()
+            self.assertEqual(positions()[1], "unavailable")
+            self.assertFalse(prompts())
+            await report(door.entity_id, "on")
+            observer._refresh()  # A same-value HA report is visible on the observer heartbeat.
+            self.assertEqual(prompts(), ["Exterior door"])
+            await report(door.entity_id, "off")
             renamed = registry.async_update_entity(window.entity_id, new_entity_id="binary_sensor.example_renamed")
             await self.hass.async_block_till_done()
             await report(renamed.entity_id, "on")
-            self.assertEqual(positions()[0], "open_unconfirmed")
-            await report(renamed.entity_id, "off")
-            await report(renamed.entity_id, "on")
+            self.assertEqual(positions()[0], "open_confirmed")
             self.assertEqual(prompts(), ["Side window"])
             registry.async_remove(renamed.entity_id)
             registry.async_get_or_create("binary_sensor", "example", "another", suggested_object_id="example_renamed",

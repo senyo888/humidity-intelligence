@@ -18,9 +18,9 @@ guidance off, choose **Turn off ventilation guidance**, then **Save changes**.
 
 In **Ventilation guidance**, choose **Set up windows and exterior doors**, then **Add an opening**. Pick the room, name the opening and choose **Window** or **Exterior door**. Each opening can have its own registered binary contact. Choose **No sensor** if you only want to show the name. Return to ventilation guidance and choose **Keep guidance settings**. In Settings, finish with **Save changes**.
 
-To enable closing advice, first check that Home Assistant reports both positions and shows the contact as unavailable when it loses connection. Confirm the reporting option for that opening. In the guidance panel, choose the room and open **Compare room options**. For example, if the window is open and the door is closed, only the window can show **Consider closing**. Each suggestion uses that room’s qualified humidity and temperature advice.
+In the guidance panel, choose a room and open **Compare room options**. HI uses the current position reported by Home Assistant, including after a restart or reconnection. If the window is open and the door is closed, only the window can show **Consider closing**, and only when the room’s qualified temperature and humidity readings indicate that venting would move it away from target.
 
-An open contact seen at startup or after reconnection shows **Open · unconfirmed** until HI sees the opening close and open again. A contact that stays connected can remain confirmed while the opening stays open. After replacing the contact, select and verify the replacement in Settings. Room humidity guidance also works when you have no contacts.
+An unknown, unavailable, restored or assumed position withholds the suggestion. Contact positions have no time limit. A window can stay open for hours. If a provider keeps reporting its last position, HI sees that position too. Existing mappings work automatically. If you replace a sensor, select its new registration in Settings. If the provider reused the same registration, keep the opening with **No sensor**, then select the replacement. HI waits for a report attributable to the selected sensor before using its position. Room humidity guidance also works without contacts.
 
 ## Reading the dashboard
 

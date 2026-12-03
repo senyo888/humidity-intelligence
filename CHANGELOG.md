@@ -10,7 +10,7 @@ This project follows a practical changelog format for Home Assistant and HACS us
 
 - HI holds ordinary window advice when outdoors is more than 3 °C colder or more than 2 °C warmer and venting could worsen temperature within 0.5 °C of the corresponding limit or beyond it. A confirmed moisture alert can still advise brief venting and flag the temperature risk. The in-range dry warning applies within three percentage points of the lower humidity target when incoming air would be below that target.
 - Ventilation settings show room coverage. A routine save retains room exclusions, system effort displays and indoor sensor approvals.
-- Each room can have multiple named windows or exterior doors. A commissioned contact must report a closed-to-open change before HI can suggest closing that opening during adverse room conditions. Loss of contact withdraws the suggestion.
+- Each room can have multiple named windows or exterior doors. HI can suggest closing an opening when Home Assistant reports it open and the room’s qualified advice is adverse, including after restart or reconnection. Existing mappings work without a reporting checkbox. An uncertain position withdraws the suggestion.
 - Setup and Settings check enabled presence conditions. Setup keeps invalid custom bounds visible for correction and offers a working Back route for humidity-only sensor mappings.
 - Mobile and Tablet advance to revision 55. Re-export the mini-card for the same room detail. [Beta 5 notes](docs/releases/v2.2.0-beta.5.md)
 
