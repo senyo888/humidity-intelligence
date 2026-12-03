@@ -1,6 +1,6 @@
 # Home Assistant 2026.11 compatibility
 
-Published Stable `2.1.2` preserves beta.1 Marketplace support, canonical
+The v2.1.2 compatibility update preserved beta.1 Marketplace support, canonical
 air-quality units, complete-evidence CO clearance and bounded setup improvements.
 [V2.1.2 was published on 8 November 2026](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.1.2).
 Source tests, publication, installed files and loaded runtime behavior are separate evidence.
@@ -10,7 +10,7 @@ Source tests, publication, installed files and loaded runtime behavior are separ
 On Home Assistant 2026.11+, use **Settings → Marketplace**. On supported earlier
 versions, use HACS. The declared minimum remains 2026.5.1. The named component ZIP
 and older-release recovery limits are documented in [release packaging](release-packaging.md).
-**Select Stable v2.1.2 when offered** to use the smaller integration-only ZIP.
+Select the version shown in the [latest Stable release](https://github.com/senyo888/humidity-intelligence/releases/latest) when your package manager offers it.
 The earlier v2.1.1 source archive exceeds Marketplace's limit; use
 [exact-tag manual recovery](release-packaging.md#earlier-versions-and-current-evidence-limits)
 if you need that older release.
