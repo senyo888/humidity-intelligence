@@ -190,6 +190,9 @@ jobs:
           python "tests 2/test_doc_banners.py"
           python scripts/check_release_presentation.py
 
+      - name: Check public Stable upgrade instructions
+        run: python "tests 2/test_pages_site.py" PagesSiteTests.test_stable_card_upgrade_covers_the_last_superseded_revision
+
       - name: Validate workflow configuration
         run: python -m unittest "tests 2/test_workflows.py"
 
