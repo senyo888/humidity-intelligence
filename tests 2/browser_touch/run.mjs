@@ -105,7 +105,7 @@ for(const engine of (process.env.BROWSERS||'chromium,webkit').split(',')){
     const header = page.locator('hi-ventilation-header-v31');
     if (layout === 'v2_mobile') {
       await page.setViewportSize({width:320,height:568});
-      for (const headline of ['Window ventilation advised','Venting can wait','Window advice on hold','Sample details needed','Waiting for fresh readings','Sensor reading unavailable',
+      for (const headline of ['Window ventilation advised','Humidity on target','Window advice on hold','Sample details needed','Waiting for fresh readings','Sensor reading unavailable',
                               'Hold off on venting','No clear venting benefit','Ventilation advice paused',
                               'Set up window advice','Window advice unavailable','Check temperature target']) {
         await update('incomplete', headline);

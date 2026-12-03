@@ -62,7 +62,7 @@ in the table wins. Gold and rust name the rooms that share the highlighted advic
 | --- | --- |
 | Teal | **Window open** or **Exterior door open** identifies the reported opening. **Openings in use** can cover a mix. **Humidity improving** means the room is on course to reach target. |
 | Gold | **Window ventilation advised** means opening windows could move humidity towards target. Check outdoor conditions. |
-| Blue | **Venting can wait** means humidity is on target. |
+| Blue | **Humidity on target**. For a qualified, on-target house, the second line says **No need to vent**. Otherwise it names the on-target rooms. |
 | Rust | **Hold off on venting** means outdoor air could move humidity away from target, cool the room too much, or make it too hot. |
 | Frosted grey | HI is waiting for a clear comparison or a current control decision. |
 
@@ -224,7 +224,7 @@ For a room already in range, **Could get too dry** applies only within three
 percentage points of the lower humidity target and when the incoming-air estimate
 at room temperature is below that target after rounding to 0.1 percentage point.
 With a 49–60% target and incoming air
-equivalent to 40%, a room at 52% gets the warning. At 55%, venting can wait.
+equivalent to 40%, a room at 52% gets the warning. At 55%, the room shows **Humidity on target**.
 The incoming-air estimate remains visible in both cases. A room already below
 target can still get drier, and a room above target can benefit from brief venting.
 The device registry can identify two measurements from the same device as a pair.

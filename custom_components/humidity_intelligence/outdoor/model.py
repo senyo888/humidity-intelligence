@@ -267,7 +267,7 @@ def read_pair(sources, lookup, now, deadlines, missing, report_clock=None, *, ba
 
 CAPTIONS = {
     "conditional": "Window ventilation advised", "adverse": "Hold off on venting",
-    "steady": "Venting can wait", "uncertain": "Moisture difference unclear",
+    "steady": "Humidity on target", "uncertain": "Moisture difference unclear",
     "mixed": "Advice varies by room", "incomplete": "Readings incomplete",
     "manual": "Manual control active", "co": "CO emergency active", "alert": "HI alert active",
     "priority": "Window advice on hold", "unknown": "Window advice unavailable", "user_paused": "Ventilation advice paused",
@@ -278,7 +278,7 @@ CAPTIONS = {
 FACE_LINES = {
     "conditional": ("Window ventilation advised", "Check outdoor conditions"),
     "adverse": ("Hold off on venting", "Check room humidity"),
-    "steady": ("Venting can wait", "Humidity is on target"),
+    "steady": (CAPTIONS["steady"], "No need to vent"),
     "uncertain": ("No clear venting benefit", "Compare room readings"),
     "mixed": ("Advice varies by room", "Choose a room"),
     "incomplete": ("Review house coverage", "Check included rooms"),
@@ -303,7 +303,7 @@ GAP_HEADLINES = {
 TEXT = {
     "conditional": "Outdoor moisture could move humidity toward target. Outdoor air quality and rain exposure are unmonitored. Check both before you vent the room.",
     "adverse": "Outdoor moisture could move humidity away from the active target.",
-    "steady": "Humidity is on target. Venting can wait.",
+    "steady": "Humidity is within the target range. There’s no need to open a window for humidity control.",
     "uncertain": "The reported moisture levels are too similar to recommend opening a window.",
     "mixed": "Window advice depends on the room.",
     "incomplete": "A qualified comparison needs a complete indoor and outdoor pair.",

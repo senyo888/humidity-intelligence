@@ -122,7 +122,7 @@ def airing_effect(need, impact):
                 "high": "Outdoor air could raise humidity further."}.get(
                     need, "Humidity is in range. Keeping a window open could take it outside the target.")
     if impact == "steady":
-        return "Humidity is on target. Venting this room can wait."
+        return "This room’s humidity is within the target range. There’s no need to open a window for humidity control."
     return "The reported moisture levels are similar."
 
 
