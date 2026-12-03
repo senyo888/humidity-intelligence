@@ -9,6 +9,7 @@ This project follows a practical changelog format for Home Assistant and HACS us
 ## v2.2.0-beta.6 — V2.2 Beta 6 (unpublished candidate)
 
 - Revision 56 acknowledges reported open windows and exterior doors. Qualified room observations can suggest one additional closed window after 30 minutes with the same openings.
+- Routine changes in room humidity count towards the trend as HI updates its air control decision. Window advice resumes once HI confirms the decision.
 - Open-plan areas can use combined mean helpers for window advice while keeping separate equipment and house telemetry mappings. The configured sensor inventory now expands beneath the sensor settings actions. [Beta 6 notes](docs/releases/v2.2.0-beta.6.md)
 
 ## v2.2.0-beta.5 — V2.2 Beta 5 (unpublished candidate)

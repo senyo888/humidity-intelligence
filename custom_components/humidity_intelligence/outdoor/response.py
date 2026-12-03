@@ -8,6 +8,8 @@ from .physics import MAX_AGE, measured_channels
 
 REVIEW_SECONDS = 30 * 60
 MINUTE = 60
+# A routine control evaluation may revisit the same HA event a few callbacks later.
+CONTROL_RECHECK_SECONDS = 5
 
 
 @dataclass(frozen=True)
@@ -22,6 +24,11 @@ class Evidence:
         return cls(tuple(c.oldest_stamp for c in humidity),
                    min(c.oldest_stamp for c in measured_channels(indoor, outdoor)) + MAX_AGE, overshoot)
 
+    def stage_signature(self, row, result):
+        openings = tuple((o["name"], o["kind"], o["position"]) for o in row["openings"])
+        return (openings, tuple(result["target_band"]), tuple(result.get("temperature_band") or ()),
+                row["timing_basis"], row["direction"], self.overshoot)
+
 
 @dataclass
 class Stage:
@@ -31,6 +38,10 @@ class Stage:
     last_seen: float
     previous: tuple = ()
     points: deque = field(default_factory=lambda: deque(maxlen=42))
+
+    def matches(self, signature, evidence, now):
+        return (self.signature == signature and self.last_seen <= now <= self.valid_until
+                and len(self.previous) in (0, len(evidence.humidity_times)))
 
     def observe(self, now, evidence, distance):
         self.last_seen = now
@@ -94,7 +105,7 @@ class WindowResponse:
     def __init__(self):
         self.stages = {}
 
-    def update(self, result, samples, now):
+    def update(self, result, samples, now, *, decision_pending=False):
         active = {}
         for row in result["rooms"]:
             openings = row.get("openings") or []
@@ -103,6 +114,18 @@ class WindowResponse:
             opened = [o for o in openings if o["position"] == "open_confirmed"]
             candidates = sorted(o["name"] for o in openings if o["position"] == "closed" and o["kind"] == "window")
             key = row["key"]
+            evidence = samples.get(key)
+            signature = evidence.stage_signature(row, result) if evidence else None
+            stage = self.stages.get(key)
+            continuous = evidence and stage and stage.matches(signature, evidence, now)
+            if decision_pending:
+                # Keep an already qualified interval silent during the native handoff.
+                # Repeated callbacks cannot extend the deadline or add observations.
+                if continuous:
+                    stage.valid_until = min(stage.valid_until, evidence.valid_until, now + CONTROL_RECHECK_SECONDS)
+                    stage.last_seen = now
+                    active[key] = stage
+                continue
             if row["status"] == "adverse" and opened and row["direction"]:
                 row.update(window_action="consider_closing",
                            window_message="Consider closing " + ", ".join(o["name"] for o in opened) + ".")
@@ -118,7 +141,6 @@ class WindowResponse:
             scope = ", ".join(o["name"] for o in opened)
             action = "watching"
             message = f"{scope} {'is' if len(opened) == 1 else 'are'} open. Watching humidity."
-            evidence = samples.get(key)
             unknown = [o["name"] for o in openings if o["position"] not in ("closed", "open_confirmed")]
             if unknown:
                 message = f"{scope} open. To assess another window, HI needs the position of {', '.join(unknown)}."
@@ -126,12 +148,7 @@ class WindowResponse:
                 band = result["target_band"]
                 rh = row["indoor"][1]
                 distance = max(band[0] - rh, rh - band[1], 0)
-                signature = (tuple((o["name"], o["kind"], o["position"]) for o in openings),
-                             tuple(band), tuple(result.get("temperature_band") or ()),
-                             row["timing_basis"], row["direction"], evidence.overshoot)
-                stage = self.stages.get(key)
-                if (stage is None or stage.signature != signature or now < stage.last_seen
-                        or now > stage.valid_until or len(stage.previous) not in (0, len(evidence.humidity_times))):
+                if not continuous:
                     stage = Stage(signature, now, evidence.valid_until, now)
                 active[key] = stage
                 stage.observe(now, evidence, distance)

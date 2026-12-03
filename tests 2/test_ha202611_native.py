@@ -326,7 +326,7 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
                   "attention": "neutral", "truncated": False, "headline": "Monitoring",
                   "lines": [{"role": "why", "scope": "system", "code": "normal.alert_only_monitoring",
                              "truth": "observed", "text": "Monitoring."}]}
-        runtime = {"automation_engine": SimpleNamespace(guidance_sources=set(), guidance_decision_is_current=lambda: True),
+        runtime = {"automation_engine": SimpleNamespace(guidance_sources=set(), guidance_decision_status=lambda: "current"),
                    "runtime_mode": "normal", "runtime_display_reason": reason}
         self.hass.data.setdefault(guidance.DOMAIN, {})[entry.entry_id] = runtime
         native = {}
@@ -381,6 +381,19 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
             await report(outdoor, "50", sample)
             self.assertEqual(result()["status"], "conditional")
             self.assertFalse(prompts())
+            # The open door and closed window are sufficient once the unmapped
+            # opening is removed. A new indoor value must survive control handoff.
+            unmeasured = settings[openings.OPENINGS].pop()
+            observer._refresh()
+            stage = observer._response.stages[room]
+            rh = next(item["entity_id"] for item in telemetry if item["sensor_type"] == "humidity")
+            with patch.object(runtime["automation_engine"], "guidance_decision_status", return_value="pending"):
+                await report(rh, "36", dict(self.hass.states.get(rh).attributes))
+                self.assertEqual(result()["status"], "unknown")
+                self.assertNotIn("window_action", result())
+            observer._refresh()
+            self.assertIs(observer._response.stages[room], stage)
+            settings[openings.OPENINGS].append(unmeasured)
             await report(outdoor, "25", sample)
             self.assertEqual(prompts(), ["Exterior door"])
             registry.async_update_entity(door.entity_id, new_unique_id="replacement")
@@ -490,7 +503,8 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
         model = importlib.import_module(PACKAGE + ".outdoor.model")
         observer = response.WindowResponse()
 
-        def observe(now, rh, opened, *, sample=None, status="conditional", basis="physical_sample", past=False):
+        def observe(now, rh, opened, *, sample=None, status="conditional", basis="physical_sample", past=False,
+                    pending=False):
             stamp = now if sample is None else sample
             row = {"key": "east", "room": "East", "display_name": "East", "direction": "lower",
                    "status": status, "timing_basis": basis, "indoor": [20, rh],
@@ -500,7 +514,8 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
             data = {"rooms": [row], "target_band": [50, 60], "temperature_band": [18, 25],
                     "whole_house_qualified": True, "status": status, "cause": None,
                     "face_headline": "", "face_detail": ""}
-            observer.update(data, {"east": response.Evidence((stamp,), stamp + 900, past)}, now)
+            observer.update(data, {"east": response.Evidence((stamp,), stamp + 900, past)}, now,
+                            decision_pending=pending)
             data.update(model.logo_presentation(data))
             return row.get("window_action"), data["logo_tone"], row.get("window_message", "")
 
@@ -541,6 +556,18 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
             answer = observe(minute * 60, rh, "A")
         self.assertEqual(answer[:2], ("watching", "teal"))
         observe(1810, 65, "A", status="priority")
+        self.assertFalse(observer.stages)
+        # Native controls briefly withdraw their decision on each numeric update.
+        # Completed readings must still yield a trend, with no advice during handoff.
+        for t, rh in ((0, 66), (600, 65), (1200, 64), (1800, 63)):
+            self.assertIsNone(observe(t, rh, "A", pending=True, status="unknown")[0])
+            answer = observe(t + 0.1, rh, "A")
+        self.assertEqual(answer[:2], ("improving", "teal"))
+        for t in (1850, 1854, 1856):
+            self.assertIsNone(observe(t, 63, "A", pending=True, status="unknown")[0])
+        self.assertFalse(observer.stages)
+        self.assertEqual(observe(1857, 63, "A")[:2], ("watching", "teal"))
+        observe(1858, 63, "AB", pending=True, status="unknown")
         self.assertFalse(observer.stages)
 
     async def test_report_times_qualify_without_accuracy_and_preserve_gate_boundaries(self):
@@ -1127,7 +1154,7 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(engine.guidance_decision_is_current())
             self.hass.states.async_set(rh, "56", {"unit_of_measurement": "%"})
             await self.hass.async_block_till_done()
-            self.assertFalse(engine.guidance_decision_is_current())
+            self.assertEqual(engine.guidance_decision_status(), "pending")
         await engine.async_request_evaluate()
         await self.hass.async_block_till_done()
         self.assertEqual(runtime["runtime_display_reason"], original_reason)

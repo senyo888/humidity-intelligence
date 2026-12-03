@@ -383,10 +383,17 @@ class HIAutomationEngine:
             return None
         return tuple(inputs)
 
+    def guidance_decision_status(self) -> str:
+        """Distinguish changed inputs awaiting evaluation from an unavailable decision."""
+        if self._stopped or self._guidance_evaluated_inputs is None:
+            return "unavailable"
+        inputs = self._guidance_control_inputs()
+        if inputs is None:
+            return "unavailable"
+        return "current" if inputs == self._guidance_evaluated_inputs else "pending"
+
     def guidance_decision_is_current(self) -> bool:
-        """Permit an advisory only for inputs covered by the completed native decision."""
-        return (not self._stopped and self._guidance_evaluated_inputs is not None
-                and self._guidance_evaluated_inputs == self._guidance_control_inputs())
+        return self.guidance_decision_status() == "current"
 
     async def _evaluate(self) -> None:
         """Apply the highest-priority eligible control lane and refresh runtime telemetry."""

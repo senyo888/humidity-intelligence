@@ -541,6 +541,7 @@ def evaluate(
     corrective_keys=None,
     response_samples=None,
     open_locations=None,
+    decision_pending=False,
 ):
     """Produce one bounded-by-configuration snapshot and the next physical expiry."""
     rh_band = (profile.low, profile.high)
@@ -721,7 +722,8 @@ def evaluate(
             corrective.append({"key": key, "room": room.label,
                                "text": f"{instruction} in {room.label} during this alert. "
                                        f"{check}{caution} Recheck {recheck} after venting."})
-        if response_samples is not None and not gate and direction and status == "conditional":
+        if (response_samples is not None and direction and status == "conditional"
+                and (not gate or (decision_pending and temperature_risk is None))):
             response_samples[key] = Evidence.from_pairs(pair, outdoor, impact == "past")
         qualified_indoor = pair if not indoor_gaps else None
         thermal = thermal_context(qualified_indoor, outdoor if direction else None, temperature_band)

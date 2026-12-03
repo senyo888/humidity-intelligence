@@ -353,11 +353,15 @@ class VentilationGuidance(SensorEntity):
         states = {key: self.hass.states.get(eid) if eid else None for key, eid in native.items()}
         now = dt_util.utcnow()
         gate = current_gate(states, alert_only=self._config.get("alert_only_mode") is True)
-        if gate in (None, "alert") and (engine is None or not engine.guidance_decision_is_current()
-                             or states["mode"].state != runtime.get("runtime_mode")
-                             or states["reason"].attributes.get("display_reason") != runtime.get("runtime_display_reason")):
-            gate = "unknown"
         paused = self._entry.data.get(AIRING_ADVICE_PAUSED, False)
+        decision_pending = False
+        if gate in (None, "alert"):
+            status = engine.guidance_decision_status() if engine else "unavailable"
+            consistent = (states["mode"].state == runtime.get("runtime_mode")
+                          and states["reason"].attributes.get("display_reason") == runtime.get("runtime_display_reason"))
+            decision_pending = gate is None and paused is False and consistent and status == "pending"
+            if status != "current" or not consistent:
+                gate = "unknown"
         if paused is not False and gate not in ("alert", "co"):
             gate = "user_paused" if paused is True else "unknown"
         indoor = [_house_reading(states["house_t"], "temperature"), _house_reading(states["house_h"], "humidity")]
@@ -386,7 +390,8 @@ class VentilationGuidance(SensorEntity):
         open_locations = {key for key, openings in self._openings.rooms.items()
                           if any(item["position"] == "open_confirmed" for item in openings)}
         result, deadline = evaluate(rooms, skipped, *inputs, **evaluation, corrective_keys=corrective_keys,
-                                    response_samples=response_samples, open_locations=open_locations)
+                                    response_samples=response_samples, open_locations=open_locations,
+                                    decision_pending=decision_pending)
         if result["whole_house_qualified"] and None in indoor:
             missing = "humidity" if indoor[1] is None else "temperature"
             result.update(comparison=f"A house estimate needs the native house {missing} average and representative room coverage.",
@@ -398,7 +403,7 @@ class VentilationGuidance(SensorEntity):
                               house_note=f"The house {missing} average is unavailable. You can still check individual rooms.",
                               reason=f"The native house {missing} average is unavailable. Check the individual rooms.")
         self._openings.annotate(result["rooms"])
-        self._response.update(result, response_samples, now.timestamp())
+        self._response.update(result, response_samples, now.timestamp(), decision_pending=decision_pending)
         result.update(logo_presentation(result))
         history = {}
         indoor_ids = {row.get("entity_id") for row in rows}
