@@ -13,7 +13,7 @@ from .comfort import (airing_effect, airing_temperature_caution, humidity_path, 
                       outdoor_temperature_risk, room_options, temperature_hold_text, thermal_context,
                       valid_temperature_band)
 from .combined import combined_read
-from .response import Evidence
+from .response import Evidence, shared_opening_headline
 from .physics import MAX_AGE, MAX_SPREAD, Channel, Pair, compare, displayed_rh, finite, measured_channels
 
 
@@ -331,13 +331,11 @@ def logo_presentation(result):
             if not matches:
                 continue
             tone = colour
-            if verdict == "watching":
-                headlines = {row["window_headline"] for row in matches}
-                headline = headlines.pop() if len(headlines) == 1 else "Openings in use"
+            if verdict == "watching" or (verdict == "conditional" and
+                    all(row.get("window_action") == "open_another" for row in matches)):
+                headline = shared_opening_headline(matches)
             elif verdict == "consider_closing":
                 headline = "Consider closing"
-            elif verdict == "conditional" and all(row.get("window_action") == "open_another" for row in matches):
-                headline = "Consider another window"
             else:
                 headline = FACE_LINES[verdict][0]
             if verdict != "steady" or not result["whole_house_qualified"] or status != verdict:

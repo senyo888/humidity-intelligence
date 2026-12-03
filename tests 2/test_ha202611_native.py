@@ -570,6 +570,50 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
         observe(1858, 63, "AB", pending=True, status="unknown")
         self.assertFalse(observer.stages)
 
+    async def test_open_door_and_window_headlines_follow_reported_contacts(self):
+        response = importlib.import_module(PACKAGE + ".outdoor.response")
+        model = importlib.import_module(PACKAGE + ".outdoor.model")
+        contacts = {"Patio": "door", "Porch": "door", "Bay": "window", "Side": "window", "Sash": "window"}
+        first, another = "Consider opening a window", "Consider another window"
+        for starts, watching, prompts, house_watching, house_prompt in (
+            ([("Patio",)], ["Exterior door open"], [first], "Exterior door open", first),
+            ([("Patio", "Porch")], ["Exterior doors open"], [first], "Exterior doors open", first),
+            ([("Bay",)], ["Window open"], [another], "Window open", another),
+            ([("Patio", "Bay")], ["Openings in use"], [another], "Openings in use", another),
+            ([("Patio",), ("Bay",)], ["Exterior door open", "Window open"], [first, another], "Openings in use", first),
+            ([("Bay",), ("Side",)], ["Window open", "Window open"], [another, another], "Windows open", another),
+            ([("Patio",), ("Patio", "Porch")], ["Exterior door open", "Exterior doors open"], [first, first],
+             "Exterior doors open", first),
+        ):
+            with self.subTest(openings=starts):
+                rooms = [(name, 21, 65) for name in ("east", "west")[:len(starts)]]
+                _, states, evaluate = self.guidance_fixture(rooms, outside=(21, 55))
+                observer = response.WindowResponse()
+                for now in (1000, 1600, 2200, 2800):
+                    for state in states.values():
+                        state.attributes["sampled_at"] = now
+                    result, _ = evaluate(now)
+                    samples = {}
+                    for row, opened in zip(result["rooms"], starts, strict=True):
+                        row["openings"] = [
+                            {"name": name, "kind": kind,
+                             "position": "open_confirmed" if name in opened else "closed"}
+                            for name, kind in contacts.items()
+                        ]
+                        samples[row["key"]] = response.Evidence((now,), now + 900, False)
+                    observer.update(result, samples, now)
+                    logo = model.logo_presentation(result)
+                    expected = prompts if now == 2800 else watching
+                    self.assertEqual([r["window_headline"] for r in result["rooms"]], expected)
+                    shared = house_prompt if now == 2800 else house_watching
+                    self.assertEqual(result["house_caption"], shared)
+                    self.assertEqual(logo["logo_headline"], shared)
+                    self.assertEqual(logo["logo_tone"], "gold" if now == 2800 else "teal")
+                for row, opened, prompt in zip(result["rooms"], starts, prompts, strict=True):
+                    windows = sorted(name for name in ("Bay", "Side", "Sash") if name not in opened)
+                    prefix = "Open one window" if prompt == first else "Open one more window"
+                    self.assertEqual(row["window_message"], f"{prefix}. Choose from {', '.join(windows)}.")
+
     async def test_report_times_qualify_without_accuracy_and_preserve_gate_boundaries(self):
         reports = importlib.import_module(PACKAGE + ".outdoor.reports")
         rows, states, evaluate = self.guidance_fixture(rooms=(("a", 21, 70),))

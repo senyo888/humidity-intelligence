@@ -58,9 +58,10 @@ It gives you:
 - native Home Assistant diagnostics for support and triage
 - services for dashboard export, self-check, diagnostics, pause/resume, and release validation
 
-Install the complete package and restart Home Assistant. If your V2 cards need an
-update, refresh the mappings, export each layout and replace its saved Manual-card
-YAML. A restart clears in-memory Stability history. See the [Stable upgrade guide](docs/releases/v2.1.3.md#updating-and-rollback).
+Install the complete package and restart Home Assistant. A restart clears in-memory Stability history.
+For published **v2.1.3**, Mobile and Tablet use **revision 27**. If a saved card is **revision 26 or earlier**,
+refresh the HI mappings, re-export each layout you use and replace the entire Manual-card YAML.
+[Stable upgrade guide](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.1.3#updating-and-rollback) · [Beta 6 card updates](docs/releases/v2.2.0-beta.6.md#updating-and-rollback)
 
 Check [GitHub Releases](https://github.com/senyo888/humidity-intelligence/releases/latest)
 for publication status and confirm the version offered by Marketplace or HACS

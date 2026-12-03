@@ -101,6 +101,27 @@ def next_window(names, additional):
     return f"{prefix}. Choose from {', '.join(names)}."
 
 
+def opening_headline(opened):
+    kinds = {opening["kind"] for opening in opened}
+    if kinds == {"door"}:
+        return "Exterior door open" if len(opened) == 1 else "Exterior doors open"
+    if kinds == {"window"}:
+        return "Window open" if len(opened) == 1 else "Windows open"
+    return "Openings in use"
+
+
+def shared_opening_headline(rooms):
+    if len(rooms) > 1 and all(room["window_action"] == "watching" for room in rooms):
+        return opening_headline([opening for room in rooms for opening in room["openings"]
+                                 if opening["position"] == "open_confirmed"])
+    headlines = {room["window_headline"] for room in rooms}
+    if len(headlines) == 1:
+        return headlines.pop()
+    if all(room["window_action"] == "open_another" for room in rooms):
+        return "Consider opening a window"
+    return "Openings in use"
+
+
 class WindowResponse:
     def __init__(self):
         self.stages = {}
@@ -136,14 +157,14 @@ class WindowResponse:
                 if candidates:
                     row.update(window_action="open_first", window_message=next_window(candidates, False))
                 continue
-            all_windows = all(o["kind"] == "window" for o in opened)
-            headline = ("Window open" if len(opened) == 1 else "Windows open") if all_windows else "Opening in use"
+            headline = opening_headline(opened)
             scope = ", ".join(o["name"] for o in opened)
+            position = f"{scope} {'is' if len(opened) == 1 else 'are'} open."
             action = "watching"
-            message = f"{scope} {'is' if len(opened) == 1 else 'are'} open. Watching humidity."
+            message = f"{position} Watching humidity."
             unknown = [o["name"] for o in openings if o["position"] not in ("closed", "open_confirmed")]
             if unknown:
-                message = f"{scope} open. To assess another window, HI needs the position of {', '.join(unknown)}."
+                message = f"{position} Window advice needs the position of {', '.join(unknown)}."
             if evidence and not unknown:
                 band = result["target_band"]
                 rh = row["indoor"][1]
@@ -155,15 +176,16 @@ class WindowResponse:
                 trend = stage.trend(now)
                 if trend == "improving":
                     action, headline = trend, "Humidity improving"
-                    message = f"{scope} {'is' if len(opened) == 1 else 'are'} open. Humidity is moving towards target."
+                    message = f"{position} Humidity is moving towards target."
                 elif trend == "open_another" and candidates and not evidence.overshoot:
-                    action, headline = trend, "Consider another window"
-                    message = next_window(candidates, True)
+                    has_open_window = any(o["kind"] == "window" for o in opened)
+                    action = trend
+                    headline = "Consider another window" if has_open_window else "Consider opening a window"
+                    message = next_window(candidates, has_open_window)
             row.update(window_action=action, window_headline=headline, window_message=message)
         self.stages = active
         responses = [r for r in result["rooms"] if r.get("window_headline")]
         if responses and result["whole_house_qualified"] and len(responses) == len(result["rooms"]):
-            headlines = {r["window_headline"] for r in responses}
-            result["house_caption"] = headlines.pop() if len(headlines) == 1 else "Openings in use"
+            result["house_caption"] = shared_opening_headline(responses)
             result["house_note"] = ("Each room has an opening in use. "
                                     "Check each room for its current window advice.")

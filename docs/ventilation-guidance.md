@@ -28,7 +28,7 @@ In **Ventilation guidance**, choose **Set up windows and exterior doors**, then 
 
 In the guidance panel, choose a room and open **Compare room options**. HI uses the current position reported by Home Assistant, including after a restart or reconnection. If the window is open and the door is closed, only the window can show **Consider closing**, and only when the room’s qualified temperature and humidity readings indicate that venting would move it away from target.
 
-When venting could help, a reported open window or exterior door starts an observation for that room. HI shows its position immediately. A fresh 30-minute interval starts after the opening arrangement changes or the evidence is interrupted. HI suggests another **closed window** when room humidity is outside target, the incoming air still helps, and the readings show too little progress. If several windows are eligible, choose one from the named alternatives. A door can already be open without being suggested as the next opening.
+When venting could help, a reported open window or exterior door starts an observation for that room. HI shows **Exterior door open** when only a door is open. A fresh 30-minute interval starts after the opening arrangement changes or the evidence is interrupted. If the readings still favour venting and show too little progress towards the humidity target, HI can suggest a closed window. With only a door open, the advice reads **Consider opening a window**. With a window already open, it reads **Consider another window**. If several windows qualify, choose one from the named alternatives.
 
 HI looks for at least four independent indoor humidity observations covering at least 20 minutes of the latest half hour, with a recent reading near the end. It compares earlier and later progress towards the nearest humidity target edge. Consistent progress that could reach target within the next 30 minutes keeps further suggestions on hold. Gaps, reversals, a potential overshoot and unconfirmed openings also withhold escalation. The 15-minute freshness and ten-minute alignment limits still apply at each comparison. With value-change timing, an unchanged sensor or a dashboard refresh supplies no new humidity observation. HI follows room conditions while equipment continues its own response. Starting HI again begins a new observation interval.
 
@@ -56,7 +56,7 @@ in the table wins. Gold and rust name the rooms that share the highlighted advic
 
 | Colour | What the qualified readings say |
 | --- | --- |
-| Teal | **Window open**, **Opening in use** or **Humidity improving** means HI is observing a room with a reported opening. |
+| Teal | **Window open** or **Exterior door open** identifies the reported opening. **Openings in use** can cover a mix. **Humidity improving** means the room is on course to reach target. |
 | Gold | **Window ventilation advised** means opening windows could move humidity towards target. Check outdoor conditions. |
 | Blue | **Venting can wait** means humidity is on target. |
 | Rust | **Hold off on venting** means outdoor air could move humidity away from target, cool the room too much, or make it too hot. |
