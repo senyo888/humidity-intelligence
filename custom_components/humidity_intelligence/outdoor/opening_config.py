@@ -25,14 +25,22 @@ class OpeningEditor:
         eligible = {key: room for key, room in rooms.items() if key not in excluded and room_identities(room, registry)}
         return rooms, eligible
 
+    def _opening_room_label(self, key, rooms):
+        if key not in rooms:
+            return "Unmapped room"
+        for group in self._guidance_draft.get("combined_rooms", {}).values():
+            if key in group["members"]:
+                return f"{group['name']} · {rooms[key].label}"
+        return rooms[key].label
+
     async def async_step_guidance_openings(self, user_input=None):
         rows = saved_openings(self._guidance_draft)
         rooms, eligible = self._opening_rooms()
         choices = {"add": "Add an opening"} if eligible else {}
         choices["back"] = "Back to ventilation guidance"
         for i, row in enumerate(rows):
-            room = rooms.get(row.get("room"))
-            choices[str(i)] = f"{room.label if room else 'Unmapped room'} · {row.get('name', '')}"
+            label = self._opening_room_label(row.get("room"), rooms)
+            choices[str(i)] = f"{label} · {row.get('name', '')}"
         if user_input and (choice := user_input.get("opening")) in choices:
             if choice == "back":
                 return await self.async_step_ventilation_guidance()
@@ -48,7 +56,7 @@ class OpeningEditor:
         saved = rows[editing] if editing is not None else {}
         registry = er.async_get(self.hass)
         rooms, eligible = self._opening_rooms()
-        choices = {key: room.label for key, room in eligible.items()}
+        choices = {key: self._opening_room_label(key, rooms) for key in eligible}
         contacts = {"none": "No sensor"}
         for record in registry.entities.values():
             if record.domain == "binary_sensor" and contact_supported(record, self.hass.states.get(record.entity_id)):

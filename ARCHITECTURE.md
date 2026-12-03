@@ -560,6 +560,8 @@ HI withholds otherwise favourable routine window advice when outdoors is more th
 
 Named windows and exterior doors are optional room observations. A contact binds to a registered provider and an explicitly assigned HI room. The observer reads the contact’s current explicit Home Assistant position at startup and after each update, including reconnection. Unknown, unavailable, restored or assumed positions withhold advice. Only an adverse, qualified room comparison can add a named closing suggestion. Contacts have no output or lane authority.
 
+The guidance observer holds bounded, in-memory room response observations for the current set of openings, targets and measurement clock. It measures progress from qualified indoor humidity samples. Combined spaces require fresh observations from each constituent. A contact change or evidence gap begins a new interval. Names and positions remain scoped to their configured guidance room. This observation has no equipment output.
+
 An optional sensor observes one entry's registered outdoor temperature and relative
 humidity pair alongside its configured indoor room roles. Outdoor sources live in
 the separate `ventilation_guidance` settings section. The observer owns its state

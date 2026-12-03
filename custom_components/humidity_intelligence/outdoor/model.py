@@ -1,5 +1,7 @@
 """Resolve inherited HI room roles and evaluate only aligned, qualified measurements."""
 
+from __future__ import annotations
+
 import json
 from collections import Counter
 from dataclasses import dataclass, field
@@ -10,7 +12,9 @@ from ..const import ROOM_SCOPED_ALERT_TRIGGERS
 from .comfort import (airing_effect, airing_temperature_caution, humidity_path, incoming_estimate,
                       outdoor_temperature_risk, room_options, temperature_hold_text, thermal_context,
                       valid_temperature_band)
-from .physics import MAX_AGE, MAX_SPREAD, Channel, Pair, compare, displayed_rh, finite
+from .combined import combined_read
+from .response import Evidence
+from .physics import MAX_AGE, MAX_SPREAD, Channel, Pair, compare, displayed_rh, finite, measured_channels
 
 
 @dataclass
@@ -20,6 +24,12 @@ class Room:
     channels: dict[str, set[str]] = field(default_factory=dict)
     particles: set[str] = field(default_factory=set)
     name: str = ""
+    combined: bool = False
+    members: dict[str, Room] = field(default_factory=dict)
+    means: dict[str, str] = field(default_factory=dict)
+    source_fields: dict[str, str] = field(default_factory=dict)
+    mapping_issue: bool = False
+    report_since: dict[str, float] = field(default_factory=dict)
 
 
 def inventory(telemetry):
@@ -307,16 +317,31 @@ def logo_presentation(result):
     elif result["cause"] == "user_paused":
         tone = "purple"
     elif status not in {"priority", "manual", "unknown"}:
-        for verdict, colour in (("conditional", "gold"), ("steady", "blue"), ("adverse", "rust")):
-            names = [row.get("display_name") or row["room"] for row in result["rooms"]
-                     if row["direction"] is not None and row["status"] == verdict]
-            whole = result["whole_house_qualified"] and status == verdict
-            if not (names or whole):
+        # A fulfilled opening request yields to outstanding actions elsewhere.
+        rows = [row for row in result["rooms"] if row["direction"] is not None]
+        watching = {"watching", "improving"}
+        for verdict, colour in (("conditional", "gold"), ("consider_closing", "rust"),
+                                ("watching", "teal"), ("steady", "blue"), ("adverse", "rust")):
+            if verdict == "watching":
+                matches = [row for row in rows if row.get("window_action") in watching]
+            elif verdict == "consider_closing":
+                matches = [row for row in rows if row.get("window_action") == verdict]
+            else:
+                matches = [row for row in rows if row["status"] == verdict and row.get("window_action") not in watching]
+            if not matches:
                 continue
             tone = colour
-            headline = FACE_LINES[verdict][0]
-            if names and (verdict != "steady" or not whole):
-                detail = ", ".join(names)
+            if verdict == "watching":
+                headlines = {row["window_headline"] for row in matches}
+                headline = headlines.pop() if len(headlines) == 1 else "Openings in use"
+            elif verdict == "consider_closing":
+                headline = "Consider closing"
+            elif verdict == "conditional" and all(row.get("window_action") == "open_another" for row in matches):
+                headline = "Consider another window"
+            else:
+                headline = FACE_LINES[verdict][0]
+            if verdict != "steady" or not result["whole_house_qualified"] or status != verdict:
+                detail = ", ".join(row.get("display_name") or row["room"] for row in matches)
             break
     return {"logo_tone": tone, "logo_headline": headline, "logo_detail": detail}
 
@@ -432,7 +457,7 @@ def timing_status(room, outdoor, now, basis):
     """Describe timing independently of the resulting window advice."""
     if not room or not outdoor:
         return "waiting"
-    readings = [c for pair in (room, outdoor) for c in (pair.temperature, pair.humidity)]
+    readings = measured_channels(room, outdoor)
     times = [c.sample_s for c in readings]
     if not all(finite(t) and t <= now for t in times):
         return "waiting"
@@ -460,10 +485,10 @@ def timing_details(basis, now, room_name, indoor, outdoor):
     scopes, channels = [], []
     for scope, (pair, _) in ((room_scope, indoor), ("outdoors", outdoor)):
         if has_sample_times(pair) and all(
-            c.sample_s <= now and now - c.oldest_stamp <= MAX_AGE for c in (pair.temperature, pair.humidity)
+            c.sample_s <= now and now - c.oldest_stamp <= MAX_AGE for c in measured_channels(pair)
         ):
             scopes.append(scope)
-            channels.extend((pair.temperature, pair.humidity))
+            channels.extend(measured_channels(pair))
     if not channels:
         return []
     where = " and ".join(scopes)
@@ -513,12 +538,17 @@ def evaluate(
     report_clock=None,
     registry_devices=None,
     change_devices=None,
+    corrective_keys=None,
+    response_samples=None,
+    open_locations=None,
 ):
     """Produce one bounded-by-configuration snapshot and the next physical expiry."""
     rh_band = (profile.low, profile.high)
     temperature_band = list(temperature_band) if valid_temperature_band(temperature_band) else None
     selected = {k: r for k, r in rooms.items() if k not in excluded}
     alert_rooms = _alert_room_keys(rooms, alert_sources) if gate == "alert" else set()
+    if corrective_keys is not None:
+        alert_rooms = corrective_keys
     corrective = []
     counts = Counter(
         e
@@ -542,19 +572,24 @@ def evaluate(
     pairs, reasons, observed_rooms, room_clocks = {}, {}, {}, {}
     for key, room in selected.items():
         roles = [room.channels.get(role, ()) for role in ROLES]
-        pair, gaps, observed_rooms[key] = read_pair(roles, lookup, now, deadlines, room_gap, report_clock)
+        def read(basis):
+            if room.combined:
+                return combined_read(room, lookup, now, deadlines, room_gap, report_clock, basis)
+            return read_pair(roles, lookup, now, deadlines, room_gap, report_clock, basis=basis)
+
+        pair, gaps, observed_rooms[key] = read("physical_sample")
         # Select a complete stronger clock before checking its age or spread.
         basis = "physical_sample"
         if report_clock is not None and not (has_sample_times(pair) and has_sample_times(station)):
             basis = "ha_report"
             station_reports = station_for(basis)[0]
-            pair, gaps, _ = read_pair(roles, lookup, now, deadlines, room_gap, report_clock, basis=basis)
+            pair, gaps, _ = read(basis)
             if not (has_sample_times(pair) and has_sample_times(station_reports)):
                 channels = [*roles, *station_roles]
-                if all(len(ids) == 1 and next(iter(ids)) in report_clock.change_sources for ids in channels):
+                if all(ids and all(e in report_clock.change_sources for e in ids) for ids in channels):
                     basis = "value_change"
                     station_for(basis)
-                    pair, gaps, _ = read_pair(roles, lookup, now, deadlines, room_gap, report_clock, basis=basis)
+                    pair, gaps, _ = read(basis)
         room_clocks[key] = basis
         if any(counts[e] != 1 for values in roles for e in values):
             gaps.append(SourceGap("indoor source reused across roles or rooms", "mapping"))
@@ -608,6 +643,9 @@ def evaluate(
         if basis != "physical_sample":
             timing = timing_status(pair, outdoor, now, basis)
             timing_text = CHANGE_TIMING_TEXT if basis == "value_change" else REPORT_TIMING_TEXT
+            if room.combined:
+                timing_text = {key: text.replace("the four readings", "the readings").replace(" four ", " ")
+                               for key, text in timing_text.items()}
             if timing in ("misaligned", "delayed"):
                 room_gaps.append(SourceGap(timing_text[timing].rstrip("."), "alignment"))
         if not (room_gaps or out_gaps):
@@ -676,9 +714,15 @@ def evaluate(
             elif near_limit:
                 caution += " This could cool the room." if temperature_risk == "cold" else " This could warm the room above target."
             recheck = "temperature and humidity" if near_limit else "humidity"
+            open_here = open_locations and key in open_locations
+            instruction = ("An opening is already in use. Brief venting may help lower humidity"
+                           if open_here else "Briefly opening a window may help lower humidity")
+            check = "Check outdoor conditions." if open_here else "Check outdoor air quality and opening conditions first."
             corrective.append({"key": key, "room": room.label,
-                               "text": f"Briefly opening a window may help lower humidity in {room.label} during this alert. "
-                                       f"Check outdoor air quality and opening conditions first.{caution} Recheck {recheck} after venting."})
+                               "text": f"{instruction} in {room.label} during this alert. "
+                                       f"{check}{caution} Recheck {recheck} after venting."})
+        if response_samples is not None and not gate and direction and status == "conditional":
+            response_samples[key] = Evidence.from_pairs(pair, outdoor, impact == "past")
         qualified_indoor = pair if not indoor_gaps else None
         thermal = thermal_context(qualified_indoor, outdoor if direction else None, temperature_band)
         if qualified_indoor and temperature_band:
@@ -688,7 +732,7 @@ def evaluate(
             caption = airing_note
         if gate == "alert":
             if helps_alert:
-                airing_note = "Venting briefly may help"
+                airing_note = "Opening in use · Recheck humidity" if open_here else "Venting briefly may help"
             elif cause:
                 airing_note = room_gap_note(location, out_gaps or room_gaps)
             elif key in alert_rooms:

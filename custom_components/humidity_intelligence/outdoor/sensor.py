@@ -1,6 +1,7 @@
 """An optional read-only observer. Its listeners belong exclusively to this sensor."""
 from __future__ import annotations
 
+from collections import Counter
 import logging
 from datetime import datetime, timezone
 from math import isfinite
@@ -17,12 +18,14 @@ from ..helpers.air_quality import parse_aq_value
 from ..helpers.reason_presentation import ReasonPresentationError, validate_display_reason
 from ..helpers.seasonal import resolve_target_profile, resolve_temperature_comfort_profile
 from ..ui.revision import revision_metadata
+from .combined import combined_inventory
 from .config import EFFORT_VIEWS, SECTION, system_effort_views
 from .effort import EffortWindow
 from .membership import exclusions
 from .openings import OpeningObserver
+from .response import WindowResponse
 from .reports import ChangeSource, ReportClock, report_source
-from .model import ROLES, SourceGap, evaluate, inventory, logo_presentation
+from .model import ROLES, SourceGap, _alert_room_keys, evaluate, inventory, logo_presentation
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -184,6 +187,7 @@ class VentilationGuidance(SensorEntity):
         self._section = section
         self._config = {**entry.data, **entry.options}
         self._openings = OpeningObserver()
+        self._response = WindowResponse()
         self._effort = EffortWindow(self._config)
         self._reports = ReportClock(self._refresh)
         self._particle_pins = {}
@@ -220,6 +224,9 @@ class VentilationGuidance(SensorEntity):
         record = er.async_get(self.hass).async_get(changed) if changed else None
         if (changed in self._watch or event.data.get("old_entity_id") in self._watch
                 or (record and (record.config_entry_id == self._entry.entry_id or record.id in self._pins))):
+            identity_fields = {"unique_id", "device_id", "config_entry_id", "platform", "disabled_by"}
+            if event.data.get("action") in ("remove", "create") or identity_fields.intersection(event.data.get("changes", {})):
+                self._response.stages.clear()
             self._refresh()
 
     @callback
@@ -248,6 +255,7 @@ class VentilationGuidance(SensorEntity):
             # a provider or stored configuration violates its input contract.
             if not self._fault:
                 _LOGGER.exception("Ventilation guidance observation unavailable")
+            self._response.stages.clear()
             self._fault = True
             self._attr_native_value = "unknown"
             self._attr_extra_state_attributes = {"schema": 1, "entry": self._binding, "status": "unknown",
@@ -272,13 +280,24 @@ class VentilationGuidance(SensorEntity):
         outdoor = [row.entity_id if row and row.id == self._section[role] else None for role, row in station.items()]
         # Indoor role mappings remain owned by HI. A missing or reused mapped ID
         # must be repaired in Sensors before it can qualify a new comparison.
-        rooms = inventory(rows)
+        inherited = inventory(rows)
+        rooms = combined_inventory(inherited, self._section, reg, self.hass)
         sources = {item.get("entity_id") for item in rows if item.get("sensor_type") in ROLES}
         native = {key: reg.async_get_entity_id(domain, DOMAIN, f"hi_{self._entry.entry_id}_{suffix}")
                   for key, (domain, suffix) in NATIVE.items()}
         particle_sources = {row["entity_id"] for row in rows if row.get("sensor_type") == "pm25" and row.get("entity_id")}
         watch = (sources | particle_sources | set(outdoor) | set(native.values()) | {self._effort.fan_entity_id}) - {None, self.entity_id}
-        self._openings.bind(self._section, rooms, reg, self.hass.states)
+        self._openings.bind(self._section, inherited, reg, self.hass.states)
+        for key, room in rooms.items():
+            if room.combined:
+                items = [(origin.label, opening) for member, origin in room.members.items()
+                         for opening in self._openings.rooms.get(member, ())]
+                names = Counter(item["name"].casefold() for _, item in items)
+                self._openings.rooms[key] = [
+                    {**item, "name": f"{item['name']} · {member}"} if names[item["name"].casefold()] > 1 else item
+                    for member, item in items]
+                watch.update(room.means.values())
+        self._pins.update(group[role][0] for group in self._section.get("combined_rooms", {}).values() for role in ROLES)
         self._pins.update(self._openings.pins)
         watch.update(record.entity_id for pin in self._openings.pins
                      if (record := reg.async_get(pin)) and record.id == pin and record.domain == "binary_sensor")
@@ -296,7 +315,8 @@ class VentilationGuidance(SensorEntity):
             record = reg.async_get(eid)
             if record and record.id == pin and record.device_id:
                 registry_devices[eid] = record.device_id
-        skipped, _ = exclusions(rooms, self._section, reg)
+        raw_skipped, unresolved = exclusions(inherited, self._section, reg)
+        skipped = {k for k, r in rooms.items() if k in raw_skipped or raw_skipped.intersection(r.members)}
         report_inputs = [(eid, role, pins.get(eid)) for key, room in rooms.items() if key not in skipped
                          for role, eids in room.channels.items() for eid in eids]
         report_inputs.extend((eid, role, self._section[role]) for role, eid in zip(ROLES, outdoor) if eid)
@@ -331,7 +351,6 @@ class VentilationGuidance(SensorEntity):
             return state if state and state.last_updated >= record.created_at else None
 
         states = {key: self.hass.states.get(eid) if eid else None for key, eid in native.items()}
-        skipped, unresolved = exclusions(rooms, self._section, reg)
         now = dt_util.utcnow()
         gate = current_gate(states, alert_only=self._config.get("alert_only_mode") is True)
         if gate in (None, "alert") and (engine is None or not engine.guidance_decision_is_current()
@@ -343,8 +362,7 @@ class VentilationGuidance(SensorEntity):
             gate = "user_paused" if paused is True else "unknown"
         indoor = [_house_reading(states["house_t"], "temperature"), _house_reading(states["house_h"], "humidity")]
         temperature = resolve_temperature_comfort_profile(self._config)
-        result, deadline = evaluate(
-            rooms, skipped, outdoor, self._section.get("representative") is True, lookup, now.timestamp(),
+        evaluation = dict(
             unassigned=[row.get("entity_id") for row in rows if row.get("sensor_type") in ROLES and not row.get("room")],
             unresolved_exclusions=len(unresolved), profile=resolve_target_profile(self._config),
             report_clock=self._reports, registry_devices=report_devices, change_devices=registry_devices, gate=gate,
@@ -352,6 +370,23 @@ class VentilationGuidance(SensorEntity):
             alert_sources=_corrective_alert_sources(states, engine, self._config.get("alert_only_mode") is True)
             if gate == "alert" and paused is False else (),
         )
+        inputs = outdoor, self._section.get("representative") is True, lookup, now.timestamp()
+        corrective_keys = None
+        if evaluation["alert_sources"] and self._section.get("combined_rooms"):
+            # A room average alone cannot establish that venting helps the originating sensor.
+            individual, _ = evaluate(inherited, raw_skipped, *inputs, **evaluation)
+            confirmed = {r["key"] for r in (individual["alert_airing"] or {}).get("rooms", [])}
+            corrective_keys = confirmed.intersection(rooms)
+            origins = _alert_room_keys(inherited, evaluation["alert_sources"])
+            for key, room in rooms.items():
+                affected = origins.intersection(room.members)
+                if affected and affected <= confirmed:
+                    corrective_keys.add(key)
+        response_samples = {}
+        open_locations = {key for key, openings in self._openings.rooms.items()
+                          if any(item["position"] == "open_confirmed" for item in openings)}
+        result, deadline = evaluate(rooms, skipped, *inputs, **evaluation, corrective_keys=corrective_keys,
+                                    response_samples=response_samples, open_locations=open_locations)
         if result["whole_house_qualified"] and None in indoor:
             missing = "humidity" if indoor[1] is None else "temperature"
             result.update(comparison=f"A house estimate needs the native house {missing} average and representative room coverage.",
@@ -363,6 +398,7 @@ class VentilationGuidance(SensorEntity):
                               house_note=f"The house {missing} average is unavailable. You can still check individual rooms.",
                               reason=f"The native house {missing} average is unavailable. Check the individual rooms.")
         self._openings.annotate(result["rooms"])
+        self._response.update(result, response_samples, now.timestamp())
         result.update(logo_presentation(result))
         history = {}
         indoor_ids = {row.get("entity_id") for row in rows}

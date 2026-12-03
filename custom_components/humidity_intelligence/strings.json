@@ -54,28 +54,52 @@
       },
       "telemetry": {
         "title": "Sensors",
-        "description": "Select humidity, temperature and air quality sensors. You can start with a small core set, finish setup, and return later from Options to add more sensors. Add all sensors now only if you already know the full layout.\n\nExisting sensors:\n{existing}\n\nYou can manage/edit/delete existing sensors before continuing.\n\nYou do not need to add condensation or mould sensors; HI will generate these automatically.",
+        "description": "Select humidity, temperature and air quality sensors. You can start with a small core set, finish setup, and return later from Options to add more sensors. Add all sensors now only if you already know the full layout.\n\nYou can manage/edit/delete existing sensors before continuing.\n\nYou do not need to add condensation or mould sensors; HI will generate these automatically.",
         "data": {
           "action": "Next action"
+        },
+        "sections": {
+          "configured_sensors": {
+            "name": "Configured sensors",
+            "data": {
+              "inventory": "Sensor mappings"
+            }
+          }
         }
       },
       "telemetry_add": {
         "title": "Add sensor",
-        "description": "Add a humidity, temperature or air-quality sensor.\n\nExisting sensors:\n{existing}\n\nHome Assistant setup assistance:\n{setup_assist}\n\nKeep sensor changes keeps this edit in the current session. Back to Sensors without adding discards this sensor draft. Cancel opens the close confirmation. Choose Keep editing there to return to this form with your entered values, or close to discard the unsaved session.",
+        "description": "Add a humidity, temperature or air-quality sensor.\n\nHome Assistant setup assistance:\n{setup_assist}\n\nKeep sensor changes keeps this edit in the current session. Back to Sensors without adding discards this sensor draft. Cancel opens the close confirmation. Choose Keep editing there to return to this form with your entered values, or close to discard the unsaved session.",
         "data": {
           "action": "Action",
           "entity_id": "Sensor entity",
           "sensor_type": "Sensor type",
           "level": "Level",
           "room": "Friendly area name"
+        },
+        "sections": {
+          "configured_sensors": {
+            "name": "Configured sensors",
+            "data": {
+              "inventory": "Sensor mappings"
+            }
+          }
         }
       },
       "telemetry_manage": {
         "title": "Manage sensors",
-        "description": "Edit or delete an existing sensor.\n\nExisting sensors:\n{existing}",
+        "description": "Edit or delete an existing sensor.",
         "data": {
           "selection": "Sensor",
           "action": "Action"
+        },
+        "sections": {
+          "configured_sensors": {
+            "name": "Configured sensors",
+            "data": {
+              "inventory": "Sensor mappings"
+            }
+          }
         }
       },
       "telemetry_edit": {
@@ -429,7 +453,8 @@
               "accept_replacements": "Accept replacement indoor sensors for guidance"
             },
             "data_description": {
-              "system_effort_views": "Compare the past hour of humidity extraction requested by HI with run time reported by the mapped fan. Gaps show when readings were missing. Choose the cards where you want to see it, or clear both to hide it."
+              "system_effort_views": "Compare the past hour of humidity extraction requested by HI with run time reported by the mapped fan. Gaps show when readings were missing. Choose the cards where you want to see it, or clear both to hide it.",
+              "excluded_rooms": "Exclusions affect window advice only. Excluding any member excludes its combined guidance room. Change equipment rooms in Zones."
             }
           }
         }
@@ -467,6 +492,24 @@
           "kind": "Opening type",
           "contact": "Contact sensor"
         }
+      },
+      "guidance_combined_rooms": {
+        "title": "Combined guidance rooms",
+        "description": "Use one guidance row for areas that share the same air, such as an open-plan kitchen and dining area. Each opening keeps its own contact.",
+        "data": {
+          "choice": "Combined room"
+        }
+      },
+      "guidance_combined_room": {
+        "title": "Combined guidance room",
+        "description": "Choose the HI rooms that share this space and their two average sensors. Choose a Home Assistant mean helper or a custom average that lists its contributing entities in source_entities. HI checks every contributor before offering advice. The individual HI sensor mappings, house averages and equipment zones keep their existing settings.",
+        "data": {
+          "action": "Action",
+          "name": "Display name",
+          "members": "HI rooms in this space",
+          "temperature": "Average temperature",
+          "humidity": "Average humidity"
+        }
       }
     },
     "error": {
@@ -492,7 +535,11 @@
       "opening_room": "Choose an included room with a registered indoor temperature or humidity sensor.",
       "opening_name": "Enter an opening name of 1 to 64 characters.",
       "opening_duplicate_name": "Choose a distinct name for each opening in this room.",
-      "opening_contact": "Choose an available contact that is assigned to this opening only."
+      "opening_contact": "Choose an available contact that is assigned to this opening only.",
+      "combined_replacement": "A selected sensor now belongs to a different provider. Review it, then choose Accept replacement sensors to use new reports.",
+      "combined_name": "Enter a room name of up to 64 characters.",
+      "combined_members": "Choose at least two available rooms. Each needs one registered temperature sensor and one registered humidity sensor.",
+      "combined_source": "Choose a mean helper or a custom average with a source_entities list matching these rooms for this measurement."
     },
     "abort": {
       "user_cancelled": "Setup closed without saving."
@@ -587,28 +634,52 @@
       },
       "options_telemetry": {
         "title": "Sensor settings",
-        "description": "Add, edit, or delete sensors.\n\nConfigured sensors:\n{telemetry_summary}",
+        "description": "Add, edit, or delete sensors.",
         "data": {
           "action": "Sensor action"
+        },
+        "sections": {
+          "configured_sensors": {
+            "name": "Configured sensors",
+            "data": {
+              "inventory": "Sensor mappings"
+            }
+          }
         }
       },
       "options_telemetry_add": {
         "title": "Add sensor",
-        "description": "Add a sensor for HI to use.\n\nConfigured sensors:\n{telemetry_summary}\n\nHome Assistant setup assistance:\n{setup_assist}\n\nKeep sensor changes keeps this edit in the current session. Back to Sensors without adding discards this sensor draft. Cancel opens the close confirmation. Choose Keep editing there to return to this form with your entered values, or close to discard the unsaved session.",
+        "description": "Add a sensor for HI to use.\n\nHome Assistant setup assistance:\n{setup_assist}\n\nKeep sensor changes keeps this edit in the current session. Back to Sensors without adding discards this sensor draft. Cancel opens the close confirmation. Choose Keep editing there to return to this form with your entered values, or close to discard the unsaved session.",
         "data": {
           "action": "Action",
           "entity_id": "Sensor entity",
           "sensor_type": "Sensor type",
           "level": "Level",
           "room": "Friendly area name"
+        },
+        "sections": {
+          "configured_sensors": {
+            "name": "Configured sensors",
+            "data": {
+              "inventory": "Sensor mappings"
+            }
+          }
         }
       },
       "options_telemetry_manage": {
         "title": "Manage sensors",
-        "description": "Edit or delete an existing sensor.\n\nConfigured sensors:\n{telemetry_summary}",
+        "description": "Edit or delete an existing sensor.",
         "data": {
           "selection": "Sensor",
           "action": "Action"
+        },
+        "sections": {
+          "configured_sensors": {
+            "name": "Configured sensors",
+            "data": {
+              "inventory": "Sensor mappings"
+            }
+          }
         }
       },
       "options_telemetry_edit": {
@@ -988,7 +1059,8 @@
               "accept_replacements": "Accept replacement indoor sensors for guidance"
             },
             "data_description": {
-              "system_effort_views": "Compare the past hour of humidity extraction requested by HI with run time reported by the mapped fan. Gaps show when readings were missing. Choose the cards where you want to see it, or clear both to hide it."
+              "system_effort_views": "Compare the past hour of humidity extraction requested by HI with run time reported by the mapped fan. Gaps show when readings were missing. Choose the cards where you want to see it, or clear both to hide it.",
+              "excluded_rooms": "Exclusions affect window advice only. Excluding any member excludes its combined guidance room. Change equipment rooms in Zones."
             }
           }
         }
@@ -1025,6 +1097,24 @@
           "name": "Opening name",
           "kind": "Opening type",
           "contact": "Contact sensor"
+        }
+      },
+      "guidance_combined_rooms": {
+        "title": "Combined guidance rooms",
+        "description": "Use one guidance row for areas that share the same air, such as an open-plan kitchen and dining area. Each opening keeps its own contact.",
+        "data": {
+          "choice": "Combined room"
+        }
+      },
+      "guidance_combined_room": {
+        "title": "Combined guidance room",
+        "description": "Choose the HI rooms that share this space and their two average sensors. Choose a Home Assistant mean helper or a custom average that lists its contributing entities in source_entities. HI checks every contributor before offering advice. The individual HI sensor mappings, house averages and equipment zones keep their existing settings.",
+        "data": {
+          "action": "Action",
+          "name": "Display name",
+          "members": "HI rooms in this space",
+          "temperature": "Average temperature",
+          "humidity": "Average humidity"
         }
       }
     },
@@ -1072,7 +1162,11 @@
       "opening_room": "Choose an included room with a registered indoor temperature or humidity sensor.",
       "opening_name": "Enter an opening name of 1 to 64 characters.",
       "opening_duplicate_name": "Choose a distinct name for each opening in this room.",
-      "opening_contact": "Choose an available contact that is assigned to this opening only."
+      "opening_contact": "Choose an available contact that is assigned to this opening only.",
+      "combined_replacement": "A selected sensor now belongs to a different provider. Review it, then choose Accept replacement sensors to use new reports.",
+      "combined_name": "Enter a room name of up to 64 characters.",
+      "combined_members": "Choose at least two available rooms. Each needs one registered temperature sensor and one registered humidity sensor.",
+      "combined_source": "Choose a mean helper or a custom average with a source_entities list matching these rooms for this measurement."
     },
     "abort": {
       "user_cancelled": "Options closed without saving."

@@ -504,14 +504,14 @@ must be reviewable from tracked repository files.
 
 ## Current Release Highlights
 
-**V2.2 Beta 5** shows how many rooms share your outdoor readings. Add optional contacts to see which window or exterior door you could close when venting would take a room away from target. [Beta notes](docs/releases/v2.2.0-beta.5.md)
+**V2.2 Beta 6** acknowledges open windows and watches how room humidity responds before suggesting another window. Open-plan areas can share one guidance row with individual contacts. [Beta notes](docs/releases/v2.2.0-beta.6.md)
 
 **v2.1.3 — Air Quality in Focus** is the current Stable release, published
 24 November 2026. Its revision-27 cards add per-monitor VOC readings and keep
 verified AQ averages visible when Diagnostics is unavailable.
 [Stable release and upgrade guidance](docs/releases/v2.1.3.md)
 
-Beta 5 exports **revision 55**, superseding 1–54. When updating an older card,
+Beta 6 exports **revision 56**, superseding 1–55. When updating an older card,
 run `refresh_ui`, export with `view_cards` or `dump_cards`, and replace the
 saved YAML for each layout.
 
@@ -820,9 +820,9 @@ CO emergency pressure. Details are in
 
 ## Release Notes
 
-### v2.2.0-beta.5 — V2.2 Beta 5 (Unpublished candidate)
+### v2.2.0-beta.6 — V2.2 Beta 6 (Unpublished candidate)
 
-Ventilation settings show room coverage and keep advanced choices when you save. Room details can show several named windows and exterior doors. When Home Assistant reports an opening is open, HI can suggest closing it if venting would move the room away from target. [Beta notes and card compatibility](docs/releases/v2.2.0-beta.5.md)
+Revision 56 shows which room still needs a window opened and where HI is already watching humidity. A room with a confirmed opening can qualify for another window suggestion after 30 minutes of observations. [Beta notes and card compatibility](docs/releases/v2.2.0-beta.6.md)
 
 ### v2.1.3 — Air Quality in Focus (Current Stable)
 
@@ -844,6 +844,10 @@ and Tablet cards at **revision 26 or earlier**, including cards from the final R
 under Previous Releases; CHANGELOG.md retains the complete detailed history. -->
 <details>
 <summary>Previous Releases</summary>
+
+### v2.2.0-beta.5 — V2.2 Beta 5 (Earlier unpublished candidate)
+
+Ventilation settings show room coverage and keep advanced choices when you save. Room details can show several named windows and exterior doors. When Home Assistant reports an opening is open, HI can suggest closing it if venting would move the room away from target. [Beta notes and card compatibility](docs/releases/v2.2.0-beta.5.md)
 
 ### v2.2.0-beta.4 — V2.2 Beta 4 (Earlier unpublished candidate)
 

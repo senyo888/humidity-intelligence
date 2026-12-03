@@ -16,6 +16,14 @@ INTEGRATION_ROOT = ROOT / "custom_components" / "humidity_intelligence"
 PKG = "hi_config_flow_testpkg"
 
 
+def _sensor_inventory(form):
+    section = next(value for key, value in form["data_schema"].schema.items() if key.key == "configured_sensors")
+    assert section["options"]["collapsed"]
+    key, field = next(iter(section["schema"].schema.items()))
+    assert field.config.read_only
+    return key.default
+
+
 def _install_homeassistant_stubs() -> None:
     """Install lightweight Home Assistant stubs for config-flow imports."""
     ha = types.ModuleType("homeassistant")
@@ -438,10 +446,9 @@ def test_setup_add_sensor_uses_entity_id_when_no_area_name_is_entered():
             "room": "sensor.example_humidity",
         }
     ]
-    assert "Unknown room" not in result["description_placeholders"]["existing"]
-    assert "- sensor.example_humidity (Level 1): humidity (sensor.example_humidity)" in result[
-        "description_placeholders"
-    ]["existing"]
+    summary = _sensor_inventory(result)
+    assert "Unknown room" not in summary
+    assert "sensor.example_humidity (Level 1): humidity (sensor.example_humidity)" in summary
 
 
 def test_setup_add_sensor_existing_summary_includes_level_label():
@@ -467,10 +474,10 @@ def test_setup_add_sensor_existing_summary_includes_level_label():
     ]
 
     form = asyncio.run(flow.async_step_telemetry_add())
-    existing = form["description_placeholders"]["existing"]
+    existing = _sensor_inventory(form)
 
-    assert "- Bedroom (Ground Floor): humidity (sensor.bedroom_humidity)" in existing
-    assert "- Bathroom (Upstairs): humidity (sensor.bathroom_humidity)" in existing
+    assert "Bedroom (Ground Floor): humidity (sensor.bedroom_humidity)" in existing
+    assert "Bathroom (Upstairs): humidity (sensor.bathroom_humidity)" in existing
 
 
 def test_setup_edit_sensor_uses_single_area_name_field_for_display_and_mapping():
@@ -612,10 +619,9 @@ def test_options_add_sensor_uses_entity_id_when_no_area_name_is_entered():
             "room": "sensor.example_humidity",
         }
     ]
-    assert "Unknown room" not in result["description_placeholders"]["telemetry_summary"]
-    assert "- sensor.example_humidity (Level 1): humidity (sensor.example_humidity)" in result[
-        "description_placeholders"
-    ]["telemetry_summary"]
+    summary = _sensor_inventory(result)
+    assert "Unknown room" not in summary
+    assert "sensor.example_humidity (Level 1): humidity (sensor.example_humidity)" in summary
 
 
 def test_options_edit_sensor_area_name_uses_common_room_dropdown_and_custom_values():

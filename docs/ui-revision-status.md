@@ -1,6 +1,6 @@
 # Rendered UI revision
 
-The v2.2.0-beta.5 candidate exports both V2 layouts at revision **55**, superseding 1–54. Revision 55 shows named windows and exterior doors in room details. Revision 54 gives the ventilation headline more space on narrow phones.
+The v2.2.0-beta.6 candidate exports both V2 layouts at revision **56**, superseding 1–55. Revision 56 acknowledges openings and shows the next room action. Revision 55 shows named windows and exterior doors in room details. Revision 54 gives the ventilation headline more space on narrow phones.
 Stamp schema and generator contract remain **1**. The new export can include the
 optional [ventilation guidance header](ventilation-guidance.md). Re-export and
 replace saved YAML to pick up the compact target view and recorded temperature and

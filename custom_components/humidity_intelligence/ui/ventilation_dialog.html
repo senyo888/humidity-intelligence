@@ -5,6 +5,10 @@
   .hi-logo-art { --hi-logo-image:url("data:image/png;base64,__HI_LOGO__"); display:block; background:var(--hi-logo-image) center / contain no-repeat; pointer-events:none; }
   #logo .hi-logo-art { width:100%; height:100%; }
   :host([tone="gold"]) .hi-logo-art { filter:sepia(1) saturate(2.4); }
+  :host([tone="teal"]) .hi-logo-art { filter:sepia(.8) saturate(2.2) hue-rotate(108deg); }
+  :host([tone="teal"]) #logo { position:relative; }
+  :host([tone="teal"]) .hi-open-symbol { display:block; }
+  .hi-open-symbol { display:none; position:absolute; right:0; bottom:0; width:19px; height:19px; padding:2px; box-sizing:border-box; border-radius:50%; color:#c8ffec; background:#15483f; pointer-events:none; }
   :host([tone="rust"]) .hi-logo-art { filter:sepia(1) saturate(3) hue-rotate(330deg) brightness(.9); }
   :host([tone="red"]) .hi-logo-art { background:#ef4444; forced-color-adjust:none;
     -webkit-mask:var(--hi-logo-image) center / contain no-repeat; mask:var(--hi-logo-image) center / contain no-repeat; }
@@ -26,7 +30,7 @@
   @media (forced-colors:active) { #logo:not([data-pointer-focus]):focus-visible { outline:2px solid Highlight; } }
   .face-lines { container-type:inline-size; }
   :host([data-hi-dashboard]) .face-lines { padding-bottom:8px; }
-  :host(:is([tone="gold"],[tone="blue"],[tone="rust"])) #source, #source[data-room-scope] { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  :host(:is([tone="gold"],[tone="blue"],[tone="teal"],[tone="rust"])) #source, #source[data-room-scope] { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .face { margin:.22em 0; overflow-wrap:anywhere; }
   #caption { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .secondary { font-size:.85em; color:var(--secondary-text-color,inherit); }
@@ -258,7 +262,7 @@
     box-shadow:0 2px 4px #020617b3,inset -1px -2px 3px #17597c;
   }
 </style>
-<button id="logo" type="button" aria-haspopup="dialog" aria-label="Open indoor and outdoor air" aria-describedby="target"><span class="hi-logo-art" aria-hidden="true"></span></button>
+<button id="logo" type="button" aria-haspopup="dialog" aria-label="Open indoor and outdoor air" aria-describedby="target"><span class="hi-logo-art" aria-hidden="true"></span><svg class="hi-open-symbol" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 4h15v16H4z M6 4l8-2v20l-8-2z M14 12h5"/></svg></button>
 <div class="face-lines">
   <p class="face"><strong id="caption"></strong></p><p class="face secondary" id="source"></p>
   <p class="face secondary" id="target">Target humidity · <span id="target-value"></span></p>
@@ -311,7 +315,8 @@
         <div class="hi-fold-body" id="hi-options-body">
           <strong class="hi-options-verdict" data-field="optionsVerdict" hidden></strong>
           <p data-field="optionsNote"></p>
-          <dl data-field="options" hidden><dt>Venting</dt><dd data-field="airing"></dd><dt>Windows and exterior doors</dt><dd data-field="opening" style="overflow-wrap:anywhere"></dd>
+          <dl data-field="positions" hidden><dt>Windows and exterior doors</dt><dd data-field="opening" style="overflow-wrap:anywhere"></dd></dl>
+          <dl data-field="options" hidden><dt>Venting</dt><dd data-field="airing"></dd>
             <dt>Warming</dt><dd data-field="warming"></dd><dt>Cooling</dt><dd data-field="cooling"></dd><dt>Waiting</dt><dd data-field="waiting"></dd></dl>
           <div class="hi-find"><strong data-field="comparison"></strong><p data-field="airQuality"></p><p data-field="thermal"></p>
             <span class="hi-coverage details" data-field="coverage"></span></div>

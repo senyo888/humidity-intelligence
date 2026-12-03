@@ -436,6 +436,113 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
 
         return rows, states, compare
 
+    async def test_combined_room_uses_complete_aligned_constituents_and_keeps_its_pins(self):
+        model = importlib.import_module(PACKAGE + ".outdoor.model")
+        combined = importlib.import_module(PACKAGE + ".outdoor.combined")
+        seasonal = importlib.import_module(PACKAGE + ".helpers.seasonal")
+        rows, states, _ = self.guidance_fixture(rooms=(("east", 21, 68), ("west", 23, 72)))
+        registry = er.async_get(self.hass)
+        for eid in states:
+            registry.async_get_or_create("sensor", "example", eid, suggested_object_id=eid.split(".")[1])
+        raw = model.inventory(rows)
+        group = {"name": "Open plan", "members": {}}
+        for key, room in raw.items():
+            group["members"][key] = {
+                role: combined.source_identity(registry.async_get(next(iter(ids))))
+                for role, ids in room.channels.items()}
+        for role, value, unit in (("temperature", 22, "°C"), ("humidity", 70, "%")):
+            eid = f"sensor.example_mean_{role}"
+            rec = registry.async_get_or_create("sensor", "template", eid, suggested_object_id=eid.split(".")[1])
+            sources = [r["entity_id"] for r in rows if r["sensor_type"] == role]
+            group[role] = combined.source_identity(rec)
+            states[eid] = SimpleNamespace(state=str(value), attributes={"device_class": role,
+                "unit_of_measurement": unit, "source_entities": sources, "coverage": "complete"})
+
+        def evaluate(now=1700):
+            rooms = combined.combined_inventory(raw, {"combined_rooms": {"shared": group}}, registry, self.hass)
+            return model.evaluate(rooms, set(), [f"sensor.example_outside_{role}" for role in model.ROLES],
+                                  True, states.get, now, gate=None, profile=seasonal.resolve_target_profile({}),
+                                  temperature_band=(18, 25))[0]
+
+        initial = evaluate()
+        self.assertEqual(initial["configured_rooms"], 1)
+        self.assertTrue(initial["whole_house_qualified"])
+        self.assertEqual(initial["rooms"][0]["indoor"], [22, 70])
+        state = states["sensor.example_west_temperature"]
+        state.attributes["sampled_at"] = 1600
+        self.assertTrue(evaluate()["whole_house_qualified"])
+        state.attributes["sampled_at"] = 1601
+        self.assertFalse(evaluate()["whole_house_qualified"])
+        state.attributes["sampled_at"] = 1000
+        self.assertFalse(evaluate(1901)["whole_house_qualified"])
+        mean = states["sensor.example_mean_temperature"]
+        mean.attributes["coverage"] = "partial"
+        self.assertFalse(evaluate()["whole_house_qualified"])
+        mean.attributes["coverage"] = "complete"
+        mean.state = "21"
+        self.assertFalse(evaluate()["whole_house_qualified"])
+        mean.state = "22"
+        registry.async_update_entity("sensor.example_mean_temperature", new_unique_id="replacement")
+        self.assertFalse(evaluate()["whole_house_qualified"])
+
+    async def test_window_response_tracks_confirmed_moves_and_independent_room_samples(self):
+        response = importlib.import_module(PACKAGE + ".outdoor.response")
+        model = importlib.import_module(PACKAGE + ".outdoor.model")
+        observer = response.WindowResponse()
+
+        def observe(now, rh, opened, *, sample=None, status="conditional", basis="physical_sample", past=False):
+            stamp = now if sample is None else sample
+            row = {"key": "east", "room": "East", "display_name": "East", "direction": "lower",
+                   "status": status, "timing_basis": basis, "indoor": [20, rh],
+                   "openings": [{"name": name, "kind": kind,
+                                 "position": "open_confirmed" if name in opened else "closed"}
+                                for name, kind in (("A", "window"), ("B", "window"), ("C", "window"), ("D", "door"))]}
+            data = {"rooms": [row], "target_band": [50, 60], "temperature_band": [18, 25],
+                    "whole_house_qualified": True, "status": status, "cause": None,
+                    "face_headline": "", "face_detail": ""}
+            observer.update(data, {"east": response.Evidence((stamp,), stamp + 900, past)}, now)
+            data.update(model.logo_presentation(data))
+            return row.get("window_action"), data["logo_tone"], row.get("window_message", "")
+
+        self.assertEqual(observe(0, 65, ())[:2], ("open_first", "gold"))
+        for t in (0, 600, 1200, 1799):
+            self.assertEqual(observe(t, 65, "A")[:2], ("watching", "teal"))
+        self.assertEqual(observe(1800, 65, "A")[:2], ("open_another", "gold"))
+        self.assertIn("B, C", observe(1801, 65, "A")[2])
+        self.assertEqual(observe(1810, 65, "AB")[:2], ("watching", "teal"))
+        for t in (2410, 3010, 3610):
+            answer = observe(t, 65, "AB")
+        self.assertEqual(answer, ("open_another", "gold", "Consider opening C."))
+        for t in (3620, 4220, 4820, 5420):
+            answer = observe(t, 65, "ABC")
+        self.assertEqual(answer[:2], ("watching", "teal"))
+        observer = response.WindowResponse()
+        for t, rh in ((0, 66), (600, 65), (1200, 64), (1800, 63)):
+            answer = observe(t, rh, "D")
+        self.assertEqual(answer[:2], ("improving", "teal"))
+        for past, samples, values in (
+            (True, [0, 600, 1200, 1800], [65]*4),
+            (False, [0, 0, 0, 1800], [65]*4),
+            (False, [0, 600, 1200, 1800], [65, 63, 66, 65]),
+            (False, [0, 600, 1200, 1800], [60.05]*4),
+        ):
+            observer = response.WindowResponse()
+            for t, obs, rh in zip((0, 600, 1200, 1800), samples, values, strict=True):
+                answer = observe(t, rh, "A", sample=obs, basis="value_change", past=past)
+            self.assertEqual(answer[:2], ("watching", "teal"))
+        observer = response.WindowResponse()
+        for minute in range(31):
+            if minute <= 15:
+                rh = 74 - 7 * minute / 15
+            elif minute <= 20:
+                rh = 67 - 5.7 * (minute - 15) / 5
+            else:
+                rh = 61.3 + 0.1 * (minute - 20)
+            answer = observe(minute * 60, rh, "A")
+        self.assertEqual(answer[:2], ("watching", "teal"))
+        observe(1810, 65, "A", status="priority")
+        self.assertFalse(observer.stages)
+
     async def test_report_times_qualify_without_accuracy_and_preserve_gate_boundaries(self):
         reports = importlib.import_module(PACKAGE + ".outdoor.reports")
         rows, states, evaluate = self.guidance_fixture(rooms=(("a", 21, 70),))

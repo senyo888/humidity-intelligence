@@ -1,10 +1,14 @@
 """Pending setup/options for an optional outdoor exposure, separate from control telemetry."""
 from __future__ import annotations
 
+from uuid import uuid4
+
 import voluptuous as vol
 from homeassistant.data_entry_flow import section
 from homeassistant.helpers import entity_registry as er, selector
+from time import time
 
+from .combined import member_attribute, source_identity, source_list
 from .membership import ANCHORS, EXCLUDED, exclusions, saved_identities
 from .model import ROLES, inventory
 from .opening_config import OpeningEditor
@@ -122,6 +126,9 @@ class VentilationGuidanceEditor(OpeningEditor):
                     EFFORT_VIEWS: system_effort_views({**saved, **advanced}),
                 }
                 updated.pop("use_ha_report_times", None)  # Retired Beta 2 preference.
+                if action == "combined":
+                    self._guidance_draft = updated
+                    return await self.async_step_guidance_combined_rooms()
                 if action == "openings":
                     self._guidance_draft = updated
                     return await self.async_step_guidance_openings()
@@ -132,6 +139,7 @@ class VentilationGuidanceEditor(OpeningEditor):
         fields = {vol.Required("action", default="save"): selector.SelectSelector(selector.SelectSelectorConfig(
             options=[{"value": "save", "label": "Keep guidance settings"},
                      {"value": "openings", "label": "Set up windows and exterior doors"},
+                     {"value": "combined", "label": "Combine rooms for guidance"},
                      {"value": "disable", "label": "Turn off ventilation guidance"},
                      {"value": "back", "label": "Back without changing guidance"}]))}
         for role in ROLES:
@@ -159,3 +167,105 @@ class VentilationGuidanceEditor(OpeningEditor):
         included = len(rooms.keys() - set(advanced[EXCLUDED]))
         return self.async_show_form(step_id="ventilation_guidance", data_schema=schema, errors=errors,
                                     description_placeholders={"included": str(included), "total": str(len(rooms))})
+
+    async def async_step_guidance_combined_rooms(self, user_input=None):
+        groups = self._guidance_draft.get("combined_rooms", {})
+        choices = {"back": "Back to ventilation guidance", "add": "Add a combined room",
+                   **{key: group["name"] for key, group in groups.items()}}
+        if user_input and (choice := user_input.get("choice")) in choices:
+            if choice == "back":
+                return await self.async_step_ventilation_guidance()
+            self._combined_key = None if choice == "add" else choice
+            return await self.async_step_guidance_combined_room()
+        return self.async_show_form(step_id="guidance_combined_rooms", data_schema=vol.Schema({
+            vol.Required("choice", default="back"): _choice(choices),
+        }))
+
+    async def async_step_guidance_combined_room(self, user_input=None):
+        groups = self._guidance_draft.get("combined_rooms", {})
+        key = self._combined_key
+        saved = groups.get(key, {})
+        rooms = inventory(self._sensor_editor_context()[0].get("telemetry", []))
+        registry = er.async_get(self.hass)
+        taken = {member for other, group in groups.items() if other != key for member in group["members"]}
+        members = {k: r.label for k, r in rooms.items() if k not in taken}
+        old_pins = {identity[0]: identity for pins in saved.get("members", {}).values() for identity in pins.values()}
+        old_pins.update({saved[role][0]: saved[role] for role in ROLES if saved})
+        replaced = {pin for pin, identity in old_pins.items()
+                    if (record := registry.async_get(pin)) and source_identity(record) != identity}
+        for member, saved_roles in saved.get("members", {}).items():
+            if member in rooms:
+                for role, old_identity in saved_roles.items():
+                    sources = rooms[member].channels.get(role, ())
+                    record = registry.async_get(next(iter(sources))) if len(sources) == 1 else None
+                    if record and source_identity(record) != old_identity:
+                        replaced.add(record.id)
+        errors = {}
+        if user_input is not None:
+            action = user_input.get("action")
+            if action == "back":
+                return await self.async_step_guidance_combined_rooms()
+            if action == "remove" and saved:
+                self._guidance_draft["combined_rooms"] = {k: g for k, g in groups.items() if k != key}
+                return await self.async_step_guidance_combined_rooms()
+            name = " ".join(user_input.get("name", "").split())
+            selected = user_input.get("members", [])
+            if not name or len(name) > 64:
+                errors["name"] = "combined_name"
+            if len(set(selected)) < 2 or not set(selected) <= members.keys():
+                errors["members"] = "combined_members"
+            anchors = {}
+            means = {}
+            for role in ROLES:
+                contributors = []
+                for member in selected:
+                    entities = rooms[member].channels.get(role, ()) if member in members else ()
+                    record = registry.async_get(next(iter(entities))) if len(entities) == 1 else None
+                    if not record or record.disabled_by:
+                        errors["members"] = "combined_members"
+                    else:
+                        contributors.append(record.entity_id)
+                        anchors.setdefault(member, {})[role] = source_identity(record)
+                eid = user_input.get(role)
+                mean = registry.async_get(eid) if eid else None
+                state = self.hass.states.get(eid) if eid else None
+                if (not mean or mean.domain != "sensor" or mean.disabled_by or mean.platform == "humidity_intelligence"
+                        or mean.id in (self._guidance_draft.get(r) for r in ROLES)
+                        or not state or state.attributes.get("device_class") != role
+                        or len(set(contributors)) != len(contributors)
+                        or sorted(source_list(state, member_attribute(self.hass, mean))) != sorted(contributors) or not contributors):
+                    errors[role] = "combined_source"
+                else:
+                    means[role] = source_identity(mean)
+            pins = {identity[0] for role_pins in anchors.values() for identity in role_pins.values()}
+            pins.update(identity[0] for identity in means.values())
+            if pins & replaced and action != "accept":
+                errors["base"] = "combined_replacement"
+            if not errors:
+                since = {pin: stamp for pin, stamp in saved.get("report_since", {}).items() if pin in pins}
+                since.update({pin: time() for pin in pins & replaced})
+                group = {"name": name, "members": anchors, **means, "report_since": since}
+                self._guidance_draft["combined_rooms"] = {**groups, key or f"combined:{uuid4().hex}": group}
+                return await self.async_step_guidance_combined_rooms()
+        actions = {"save": "Keep combined room", "back": "Back without changing this room"}
+        if replaced:
+            actions["accept"] = "Accept replacement sensors and keep room"
+        if saved:
+            actions["remove"] = "Use the individual rooms again"
+        fields = {vol.Required("action", default="save"): _choice(actions),
+                  vol.Optional("name", default=saved.get("name", "")): str,
+                  vol.Optional("members", default=[m for m in saved.get("members", {}) if m in members]):
+                      _choice(members, multiple=True)}
+        for role in ROLES:
+            mean = registry.async_get(saved[role][0]) if saved else None
+            field = vol.Optional(role, default=mean.entity_id) if mean else vol.Optional(role)
+            fields[field] = selector.EntitySelector(selector.EntitySelectorConfig(domain="sensor", device_class=role))
+        schema = vol.Schema(fields)
+        if errors:
+            schema = self.add_suggested_values_to_schema(schema, user_input)
+        return self.async_show_form(step_id="guidance_combined_room", data_schema=schema, errors=errors)
+
+
+def _choice(choices, *, multiple=False):
+    return selector.SelectSelector(selector.SelectSelectorConfig(multiple=multiple, options=[
+        {"value": key, "label": label} for key, label in choices.items()]))

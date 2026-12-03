@@ -670,10 +670,7 @@ class HumidityIntelligenceConfigFlow(VentilationGuidanceEditor, VocIndexEditor, 
         })
         return self.async_show_form(
             step_id="telemetry",
-            data_schema=schema,
-            description_placeholders={
-                "existing": _render_existing_telemetry(self._telemetry, self._data),
-            },
+            data_schema=_with_sensor_list(schema, self._telemetry, self._data),
         )
 
     async def async_step_telemetry_add(self, user_input: Optional[Dict[str, Any]] = None):
@@ -753,10 +750,9 @@ class HumidityIntelligenceConfigFlow(VentilationGuidanceEditor, VocIndexEditor, 
         })
         return self.async_show_form(
             step_id="telemetry_add",
-            data_schema=schema,
+            data_schema=_with_sensor_list(schema, self._telemetry, self._data),
             errors=errors,
             description_placeholders={
-                "existing": _render_existing_telemetry(self._telemetry, self._data),
                 "setup_assist": assist_text,
             },
         )
@@ -855,11 +851,8 @@ class HumidityIntelligenceConfigFlow(VentilationGuidanceEditor, VocIndexEditor, 
         })
         return self.async_show_form(
             step_id="telemetry_manage",
-            data_schema=schema,
+            data_schema=_with_sensor_list(schema, self._telemetry, self._data),
             errors=errors,
-            description_placeholders={
-                "existing": _render_existing_telemetry(self._telemetry, self._data),
-            },
         )
 
     async def async_step_telemetry_edit(self, user_input: Optional[Dict[str, Any]] = None):
@@ -2228,8 +2221,7 @@ class HumidityIntelligenceOptionsFlow(VentilationGuidanceEditor, VocIndexEditor,
         })
         return self.async_show_form(
             step_id="options_telemetry",
-            data_schema=schema,
-            description_placeholders={"telemetry_summary": _render_existing_telemetry(telemetry, self._effective_config())},
+            data_schema=_with_sensor_list(schema, telemetry, self._effective_config()),
         )
 
     async def async_step_options_telemetry_add(self, user_input: Optional[Dict[str, Any]] = None):
@@ -2317,10 +2309,9 @@ class HumidityIntelligenceOptionsFlow(VentilationGuidanceEditor, VocIndexEditor,
         })
         return self.async_show_form(
             step_id="options_telemetry_add",
-            data_schema=schema,
+            data_schema=_with_sensor_list(schema, telemetry, self._effective_config()),
             errors=errors,
             description_placeholders={
-                "telemetry_summary": _render_existing_telemetry(telemetry, self._effective_config()),
                 "setup_assist": assist_text,
             },
         )
@@ -2378,9 +2369,8 @@ class HumidityIntelligenceOptionsFlow(VentilationGuidanceEditor, VocIndexEditor,
         })
         return self.async_show_form(
             step_id="options_telemetry_manage",
-            data_schema=schema,
+            data_schema=_with_sensor_list(schema, telemetry, self._effective_config()),
             errors=errors,
-            description_placeholders={"telemetry_summary": _render_existing_telemetry(telemetry, self._effective_config())},
         )
 
     async def async_step_options_telemetry_edit(self, user_input: Optional[Dict[str, Any]] = None):
@@ -4020,6 +4010,20 @@ def _render_aq_summary(
     return "\n".join(lines)
 
 
+def _with_sensor_list(schema, telemetry, config):
+    """Append a read-only inventory below the actions on native Home Assistant forms."""
+    if not telemetry:
+        return schema
+    summary = _render_existing_telemetry(telemetry, config)
+    return vol.Schema({
+        **schema.schema,
+        vol.Optional("configured_sensors"): section(vol.Schema({
+            vol.Optional("inventory", default=summary): selector.TextSelector(
+                selector.TextSelectorConfig(multiline=True, read_only=True)),
+        }), {"collapsed": True}),
+    })
+
+
 def _render_existing_telemetry(
     telemetry: List[Dict[str, Any]],
     config: Optional[Dict[str, Any]] = None,
@@ -4033,7 +4037,7 @@ def _render_existing_telemetry(
         display = room
         level = _level_choice_label(item.get("level"), config or {})
         stype = item.get("sensor_type")
-        lines.append(f"- {display} ({level}): {stype} ({ent})")
+        lines.append(f"{display} ({level}): {stype} ({ent})")
     return "\n".join(lines)
 
 

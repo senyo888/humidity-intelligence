@@ -5,6 +5,8 @@ the same optional item during first setup. Select temperature and relative
 humidity from one co-located outdoor instrument. Confirm whole-house coverage
 only if that exposure represents the incoming air for the whole house.
 
+On the Sensors page, expand **Configured sensors** to see the current list. The settings actions are visible with the list closed.
+
 HI includes existing and future rooms from your indoor mappings. Select any
 exceptions under **Advanced settings → Rooms to exclude**. The form shows how many rooms inherit the outdoor readings. On an existing installation, choose
 **Keep guidance settings**, then **Save changes** on the main Settings page.
@@ -14,11 +16,21 @@ by mistake, **Back to Sensors without adding** keeps earlier edits in the
 session. The guidance form's Back action discards that form's edits. To turn
 guidance off, choose **Turn off ventilation guidance**, then **Save changes**.
 
+## Open-plan rooms
+
+Choose **Combine rooms for guidance → Add a combined room** when two or more HI rooms share one air space. Give it a name and select the indoor temperature and humidity averages. Use a numerical sensor group or **Combine the state of several sensors** helper set to **Mean** with two or more decimal places, or a custom average. A custom average must list the exact contributing entities in its `source_entities` attribute, one source per member for each measurement. HI uses the reported mean when all members are present and the value agrees with the underlying readings to two decimal places. A partial mean can appear as **Last reported**. Advice waits until every contributor and the outdoor pair meet the usual freshness and alignment limits.
+
+The guidance panel counts the space once. Its windows and exterior doors retain individual names and positions. Excluding any member excludes the whole combined room from advice. Native house averages, equipment zones and alert origins keep their individual mappings. To split a space again, edit the combined room and choose **Use the individual rooms again**, then keep and save the settings.
+
 ## Room openings and contacts
 
 In **Ventilation guidance**, choose **Set up windows and exterior doors**, then **Add an opening**. Pick the room, name the opening and choose **Window** or **Exterior door**. Each opening can have its own registered binary contact. Choose **No sensor** if you only want to show the name. Return to ventilation guidance and choose **Keep guidance settings**. In Settings, finish with **Save changes**.
 
 In the guidance panel, choose a room and open **Compare room options**. HI uses the current position reported by Home Assistant, including after a restart or reconnection. If the window is open and the door is closed, only the window can show **Consider closing**, and only when the room’s qualified temperature and humidity readings indicate that venting would move it away from target.
+
+When venting could help, a reported open window or exterior door starts an observation for that room. HI shows its position immediately. A fresh 30-minute interval starts after the opening arrangement changes or the evidence is interrupted. HI suggests another **closed window** when room humidity is outside target, the incoming air still helps, and the readings show too little progress. If several windows are eligible, choose one from the named alternatives. A door can already be open without being suggested as the next opening.
+
+HI looks for at least four independent indoor humidity observations covering at least 20 minutes of the latest half hour, with a recent reading near the end. It compares earlier and later progress towards the nearest humidity target edge. Consistent progress that could reach target within the next 30 minutes keeps further suggestions on hold. Gaps, reversals, a potential overshoot and unconfirmed openings also withhold escalation. The 15-minute freshness and ten-minute alignment limits still apply at each comparison. With value-change timing, an unchanged sensor or a dashboard refresh supplies no new humidity observation. HI follows room conditions while equipment continues its own response. Starting HI again begins a new observation interval.
 
 An unknown, unavailable, restored or assumed position withholds the suggestion. Contact positions have no time limit. A window can stay open for hours. If a provider keeps reporting its last position, HI sees that position too. Existing mappings work automatically. If you replace a sensor, select its new registration in Settings. If the provider reused the same registration, keep the opening with **No sensor**, then select the replacement. HI waits for a report attributable to the selected sensor before using its position. Room humidity guidance also works without contacts.
 
@@ -44,6 +56,7 @@ in the table wins. Gold and rust name the rooms that share the highlighted advic
 
 | Colour | What the qualified readings say |
 | --- | --- |
+| Teal | **Window open**, **Opening in use** or **Humidity improving** means HI is observing a room with a reported opening. |
 | Gold | **Window ventilation advised** means opening windows could move humidity towards target. Check outdoor conditions. |
 | Blue | **Venting can wait** means humidity is on target. |
 | Rust | **Hold off on venting** means outdoor air could move humidity away from target, cool the room too much, or make it too hot. |

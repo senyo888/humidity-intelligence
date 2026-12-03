@@ -1,12 +1,12 @@
 /* Embedded in the enabled V2 layout. The sensor owns every advisory decision. */
-const tag = 'hi-ventilation-header-v29';
+const tag = 'hi-ventilation-header-v30';
 if (!customElements.get(tag)) {
   __HI_HISTORY__
   customElements.define(tag, class extends HTMLElement {
     // button-card recompiles the outer expression on each update. Keep the Lit
     // template site stable so a live observation preserves the open room dialog.
     static view(hass, feed, mode) {
-      return html`<hi-ventilation-header-v29 data-hi-dashboard .connection=${hass.connection} .frame=${{hass,feed,mode}}></hi-ventilation-header-v29>`;
+      return html`<hi-ventilation-header-v30 data-hi-dashboard .connection=${hass.connection} .frame=${{hass,feed,mode}}></hi-ventilation-header-v30>`;
     }
     get effortView() { return "full"; }
     get targetRangeLabel() {
@@ -366,7 +366,7 @@ if (!customElements.get(tag)) {
       const nativeReason = this.alertMode === 'co_emergency' ? 'Follow the CO alert in Current Air Control.' :
         'See Current Air Control for HI’s response to this alert.';
       const houseCaption = data?.house_caption || data?.caption;
-      const caption = room?.caption || houseCaption || (this.alertMode ? nativeCaption : 'Ventilation guidance unavailable');
+      const caption = room?.window_headline || room?.caption || houseCaption || (this.alertMode ? nativeCaption : 'Ventilation guidance unavailable');
       f.scope.textContent = name + ' · ' + caption;
       f.reason.textContent = (!room && data?.house_note) || scope?.reason || (this.alertMode ? nativeReason :
         'The ventilation guidance sensor is unavailable. Check its connection to Home Assistant.');
@@ -375,11 +375,15 @@ if (!customElements.get(tag)) {
       const corrective = moistureAdvice ? data.alert_airing : null;
       const advice = room ? corrective?.rooms?.find(row => row.key === room.key)?.text : corrective?.text;
       let correction = advice || '';
-      if (!this.alertMode && this.getAttribute('tone') === 'gold') {
-        if (scope?.status === 'conditional' && (room || data.whole_house_qualified === true)) {
+      const needsOpening = row => row.status === 'conditional' &&
+        !['watching','improving'].includes(row.window_action);
+      if (room?.window_message && !this.alertMode && !this.paused) {
+        correction = room.window_message;
+        if (needsOpening(room)) correction += ' Check outdoor air quality and rain first.';
+      } else if (!this.alertMode && this.getAttribute('tone') === 'gold') {
+        if (scope?.status === 'conditional' && (room ? needsOpening(room) : data.whole_house_qualified === true && data.rooms.every(needsOpening))) {
           correction = 'Before opening windows, check the room temperature, outdoor air quality and rain.';
-        } else if (!room && ['mixed', 'incomplete'].includes(data?.status) &&
-                   data.rooms.some(row => row.status === 'conditional')) {
+        } else if (!room && data?.rooms.some(needsOpening)) {
           correction = 'Choose a room to see its window advice.';
         }
       }
@@ -444,7 +448,7 @@ if (!customElements.get(tag)) {
       const roomRows = [], estimates = [];
       for (const row of rows) {
         const pair = row.indoor || row.observed_indoor, label = row.display_name || row.room;
-        const note = row.airing_note || row.caption || 'Advice unavailable';
+        const note = row.window_message || row.airing_note || row.caption || 'Advice unavailable';
         const tr = tableRow(label,[measurement(pair?.[0], ' °C'),measurement(pair?.[1], '%'),note]);
         const roomButton = document.createElement('button');
         roomButton.type = 'button';
@@ -516,15 +520,17 @@ if (!customElements.get(tag)) {
       else if (this.paused) optionsNote = 'Ventilation advice is paused. Hold the logo to resume.';
       else if (moistureAdvice) {
         if (!room) optionsNote = 'Choose a room to see whether venting could help with the alert.';
-        else if (advice) optionsNote = 'Brief venting may help lower humidity here.';
+        else if (advice) optionsNote = room.airing_note || 'Brief venting may help lower humidity here.';
         else if (room.airing_note && room.airing_note !== room.caption) optionsNote = room.airing_note;
         else optionsNote = (!room.direction && room.evidence) || 'HI hasn’t confirmed that venting would help this room during the alert.';
       } else if (gated) optionsNote = scope?.reason || 'Room advice is waiting for current HI control information.';
       else optionsNote = room ? name + ' · ' + f.band.textContent : 'Select a room to compare venting, warming, cooling and waiting.';
       f.optionsNote.textContent = optionsNote;
       f.options.hidden = !room || gated;
+      f.positions.hidden = !room;
       if (room) {
-        for (const key of ['airing','warming','cooling','waiting']) f[key].textContent = room.options?.[key] || room.reason;
+        for (const key of ['airing','warming','cooling','waiting']) f[key].textContent = key === 'airing' && room.window_message ?
+          [room.window_message, room.options?.airing].filter(Boolean).join(' ') : room.options?.[key] || room.reason;
         const positions = {closed:'Closed', open_confirmed:'Open', open_unconfirmed:'Open · unconfirmed',
           unavailable:'Contact unavailable', no_sensor:'No sensor', check_mapping:'Check opening settings'};
         const openings = Array.isArray(room.openings) ? room.openings : [];
