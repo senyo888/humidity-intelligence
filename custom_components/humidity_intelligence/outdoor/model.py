@@ -402,7 +402,7 @@ def _majority_logo(verdict, matches, result):
         elif n > 1 and all(row.get("humidity_position") == "high" for row in matches):
             # Other rooms can also be above target. Only report a complete count
             # when each included room actually supplied a qualified comparison.
-            high = sum(row.get("humidity_position") == "high" for row in result["rooms"])
+            high = holds[shared] if shared else sum(row.get("humidity_position") == "high" for row in result["rooms"])
             detail = (f"{high} of {total} rooms above target" if result["qualified_rooms"] == total
                       else f"{high} rooms above target")
     elif verdict == "steady":

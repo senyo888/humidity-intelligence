@@ -154,8 +154,11 @@ class WindowResponse:
                 continue
             if row["status"] != "conditional" or not row["direction"]:
                 continue
+            unknown = [o["name"] for o in openings if o["position"] not in ("closed", "open_confirmed")]
             if not opened:
-                if candidates:
+                if unknown:
+                    row.update(window_action="check_positions", window_message="Check the position of " + ", ".join(unknown) + ".")
+                elif candidates:
                     row.update(window_action="open_first", window_message=next_window(candidates, False))
                 continue
             headline = opening_headline(opened)
@@ -163,7 +166,6 @@ class WindowResponse:
             position = f"{scope} {'is' if len(opened) == 1 else 'are'} open."
             action = "watching"
             message = f"{position} Watching humidity."
-            unknown = [o["name"] for o in openings if o["position"] not in ("closed", "open_confirmed")]
             if unknown:
                 message = f"{position} Window advice needs the position of {', '.join(unknown)}."
             if evidence and not unknown:

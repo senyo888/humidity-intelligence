@@ -1,9 +1,9 @@
 // The compact card shares the guidance observer, gestures and dialogs with both V2 layouts.
-const miniTag = 'hi-ventilation-mini-v38';
+const miniTag = 'hi-ventilation-mini-v39';
 if (!customElements.get(miniTag)) {
   customElements.define(miniTag, class extends customElements.get(tag) {
-    static view(hass, feed, mode) {
-      return html`<hi-ventilation-mini-v38 .connection=${hass.connection} .frame=${{hass,feed,mode}}></hi-ventilation-mini-v38>`;
+    static view(hass, feed, mode, context) {
+      return html`<hi-ventilation-mini-v39 .connection=${hass.connection} .frame=${{hass,feed,mode,context}}></hi-ventilation-mini-v39>`;
     }
     get effortView() { return 'mini'; }
     get logoActionLabel() { return 'Open whole-house indoor target graph'; }
@@ -74,4 +74,4 @@ if (!customElements.get(miniTag)) {
     }
   });
 }
-return customElements.get(miniTag).view(hass, verified ? feed : null, entity);
+return customElements.get(miniTag).view(hass, verified ? feed : null, entity, context);

@@ -10,30 +10,34 @@ from textwrap import indent
 _UI = Path(__file__).parent
 
 
-def render_header(feed_id: str, binding: str, *, mini: bool = False) -> str:
+def render_header(feed_id: str, binding: str, context_id: str | None = None, *, mini: bool = False) -> str:
     """Embed one entry's observation into the shared guidance component."""
     if not re.fullmatch(r"sensor\.[a-z0-9_]+", feed_id) or not re.fullmatch(r"[a-f0-9]{64}", binding):
         raise ValueError("Unresolved ventilation guidance binding")
+    if context_id is not None and not re.fullmatch(r"sensor\.[a-z0-9_]+", context_id):
+        raise ValueError("Invalid native alert context binding")
+    idle = (_UI / "inactivity.js").read_text(encoding="utf-8")
     header = (_UI / "ventilation_header.js").read_text(encoding="utf-8")
     history = (_UI / "ventilation_history.js").read_text(encoding="utf-8")
     markup = (_UI / "ventilation_dialog.html").read_text(encoding="utf-8")
     image = base64.b64encode((_UI.parent / "brand" / "logo.png").read_bytes()).decode("ascii")
     view = ((_UI / "ventilation_mini.js").read_text(encoding="utf-8") if mini
-            else "return customElements.get(tag).view(hass, verified ? feed : null, entity);")
-    return (header.replace("__HI_HISTORY__", history).replace("__HI_VIEW__", view)
+            else "return customElements.get(tag).view(hass, verified ? feed : null, entity, context);")
+    return (header.replace("__HI_IDLE__", idle).replace("__HI_CONTEXT__", json.dumps(context_id)).replace("__HI_HISTORY__", history).replace("__HI_VIEW__", view)
             .replace("__HI_MARKUP__", json.dumps(markup, ensure_ascii=False)).replace("__HI_LOGO__", image)
             .replace("__HI_FEED__", json.dumps(feed_id)).replace("__HI_BINDING__", json.dumps(binding)))
 
 
-def render_mini(feed_id: str, binding: str, mode_id: str) -> str:
+def render_mini(feed_id: str, binding: str, mode_id: str, context_id: str | None = None) -> str:
     """The mini-card uses its own entry's native mode and the full guidance dialog."""
     if not isinstance(mode_id, str) or not re.fullmatch(r"sensor\.[a-z0-9_]+", mode_id):
         raise ValueError("Unresolved ventilation mini-card mode binding")
-    header = render_header(feed_id, binding, mini=True)
+    header = render_header(feed_id, binding, context_id, mini=True)
+    triggers = "\n".join(f"  - {item}" for item in (feed_id, context_id) if item)
     return f'''type: custom:button-card
 entity: {mode_id}
 triggers_update:
-  - {feed_id}
+{triggers}
 show_icon: false
 show_name: false
 show_state: false
@@ -65,7 +69,7 @@ custom_fields:
 '''
 
 
-def render(source: str, feed_id: str, binding: str) -> str:
+def render(source: str, feed_id: str, binding: str, context_id: str | None = None) -> str:
     """Preserve the original native chips, reason, history, and all sibling cards."""
     marker = "      name: Current Air Control\n"
     if source.count(marker) != 1:
@@ -82,7 +86,7 @@ def render(source: str, feed_id: str, binding: str) -> str:
             raise ValueError("Current Air Control template has changed")
         return text.replace(old, new, 1)
 
-    header = render_header(feed_id, binding)
+    header = render_header(feed_id, binding, context_id)
     start = card.index("        summary_open: |\n")
     stop = card.index("        summary: |\n", start)
     card = card[:start] + "        air_header: |\n          [[[\n" + indent(header, "            ") + "          ]]]\n" + card[stop:]
@@ -109,5 +113,5 @@ def render(source: str, feed_id: str, binding: str) -> str:
     card = card[:start] + "          air_header:\n            - width: 100%\n            - min-width: 0\n            - overflow: visible\n" + card[stop:]
     # The trigger list precedes the card name in both canonical templates.
     start = head.rindex("      triggers_update:\n") + len("      triggers_update:\n")
-    head = head[:start] + "        - " + feed_id + "\n" + head[start:]
+    head = head[:start] + "".join(f"        - {item}\n" for item in (feed_id, context_id) if item) + head[start:]
     return head + marker + card + tail

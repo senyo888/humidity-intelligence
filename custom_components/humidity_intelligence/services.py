@@ -2168,14 +2168,20 @@ async def _notify_local_version_result(hass: HomeAssistant, title: str, message:
 
 def _format_local_backup_created_message(result: dict) -> str:
     deleted = result.get("deleted_snapshots") or []
+    warnings = result.get("retention_warnings") or []
+    retention_note = ""
+    if warnings:
+        messages = " ".join(dict.fromkeys(warning["message"] for warning in warnings))
+        retention_note = f"Retention incomplete. {messages}\n\n"
     return (
         "Created local HI-only snapshot.\n\n"
         f"Snapshot ID: `{result.get('snapshot_id')}`\n"
         f"Manifest version: `{result.get('manifest_version')}`\n"
         f"Files: `{result.get('file_count')}`\n"
         f"Bytes: `{result.get('total_bytes')}`\n"
-        f"Retained snapshots: `{result.get('retained_count')}`\n"
+        f"Retained snapshots confirmed by scan: `{result.get('retained_count')}`\n"
         f"Deleted by retention: `{len(deleted)}`\n\n"
+        f"{retention_note}"
         "This is not a Home Assistant backup and does not change running code until Home Assistant is restarted."
     )
 

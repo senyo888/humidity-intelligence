@@ -4014,7 +4014,7 @@ def test_v21_publication_preserves_stable_and_candidate_history():
     assert "export" in notes.lower()
     highlights = readme.split("## Current Release Highlights", 1)[1].split("## Installation", 1)[0]
     assert "`refresh_ui`" in highlights and "`view_cards`" in highlights and "`dump_cards`" in highlights
-    assert "revision 65" in highlights and "superseding 1–64" in highlights
+    assert "revision 66" in highlights and "superseding 1–65" in highlights
     assert "**revision 27**" in highlights and "**revision 26 or earlier**" in highlights
     assert "**revision 27**" in notes
     assert "**revision 16**" in previous

@@ -494,6 +494,39 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
 
         return states, evaluate
 
+    async def test_combined_room_editor_rejects_cross_room_device_aliases(self):
+        from homeassistant.config_entries import ConfigEntry
+        from types import MappingProxyType
+
+        model = importlib.import_module(PACKAGE + ".outdoor.model")
+        states, _ = self.combined_guidance_fixture()
+        rows, _, _ = self.guidance_fixture(rooms=(("east", 21, 68), ("west", 23, 72)))
+        for eid, value in states.items():
+            self.hass.states.async_set(eid, value.state, value.attributes)
+        flow, _ = self.options()
+        flow._combined_key = None
+        flow._guidance_draft = {}
+        flow._options["telemetry"] = rows
+        form = {"action": "save", "name": "Open plan", "members": list(model.inventory(rows)),
+                "temperature": "sensor.example_mean_temperature", "humidity": "sensor.example_mean_humidity"}
+        entry = ConfigEntry(domain="example", version=1, minor_version=1, title="Example sensors", source="user",
+                            unique_id=None, discovery_keys=MappingProxyType({}), subentries_data=[], data={}, options={})
+        self.hass.config_entries._entries[entry.entry_id] = entry
+        devices = [dr.async_get(self.hass).async_get_or_create(config_entry_id=entry.entry_id,
+                   identifiers={("example", name)}) for name in ("first", "second")]
+        registry = er.async_get(self.hass)
+        for row in rows:
+            registry.async_update_entity(row["entity_id"], device_id=devices[0].id)
+        result = await flow.async_step_guidance_combined_room(form)
+        self.assertEqual(result["errors"], {"members": "combined_members"})
+        self.assertFalse(flow._guidance_draft.get("combined_rooms"))
+        for row in rows:
+            if row["room"] == "west":
+                registry.async_update_entity(row["entity_id"], device_id=devices[1].id)
+        result = await flow.async_step_guidance_combined_room(form)
+        self.assertEqual(result["step_id"], "guidance_combined_rooms")
+        self.assertEqual(len(flow._guidance_draft["combined_rooms"]), 1)
+
     async def test_combined_room_prefers_the_confirmed_mean_and_accepts_either_member(self):
         states, evaluate = self.combined_guidance_fixture()
         registry = er.async_get(self.hass)
@@ -994,6 +1027,32 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result()["timing_basis"], "physical_sample")
         self.assertTrue(result()["whole_house_qualified"])
 
+    async def test_early_mqtt_failure_allows_heartbeat_to_subscribe_once(self):
+        from unittest.mock import Mock, patch
+        from homeassistant import components
+
+        reports = importlib.import_module(PACKAGE + ".outdoor.reports")
+        sources = {"sensor.example_humidity": reports.ChangeSource("pin", "device", "humidity", "mqtt")}
+        self.hass.config.components.add("mqtt")
+        def bind():
+            clock.bind(self.hass, {}, sources)
+        clock = reports.ReportClock(bind)
+        unsubscribe = Mock()
+        mqtt = SimpleNamespace(is_connected=Mock(side_effect=[KeyError("not ready"), True]),
+                               async_subscribe_connection_status=Mock(return_value=unsubscribe))
+        with patch.object(components, "mqtt", mqtt, create=True):
+            bind()
+            await self.hass.async_block_till_done()
+            self.assertFalse(clock._ready)
+            self.assertIsNone(clock._task)
+            bind()
+            await self.hass.async_block_till_done()
+            bind()
+            self.assertTrue(clock._ready)
+            mqtt.async_subscribe_connection_status.assert_called_once()
+            clock.close()
+            unsubscribe.assert_called_once()
+
     async def test_report_receiver_binds_channels_and_clears_cached_frames(self):
         import json
         from datetime import UTC, datetime
@@ -1275,6 +1334,44 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(unaligned["cause"], "alignment")
         self.assertIn("channel sample times span more than 10 minutes", unaligned["outdoor_evidence"])
 
+    async def test_initial_observer_fault_retries_and_pm25_accepts_first_registry_identity(self):
+        from unittest.mock import Mock, patch
+
+        module = importlib.import_module(PACKAGE + ".outdoor.sensor")
+        registry = er.async_get(self.hass)
+        settings = {role: registry.async_get_or_create("sensor", "example", role).id
+                    for role in ("humidity", "temperature")}
+        pm_id = "sensor.example_particles"
+        entry = SimpleNamespace(entry_id="sample", options={}, data={
+            "telemetry":[{"sensor_type":"pm25", "entity_id":pm_id, "room":"Example"}]})
+        self.hass.data[module.DOMAIN] = {entry.entry_id:{}}
+        observer = module.VentilationGuidance(entry, "hi_example_guidance", settings)
+        observer.hass, observer.entity_id = self.hass, "sensor.example_guidance"
+        observer._active = True
+        with patch.object(observer, "async_write_ha_state"), patch.object(module, "async_track_point_in_utc_time",
+                return_value=Mock()) as schedule:
+            with patch.object(observer, "_observe", side_effect=ValueError("provider unavailable")):
+                observer._refresh()
+            self.assertEqual(observer.native_value, "unknown")
+            retry = schedule.call_args.args[1]
+            delay = schedule.call_args.args[2] - module.dt_util.utcnow()
+            self.assertTrue(55 < delay.total_seconds() <= 60)
+            retry()
+            self.assertEqual(observer.extra_state_attributes["pm25"], {"configured":True, "value":None})
+            rec = registry.async_get_or_create("sensor", "example", "first", suggested_object_id="example_particles",
+                                              original_device_class="pm25")
+            self.assertEqual(rec.entity_id, pm_id)
+            self.hass.states.async_set(pm_id, "12", {"unit_of_measurement":"µg/m³", "device_class":"pm25"})
+            observer._refresh()
+            self.assertEqual(observer.extra_state_attributes["pm25"]["value"], 12)
+            registry.async_remove(pm_id)
+            registry.async_get_or_create("sensor", "example", "other", suggested_object_id="example_particles",
+                                         original_device_class="pm25")
+            self.hass.states.async_set(pm_id, "15", {"unit_of_measurement":"µg/m³", "device_class":"pm25"})
+            observer._refresh()
+            self.assertIsNone(observer.extra_state_attributes["pm25"]["value"])
+            await observer.async_will_remove_from_hass()
+
     async def test_guidance_history_binds_each_measure_to_verified_registry_ownership(self):
         from types import MappingProxyType
         from unittest.mock import patch
@@ -1510,6 +1607,10 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual({r.get("temperature_hold") for r in data["rooms"]}, {"cold", None})
         self.assertNotIn("logo_thermal_detail", model.logo_presentation(data))  # Venting is held at 0.5 °C.
         data["rooms"].reverse()
+        self.assertEqual(face(data), ("rust", "Cold limits venting", "8 of 9 rooms above target"))
+
+        third = next(row for row in data["rooms"] if not row.get("temperature_hold"))
+        third.update(humidity_position="high", status="uncertain")
         self.assertEqual(face(data), ("rust", "Cold limits venting", "8 of 9 rooms above target"))
 
         states["sensor.example_study_humidity"].state = "65"
@@ -2020,6 +2121,34 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
                       missing["timing_details"])
         self.assertIsNone(missing["direction"])
         self.assertNotIn("further", missing["airing_note"])
+
+    async def test_thermal_projection_crossing_the_opposite_limit_can_be_closer(self):
+        _, _, compare = self.guidance_fixture(rooms=(("example", 24.8, 48),))
+        result, _ = compare(temperature_band=(20, 21))
+        cooling = result["rooms"][0]["options"]["cooling"]
+        self.assertIn("21 °C", cooling)
+        self.assertIn("closer", cooling)
+        self.assertIn("above the target", cooling)
+        _, _, compare = self.guidance_fixture(rooms=(("example", 24.96, 48),))
+        result, _ = compare(temperature_band=(20, 21))
+        self.assertIn("just as far outside", result["rooms"][0]["options"]["cooling"])
+        _, _, compare = self.guidance_fixture(rooms=(("example", 25.03, 55),))
+        result, _ = compare(temperature_band=(27, 28))
+        self.assertIn("just outside", result["rooms"][0]["options"]["warming"])
+
+    async def test_first_opening_waits_for_other_contact_positions(self):
+        response = importlib.import_module(PACKAGE + ".outdoor.response").WindowResponse()
+        openings = [{"kind":"window", "name":"Side window", "position":"closed"},
+                    {"kind":"door", "name":"Side door", "position":"unavailable"}]
+        row = {"key":"room", "status":"conditional", "direction":"lower", "openings":openings}
+        result = {"rooms":[row], "whole_house_qualified":True}
+        response.update(result, {}, 1000)
+        self.assertEqual(row["window_action"], "check_positions")
+        self.assertIn("Side door", row["window_message"])
+        openings[1]["position"] = "closed"
+        response.update(result, {}, 1010)
+        self.assertEqual(row["window_action"], "open_first")
+        self.assertIn("Side window", row["window_message"])
 
     async def test_guidance_room_projections_and_reported_values_have_separate_eligibility(self):
         _, states, compare = self.guidance_fixture(outside=(5, 90))

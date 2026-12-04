@@ -226,7 +226,7 @@ async function checkRoomAdviceScope(page, cards) {
 }
 
 export async function checkVentilationMini(page, engine, layout, touchGesture) {
-  const mini = page.locator('hi-ventilation-mini-v38');
+  const mini = page.locator('hi-ventilation-mini-v39');
   const logo = mini.getByRole('button', {name:/^Open whole-house indoor target graph/});
   await mini.getByText('HI Ventilation Guidance',{exact:true}).waitFor();
   assert.match(await logo.getAttribute('title'), /whole-house indoor target graph/i);
@@ -284,7 +284,7 @@ export async function checkVentilationMini(page, engine, layout, touchGesture) {
   assert.deepEqual(await page.evaluate(() => fixture.events.services), []);
 
   await page.evaluate(layout => fixture.duplicate(layout + '_guidance'), layout);
-  const main = page.locator('hi-ventilation-header-v38');
+  const main = page.locator('hi-ventilation-header-v39');
   const mainDialog = main.getByRole('dialog',{name:'Indoor and outdoor air'});
   await checkRoomAdviceScope(page, [[mini, body], [main, main.locator('#logo')]]);
   // A verified alert can coexist with Manual before the native mode becomes alert.
@@ -312,7 +312,18 @@ export async function checkVentilationMini(page, engine, layout, touchGesture) {
       assert.deepEqual(logoReds, [chipRed, chipRed], mode + ' face and dialog must match the ALERT chip');
     }
   }
-  // Drive each badge with its own telemetry. An unrelated equipment alert cannot paint a healthy badge red.
+  // Keep the equipment alert active while changing only each badge's own evidence.
+  await page.evaluate(() => {
+    fixture.setState('sensor.house_humidity_state','normal');
+    fixture.setState('sensor.house_average_humidity','53');
+    for (const risk of ['condensation','mould']) fixture.setState('sensor.worst_room_' + risk, 'Example room', {risk:'OK'});
+    fixture.setState('sensor.house_humidity_drift_7d','0',{});
+  });
+  assert.equal(await main.getAttribute('tone'), 'red');
+  for (const name of ['Humidity','Condensation','Mould','7 Day Drift']) {
+    const icon = page.locator('button-card[data-hi-name="' + name + '"] #icon');
+    assert.notEqual(await icon.evaluate(el => getComputedStyle(el).color), 'rgb(239, 68, 68)', name + ' is healthy');
+  }
   await page.evaluate(() => {
     fixture.setState('sensor.house_humidity_state','high_risk');
     fixture.setState('sensor.house_average_humidity','70');

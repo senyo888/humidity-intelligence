@@ -344,7 +344,7 @@ def test_cleanup_preserves_a_replacement_directory():
         (original / "marker").write_bytes(b"new")
         parent_fd = os.open(parent, os.O_RDONLY | os.O_DIRECTORY)
         try:
-            assert not module._remove_snapshot_child(parent_fd, original.name, expected)
+            assert not module._remove_snapshot_child(parent_fd, original.name, expected, parent_fd)
         finally:
             os.close(parent_fd)
         assert (original / "marker").read_bytes() == b"new"
@@ -586,9 +586,9 @@ def test_listing_keeps_healthy_backups_when_other_entries_cannot_open():
         open_directory = module._directory
 
         def simulate_open(name, *args):
-            if name == saved / "gone":
+            if name == "gone" and args:
                 raise FileNotFoundError(errno.ENOENT, "Already removed")
-            if name == saved / "unreadable":
+            if name == "unreadable" and args:
                 raise PermissionError(errno.EACCES, "Permission denied")
             return open_directory(name, *args)
 
@@ -598,6 +598,179 @@ def test_listing_keeps_healthy_backups_when_other_entries_cannot_open():
         assert [(row["snapshot_id"], row["error_category"]) for row in result["invalid_snapshots"]] == [
             ("unreadable", "filesystem_permission")
         ]
+
+
+def test_listing_opens_real_storage_without_creating_missing_directories():
+    module = _load_local_versions_module()
+    with tempfile.TemporaryDirectory() as tmp:
+        root = pathlib.Path(tmp)
+        store = _snapshot_root(root)
+        for storage_exists in (False, True):
+            if storage_exists:
+                store.mkdir()
+            listed = module.list_saved_versions_sync(_config_path(root))
+            assert listed["valid_snapshots"] == []
+            assert listed["snapshot_root_exists"] == storage_exists
+            assert store.exists() == storage_exists
+            assert not (store / module.SNAPSHOTS_DIR).exists()
+
+    for linked_component in (module.SNAPSHOT_ROOT_DIR, module.SNAPSHOTS_DIR):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            _create_active_tree(root)
+            _create_snapshot(module, root)
+            store = _snapshot_root(root)
+            source = store if linked_component == module.SNAPSHOT_ROOT_DIR else store / module.SNAPSHOTS_DIR
+            real = root / "saved"
+            source.rename(real)
+            source.symlink_to(real, target_is_directory=True)
+            try:
+                module.list_saved_versions_sync(_config_path(root))
+            except module.LocalVersionError as err:
+                _assert_error_category(err, "snapshot_root_invalid")
+            else:
+                raise AssertionError("A linked storage component was accepted by listing")
+
+
+def test_manifest_traversal_failure_before_first_entry_has_a_service_category():
+    module = _load_local_versions_module()
+    with tempfile.TemporaryDirectory() as tmp:
+        root = pathlib.Path(tmp)
+        _create_active_tree(root)
+        with patch.object(os, "fwalk", side_effect=FileNotFoundError(errno.ENOENT, "Source no longer present")):
+            try:
+                _create_snapshot(module, root)
+            except module.LocalVersionError as err:
+                _assert_error_category(err, "active_folder_missing")
+            else:
+                raise AssertionError("Snapshot creation must report a missing inventory root")
+        assert not _snapshot_root(root).exists()
+
+
+def test_retention_warns_about_unreadable_backup_and_prunes_only_verified_candidates():
+    module = _load_local_versions_module()
+    with tempfile.TemporaryDirectory() as tmp:
+        root = pathlib.Path(tmp)
+        _create_active_tree(root)
+        older = _create_snapshot(module, root, now=FIXED_NOW.replace(second=1))
+        readable = _create_snapshot(module, root, now=FIXED_NOW.replace(second=2))
+        saved = _snapshot_root(root) / module.SNAPSHOTS_DIR
+        inaccessible = saved / older["snapshot_id"]
+        metadata = (inaccessible / "snapshot.json").read_bytes()
+        hass = _FakeHass(root)
+        open_directory = module._directory
+
+        def open_readable(name, *args):
+            if name == inaccessible.name:
+                raise PermissionError(errno.EACCES, "Fixture permission denied")
+            return open_directory(name, *args)
+
+        with patch.object(module, "_directory", open_readable):
+            result = asyncio.run(module.async_create_local_backup(hass, retain_count=1, now=FIXED_NOW))
+        assert result["success"] and result["snapshot_id"] in result["retained_snapshots"]
+        assert (saved / result["snapshot_id"] / "snapshot.json").is_file()
+        assert result["retained_count"] == 1
+        assert result["deleted_snapshots"] == [readable["snapshot_id"]]
+        assert (inaccessible / "snapshot.json").read_bytes() == metadata
+        assert [(w["snapshot_id"], w["error_category"]) for w in result["retention_warnings"]] == [
+            (inaccessible.name, "filesystem_permission"),
+        ]
+        status = module.cached_local_version_status(hass)
+        assert status["latest_snapshot_id"] == result["snapshot_id"]
+        assert status["latest_create_status"] == "success"
+        assert status["retention_warning_count"] == 1
+
+
+def test_published_id_survives_unavailable_retention_inventory():
+    module = _load_local_versions_module()
+    with tempfile.TemporaryDirectory() as tmp:
+        root = pathlib.Path(tmp)
+        _create_active_tree(root)
+        older = _create_snapshot(module, root, now=FIXED_NOW.replace(second=1))
+        with patch.object(module, "_inspect_snapshots", side_effect=PermissionError(errno.EACCES, "Unavailable")):
+            result = _create_snapshot(module, root, retain_count=1)
+        listed = module.list_saved_versions_sync(_config_path(root))
+        assert [item["snapshot_id"] for item in listed["valid_snapshots"]] == [older["snapshot_id"], result["snapshot_id"]]
+        assert result["success"]
+        assert result["retained_snapshots"] == [] and result["retained_count"] == 0
+        assert result["deleted_snapshots"] == []
+        warning, = result["retention_warnings"]
+        assert warning["error_category"] == "filesystem_permission"
+
+
+def test_unconfirmed_publication_defers_pruning_and_reports_only_confirmed_older_backups():
+    module = _load_local_versions_module()
+    for observation in ("missing", "different_directory"):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            _create_active_tree(root)
+            older_ids = [_create_snapshot(module, root, now=FIXED_NOW.replace(second=i))["snapshot_id"] for i in (1, 2)]
+            inspect = module._inspect_snapshots
+
+            def inventory(snapshots_fd):
+                checked, invalid = inspect(snapshots_fd)
+                previous = [(item, identity) for item, identity in checked if item["snapshot_id"] in older_ids]
+                if observation == "different_directory":
+                    published, = [item for item, _identity in checked if item["snapshot_id"] not in older_ids]
+                    previous.append((published, root.stat()))
+                return previous, invalid
+
+            with patch.object(module, "_inspect_snapshots", inventory):
+                result = _create_snapshot(module, root, retain_count=1, max_total_bytes=1)
+            assert result["success"]
+            assert result["retained_snapshots"] == older_ids and result["retained_count"] == 2
+            assert result["deleted_snapshots"] == []
+            warning, = result["retention_warnings"]
+            assert (warning["snapshot_id"], warning["error_category"]) == (result["snapshot_id"], "published_snapshot_unconfirmed")
+            assert [path.name for path in _snapshot_dirs(root)] == [*older_ids, result["snapshot_id"]]
+
+
+def test_cleanup_releases_public_name_before_removing_the_selected_directory():
+    module = _load_local_versions_module()
+    with tempfile.TemporaryDirectory() as tmp:
+        root = pathlib.Path(tmp)
+        _create_active_tree(root)
+        first = _create_snapshot(module, root, now=FIXED_NOW.replace(second=1))
+        retired = _snapshot_root(root) / module.SNAPSHOTS_DIR / first["snapshot_id"]
+        identity = retired.stat()
+        remove_tree = shutil.rmtree
+
+        def record_removal(claim, *, dir_fd):
+            # A new writer can now reuse the public name independently.
+            assert not retired.exists()
+            assert os.path.samestat(os.stat(claim, dir_fd=dir_fd), identity)
+            retired.mkdir()
+            remove_tree(claim, dir_fd=dir_fd)
+
+        with patch.object(shutil, "rmtree", wraps=remove_tree, side_effect=record_removal):
+            result = _create_snapshot(module, root, retain_count=1)
+        assert result["deleted_snapshots"] == [first["snapshot_id"]]
+        assert not result["retention_warnings"]
+        assert retired.is_dir() and not os.path.samestat(retired.stat(), identity)
+
+
+def test_retention_cleanup_failure_returns_published_id_and_preserved_copy_location():
+    module = _load_local_versions_module()
+    with tempfile.TemporaryDirectory() as tmp:
+        root = pathlib.Path(tmp)
+        _create_active_tree(root)
+        first = _create_snapshot(module, root, now=FIXED_NOW.replace(second=1))
+        failure = OSError(errno.EIO, "Temporary cleanup failure")
+        with patch.object(shutil, "rmtree", wraps=shutil.rmtree, side_effect=failure):
+            result = _create_snapshot(module, root, retain_count=1)
+        assert result["success"]
+        assert result["retained_snapshots"] == [result["snapshot_id"]]
+        assert result["deleted_snapshots"] == []
+        warning, = result["retention_warnings"]
+        assert warning["snapshot_id"] == first["snapshot_id"]
+        assert warning["error_category"] == "snapshot_delete_failed"
+        store = _snapshot_root(root)
+        preserved, = (store / module._CLEANUP_DIR).iterdir()
+        assert preserved.relative_to(store).as_posix() in warning["message"]
+        assert _snapshot_meta(preserved)["snapshot_id"] == first["snapshot_id"]
+        listed = module.list_saved_versions_sync(_config_path(root))
+        assert listed["latest_snapshot"]["snapshot_id"] == result["snapshot_id"]
+        assert listed["invalid_snapshots"] == []
 
 
 class _FakeConfig:

@@ -29,8 +29,8 @@ async function tapVisibleControl(page, opener) {
 }
 
 export async function checkVentilationSafeArea(page, open) {
-  const header = page.locator('hi-ventilation-header-v38');
-  const mini = page.locator('hi-ventilation-mini-v38');
+  const header = page.locator('hi-ventilation-header-v39');
+  const mini = page.locator('hi-ventilation-mini-v39');
   // Desktop WebKit has no camera cutout. Inject the corresponding HA host
   // insets, including an asymmetric landscape where only one edge is obscured.
   const profiles = [
@@ -68,8 +68,9 @@ export async function checkVentilationSafeArea(page, open) {
           const header = el.querySelector('header');
           if (header) {
             const paint = getComputedStyle(header,'::before'), box = bounds(header), panel = bounds(el.querySelector('.hi-window'));
-            if (paint.content === 'none' || Math.abs(box.left+parseFloat(paint.left)-panel.left-1)>1 ||
-                Math.abs(box.right-parseFloat(paint.right)-panel.right+1)>1) throw Error('Title bar fails to meet its panel edges');
+            const left = parseFloat(paint.left), right = parseFloat(paint.right);
+            if (paint.content === 'none' || !Number.isFinite(left) || !Number.isFinite(right) ||
+                Math.abs(box.left+left-panel.left-1)>1 || Math.abs(box.right-right-panel.right+1)>1) throw Error('Title bar fails to meet its panel edges');
           }
           const button = el.querySelector(buttonId);
           const box = bounds(button), mark = bounds(button.querySelector('svg'));

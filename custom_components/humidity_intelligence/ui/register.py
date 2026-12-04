@@ -384,6 +384,7 @@ async def async_register_cards(hass: HomeAssistant, entry_id: str, mapping: Dict
     unresolved_by_card: Dict[str, List[str]] = {}
     guidance_enabled = entry and _entry_section(entry, "ventilation_guidance", {})
     guidance_feed = None
+    alert_context = mapping.get("sensor.active_alert_context")
     mini_card = None
     if guidance_enabled:
         try:
@@ -395,7 +396,7 @@ async def async_register_cards(hass: HomeAssistant, entry_id: str, mapping: Dict
             if not guidance_feed:
                 raise ValueError("The entry has no registered guidance sensor")
             mini_card = await hass.async_add_executor_job(
-                render_mini, guidance_feed, ui_revision["entry"], mode
+                render_mini, guidance_feed, ui_revision["entry"], mode, alert_context
             )
         except Exception as exc:
             _LOGGER.warning("Ventilation mini-card unavailable: %s", exc)
@@ -449,7 +450,7 @@ async def async_register_cards(hass: HomeAssistant, entry_id: str, mapping: Dict
             try:
                 if not guidance_feed:
                     raise ValueError("The entry has no registered guidance sensor")
-                content = await hass.async_add_executor_job(render, content, guidance_feed, ui_revision["entry"])
+                content = await hass.async_add_executor_job(render, content, guidance_feed, ui_revision["entry"], alert_context)
             except Exception as exc:
                 guidance_rendered = False
                 _LOGGER.warning("Using native Current Air Control in %s: %s", name, exc)
@@ -497,7 +498,7 @@ async def async_register_cards(hass: HomeAssistant, entry_id: str, mapping: Dict
                 + "\n"
             )
             content = warning + content
-        content, revision_target = stamp_card(content, name, ui_revision)
+        content, revision_target = stamp_card(content, name, ui_revision, verified=guidance_rendered and not unresolved_in_card)
         if name in {"v2_mobile", "v2_tablet"}:
             sources = configured_sources(_entry_section(entry, "voc_index_sources", [])) if entry else []
             # Keep user labels literal through button-card template and exported-entity scanning.

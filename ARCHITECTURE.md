@@ -276,7 +276,11 @@ notification. An `entry_id` narrows a target only; it is not an authorization by
 Local backup creation reserves a private staging directory for each attempt. Cleanup
 checks the identity and age of incomplete backups inside the temporary directory.
 Finalized backups have a separate storage directory and retention policy. Both
-storage directories must be real directories.
+storage directories must be real directories. Listing opens each directory relative
+to its verified parent. Cleanup moves its selection into private storage and
+confirms its identity before removal. Once HI publishes a backup, creation returns
+its ID and reports any retention problem separately. An unverified new copy cannot
+displace an older verified backup.
 
 Contextless background automation/script calls are intentionally rejected. The
 administrative actions above require an authenticated admin UI or API session.

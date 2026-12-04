@@ -126,21 +126,18 @@ def airing_effect(need, impact):
     return "The reported moisture levels are similar."
 
 
-def _projection_effect(need, warmer, current, projected, rh_band):
+def _projection_effect(current, projected, rh_band):
     if projected >= 100:
         return "saturation"
-    if projected == current:
-        return "unchanged"
-    if (need == "high" and not warmer) or (need == "low" and warmer):
-        return "worse"
-    if rh_band[0] <= projected <= rh_band[1]:
+    low, high = rh_band
+    if low <= projected <= high:
         return "fit"
-    if (need == "high" and rh_band[1] < projected < current
-            or need == "low" and current < projected < rh_band[0]):
-        if displayed_rh(projected) == displayed_rh(current):
-            return "unchanged"
-        return "closer"
-    return "worse"
+    # Compare at the precision shown to the resident, including overshoots.
+    before = max(low - displayed_rh(current), displayed_rh(current) - high, 0)
+    after = max(low - displayed_rh(projected), displayed_rh(projected) - high, 0)
+    if math.isclose(before, after):
+        return "unchanged" if displayed_rh(projected) == displayed_rh(current) else "same_distance"
+    return "closer" if after < before else "worse"
 
 
 def room_options(room, rh_band, temp_band, airing, gate):
@@ -158,7 +155,7 @@ def room_options(room, rh_band, temp_band, airing, gate):
     in_comfort = tl <= t.value <= th
     if need == "in" and in_comfort:
         options["waiting"] = "Both readings are within target. The next room reading can show whether they stay there."
-    rank = {"fit": 0, "closer": 1, "unchanged": 2, "worse": 3, "saturation": 4}
+    rank = {"fit": 0, "closer": 1, "unchanged": 2, "same_distance": 2, "worse": 3, "saturation": 4}
     chosen = {}
     for tick in range(math.ceil(10 * tl), math.floor(10 * th) + 1):
         dest = tick / 10
@@ -167,13 +164,14 @@ def room_options(room, rh_band, temp_band, airing, gate):
             continue
         key = "warming" if delta > 0 else "cooling"
         projected = rh_at_temperature(room, dest)
-        outcome = _projection_effect(need, delta > 0, h.value, projected, rh_band)
+        outcome = _projection_effect(h.value, projected, rh_band)
         shortfall = max(0, rh_band[0] - projected, projected - rh_band[1]) if outcome == "closer" else 0
         order = (rank[outcome], shortfall, abs(delta))
         if key not in chosen or order < chosen[key][0]:
             chosen[key] = order, dest, projected, outcome
     outcomes = {"fit": "The estimate fits both targets.", "closer": "Humidity moves closer to target.",
                 "unchanged": "Humidity shows no change at this precision.",
+                "same_distance": "Humidity would cross the target range and finish just as far outside it.",
                 "worse": "Humidity would move away from target."}
     for key, direction in (("warming", "warmer"), ("cooling", "cooler")):
         if key not in chosen:
@@ -183,7 +181,13 @@ def room_options(room, rh_band, temp_band, airing, gate):
         if outcome == "saturation":
             options[key] = f"At {dest:g} °C, condensation is possible."
             continue
-        options[key] = f"At {dest:g} °C, about {displayed_rh(projected):.1f}% RH. " + outcomes[outcome]
+        note = outcomes[outcome]
+        if outcome == "same_distance" and need == "in":
+            note = "The estimate sits just outside the target range."
+        elif outcome == "closer" and band_position(projected, rh_band) != need:
+            edge = "above" if projected > rh_band[1] else "below"
+            note = f"Humidity moves closer but could cross {edge} the target range."
+        options[key] = f"At {dest:g} °C, about {displayed_rh(projected):.1f}% RH. " + note
     summary = "No clear temperature adjustment within the comfort band."
     if need == "in" and in_comfort:
         summary = "Both readings are within target."

@@ -67,12 +67,13 @@ def demand_cause(state):
     humidity = (family == "alert" and variant == "humidity_danger") or (
         family == "zone" and why == [("zone.humidity_delta", "observed")]
     )
-    if humidity and action["code"] == f"{family}.output_level_selected" and action["truth"] == "selected":
+    aq_only = family == "zone" and why == [("zone.iaq_bad", "observed")]
+    if (humidity or aq_only) and action["code"] == f"{family}.output_level_selected" and action["truth"] == "selected":
         args = action.get("args", {})
         level = args.get("output_level")
         count = args.get("output_count")
         if type(count) is int and count > 0 and isinstance(level, str) and fullmatch(r"(?:[1-9][0-9]?|100)%", level):
-            return "humidity"
+            return "aq" if aq_only else "humidity"
     return None
 
 

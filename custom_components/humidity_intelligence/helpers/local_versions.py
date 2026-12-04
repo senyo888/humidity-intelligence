@@ -32,6 +32,7 @@ except Exception:  # pragma: no cover - exercised in local direct tests without 
 SNAPSHOT_ROOT_DIR = "humidity_intelligence_local_snapshots"
 SNAPSHOTS_DIR = "snapshots"
 TMP_DIR = "tmp"
+_CLEANUP_DIR = ".cleanup"
 SNAPSHOT_SCHEMA = 1
 LOCAL_VERSION_LOCK_KEY = "_local_versions_lock"
 LOCAL_VERSION_STATE_KEY = "local_version_preservation"
@@ -181,9 +182,9 @@ def create_local_backup_sync(
     _ensure_snapshot_path(tmp_root, snapshot_root)
     _ensure_snapshot_path(partial_dir, snapshot_root)
     _ensure_snapshot_path(final_dir, snapshot_root)
-    with _snapshot_directories(snapshot_root) as (tmp_fd, snapshots_fd), ExitStack() as staging:
+    with _snapshot_directories(snapshot_root) as (root_fd, tmp_fd, snapshots_fd), ExitStack() as staging:
         cleaned_partials = _cleanup_stale_partials(
-            tmp_fd,
+            tmp_fd, root_fd,
             now=created_at,
             stale_after_seconds=stale_partial_seconds,
         )
@@ -272,18 +273,22 @@ def create_local_backup_sync(
                 ) from err
         except Exception as error:
             try:
-                _remove_snapshot_child(tmp_fd, partial_dir.name, partial_identity)
-            except OSError as cleanup_error:
+                _remove_snapshot_child(tmp_fd, partial_dir.name, partial_identity, root_fd)
+            except (OSError, LocalVersionError) as cleanup_error:
                 if isinstance(error, LocalVersionError):
-                    error.details["cleanup_errno"] = cleanup_error.errno
+                    if isinstance(cleanup_error, OSError):
+                        error.details["cleanup_errno"] = cleanup_error.errno
+                    else:
+                        error.details["cleanup_error"] = cleanup_error.message
                 error.add_note("The incomplete local snapshot could not be cleaned up.")
             raise
 
         retention = _enforce_retention(
-            snapshots_fd,
+            snapshots_fd, root_fd,
             retain_count=retain_count,
             max_total_bytes=max_total_bytes,
             protected_snapshot_id=snapshot_id,
+            published_identity=partial_identity,
         )
     return {
         "success": True,
@@ -297,6 +302,7 @@ def create_local_backup_sync(
         "retained_snapshots": retention["retained_snapshots"],
         "retained_count": len(retention["retained_snapshots"]),
         "deleted_snapshots": retention["deleted_snapshots"],
+        "retention_warnings": retention["warnings"],
         "partial_snapshots_cleaned": cleaned_partials,
         "latest_error_category": None,
         "running_code_unchanged_until_restart": True,
@@ -312,45 +318,34 @@ def list_saved_versions_sync(config_path: Callable[..., str]) -> dict[str, Any]:
     """List finalized local HI-only snapshots."""
 
     snapshot_root = _snapshot_root(config_path)
-    snapshots_root = snapshot_root / SNAPSHOTS_DIR
-    snapshot_root_exists = snapshot_root.exists()
-    snapshot_root_writable = bool(snapshot_root.is_dir() and os.access(snapshot_root, os.W_OK))
+    snapshot_root_exists = False
+    snapshot_root_writable = False
     valid: list[dict[str, Any]] = []
     invalid: list[dict[str, Any]] = []
 
-    if snapshot_root.exists() and not snapshot_root.is_dir():
-        raise LocalVersionError(
-            "snapshot_root_invalid",
-            "Local HI-only snapshot root is not a directory.",
-        )
-    if snapshots_root.exists() and not snapshots_root.is_dir():
-        raise LocalVersionError(
-            "snapshot_root_invalid",
-            "Local HI-only snapshot directory is not a directory.",
-        )
-
-    if snapshots_root.is_dir():
-        for child in sorted(snapshots_root.iterdir(), key=lambda path: path.name):
+    # Open each storage component relative to its parent. Listing never creates it.
+    try:
+        with ExitStack() as opened:
+            config_fd = opened.enter_context(_directory(_path_from_config(config_path)))
             try:
-                with _directory(child) as child_fd:
-                    summary = _validate_snapshot_dir(child_fd, child.name)
-            except OSError as err:
-                if err.errno in {errno.ENOENT, errno.ENOTDIR, errno.ELOOP}:
-                    continue
-                issue = _local_version_os_error(err, "snapshot_metadata_read_failed", "Unable to read this saved snapshot.")
-                invalid.append({"snapshot_id": child.name, "error_category": issue.category, "message": issue.message})
-            except LocalVersionError as err:
-                invalid.append(
-                    {
-                        "snapshot_id": child.name,
-                        "error_category": err.category,
-                        "message": err.message,
-                    }
-                )
+                root_fd = opened.enter_context(_directory(snapshot_root.name, config_fd))
+            except FileNotFoundError:
+                pass
             else:
-                valid.append(summary)
+                snapshot_root_exists = True
+                snapshot_root_writable = os.access(".", os.W_OK, dir_fd=root_fd)
+                try:
+                    snapshots_fd = opened.enter_context(_directory(SNAPSHOTS_DIR, root_fd))
+                except FileNotFoundError:
+                    pass
+                else:
+                    checked, invalid = _inspect_snapshots(snapshots_fd)
+                    valid = [summary for summary, _identity in checked]
+    except OSError as err:
+        raise _local_version_os_error(
+            err, "snapshot_root_invalid", "Unable to open or list the local HI-only snapshot directories."
+        ) from err
 
-    valid.sort(key=lambda item: (str(item.get("created_at_utc") or ""), str(item.get("snapshot_id") or "")))
     latest = valid[-1] if valid else None
     return {
         "success": True,
@@ -396,6 +391,7 @@ def _not_checked_status() -> dict[str, Any]:
         "latest_snapshot_version": None,
         "latest_snapshot_created_at_utc": None,
         "latest_create_status": None,
+        "retention_warning_count": 0,
         "latest_list_status": None,
         "latest_error_category": None,
         "retention": {
@@ -418,6 +414,7 @@ def _compact_status_from_create(result: dict[str, Any]) -> dict[str, Any]:
             "latest_snapshot_version": result.get("manifest_version"),
             "latest_snapshot_created_at_utc": result.get("created_at_utc"),
             "latest_create_status": "success",
+            "retention_warning_count": len(result.get("retention_warnings", [])),
             "latest_error_category": None,
             "retention": result.get("retention") or status["retention"],
         }
@@ -484,7 +481,7 @@ def _ensure_snapshot_path(path: Path, root: Path) -> None:
 
 
 @contextmanager
-def _snapshot_directories(snapshot_root: Path) -> Iterator[tuple[int, int]]:
+def _snapshot_directories(snapshot_root: Path) -> Iterator[tuple[int, int, int]]:
     """Open the two disjoint storage directories once, without accepting links."""
     if not shutil.rmtree.avoids_symlink_attacks or not hasattr(os, "O_NOFOLLOW"):
         raise LocalVersionError("snapshot_delete_unsupported", "Secure local snapshot cleanup is unavailable.")
@@ -510,7 +507,7 @@ def _snapshot_directories(snapshot_root: Path) -> Iterator[tuple[int, int]]:
             raise _local_version_os_error(
                 err, "snapshot_root_unwritable", "Unable to open the local HI-only snapshot directories."
             ) from err
-        yield tmp_fd, snapshots_fd
+        yield root_fd, tmp_fd, snapshots_fd
 
 
 def _read_active_manifest(active_root: Path) -> dict[str, str]:
@@ -551,7 +548,7 @@ def _read_manifest(path: Path, *, parent_fd: int | None = None) -> dict[str, Any
             data = json.load(handle)
     except FileNotFoundError as err:
         raise LocalVersionError("manifest_missing", "Humidity Intelligence manifest.json was not found.") from err
-    except json.JSONDecodeError as err:
+    except (json.JSONDecodeError, UnicodeDecodeError) as err:
         raise LocalVersionError(
             "manifest_corrupt",
             "Humidity Intelligence manifest.json is not valid JSON.",
@@ -578,9 +575,25 @@ def _regular_file(name: Path | str, parent_fd: int | None) -> int:
     return fd
 
 
+def _walk_snapshot_directories(
+    root: Path, parent_fd: int | None,
+) -> Iterator[tuple[str, list[str], list[str], int]]:
+    def traversal_error(error: OSError) -> None:
+        raise _local_version_os_error(error, "source_file_read_failed", "Unable to read a snapshot directory.") from error
+
+    try:
+        yield from os.fwalk(root, dir_fd=parent_fd, onerror=traversal_error)
+    except FileNotFoundError as err:
+        if parent_fd is None:
+            raise LocalVersionError("active_folder_missing", "The active integration directory disappeared during backup.") from err
+        raise LocalVersionError("snapshot_package_missing", "The copied package directory disappeared during validation.") from err
+    except OSError as err:
+        traversal_error(err)
+
+
 def _build_file_manifest(root: Path, *, parent_fd: int | None = None) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
-    for directory, subdirs, files, directory_fd in os.fwalk(root, dir_fd=parent_fd):
+    for directory, subdirs, files, directory_fd in _walk_snapshot_directories(root, parent_fd):
         subdirs[:] = sorted(name for name in subdirs if name not in _EXCLUDED_DIRS)
         for name in sorted(files):
             if name in _EXCLUDED_FILES:
@@ -636,7 +649,7 @@ def _validate_snapshot_dir(snapshot_fd: int, expected_id: str) -> dict[str, Any]
             metadata = json.load(handle)
     except FileNotFoundError as err:
         raise LocalVersionError("snapshot_metadata_missing", "Finalized snapshot is missing snapshot.json.") from err
-    except json.JSONDecodeError as err:
+    except (json.JSONDecodeError, UnicodeDecodeError) as err:
         raise LocalVersionError(
             "snapshot_metadata_corrupt",
             "Finalized snapshot metadata is not valid JSON.",
@@ -681,12 +694,20 @@ def _validate_snapshot_dir(snapshot_fd: int, expected_id: str) -> dict[str, Any]
             "snapshot_hash_mismatch",
             "Finalized snapshot content hash does not match copied files.",
         )
-    if int(metadata.get("file_count") or 0) != len(files):
+    try:
+        file_count = int(metadata.get("file_count") or 0)
+    except (TypeError, ValueError, OverflowError):
+        file_count = -1
+    if file_count != len(files):
         raise LocalVersionError(
             "snapshot_file_count_mismatch",
             "Finalized snapshot file count does not match copied files.",
         )
-    if int(metadata.get("total_bytes") or 0) != sum(row["size"] for row in files):
+    try:
+        total_bytes = int(metadata.get("total_bytes") or 0)
+    except (TypeError, ValueError, OverflowError):
+        total_bytes = -1
+    if total_bytes != sum(row["size"] for row in files):
         raise LocalVersionError(
             "snapshot_total_bytes_mismatch",
             "Finalized snapshot byte count does not match copied files.",
@@ -696,8 +717,8 @@ def _validate_snapshot_dir(snapshot_fd: int, expected_id: str) -> dict[str, Any]
         "snapshot_id": str(metadata.get("snapshot_id")),
         "created_at_utc": str(metadata.get("created_at_utc")),
         "manifest_version": str(metadata.get("manifest_version")),
-        "file_count": int(metadata.get("file_count") or 0),
-        "total_bytes": int(metadata.get("total_bytes") or 0),
+        "file_count": file_count,
+        "total_bytes": total_bytes,
         "content_hash": str(metadata.get("content_hash")),
         "running_code_unchanged_until_restart": bool(
             metadata.get("running_code_unchanged_until_restart")
@@ -706,70 +727,87 @@ def _validate_snapshot_dir(snapshot_fd: int, expected_id: str) -> dict[str, Any]
     }
 
 
-def _enforce_retention(
+def _inspect_snapshots(
     snapshots_fd: int,
-    *,
-    retain_count: int,
-    max_total_bytes: int,
-    protected_snapshot_id: str,
-) -> dict[str, list[str]]:
-    snapshots: list[dict[str, Any]] = []
+) -> tuple[list[tuple[dict[str, Any], os.stat_result]], list[dict[str, str]]]:
+    """Validate entries under one open storage directory and record failures individually."""
+    checked = []
+    invalid = []
     for name in sorted(os.listdir(snapshots_fd)):
         try:
             with _directory(name, snapshots_fd) as child_fd:
                 identity = os.fstat(child_fd)
                 summary = _validate_snapshot_dir(child_fd, name)
-        except LocalVersionError:
-            continue
+        except LocalVersionError as err:
+            invalid.append({"snapshot_id": name, "error_category": err.category, "message": err.message})
         except OSError as err:
             if err.errno in {errno.ENOENT, errno.ENOTDIR, errno.ELOOP}:
                 continue
-            raise _local_version_os_error(err, "snapshot_delete_failed", "Unable to assess snapshot retention.") from err
-        summary["identity"] = identity
-        snapshots.append(summary)
+            issue = _local_version_os_error(err, "snapshot_metadata_read_failed", "Unable to read this saved snapshot.")
+            invalid.append({"snapshot_id": name, "error_category": issue.category, "message": issue.message})
+        else:
+            checked.append((summary, identity))
+    checked.sort(key=lambda item: (item[0]["created_at_utc"], item[0]["snapshot_id"]))
+    return checked, invalid
 
-    snapshots.sort(key=lambda item: (str(item.get("created_at_utc") or ""), str(item.get("snapshot_id") or "")))
+
+def _enforce_retention(
+    snapshots_fd: int,
+    root_fd: int,
+    *,
+    retain_count: int,
+    max_total_bytes: int,
+    protected_snapshot_id: str,
+    published_identity: os.stat_result,
+) -> dict[str, Any]:
     deleted: list[str] = []
+    try:
+        checked, warnings = _inspect_snapshots(snapshots_fd)
+    except OSError as err:
+        issue = _local_version_os_error(
+            err, "snapshot_retention_failed", "The retention inventory was unavailable. No backups were confirmed or pruned."
+        )
+        return {
+            "retained_snapshots": [], "deleted_snapshots": [],
+            "warnings": [{"error_category": issue.category, "message": issue.message}],
+        }
 
-    def current_total() -> int:
-        return sum(int(item.get("total_bytes") or 0) for item in snapshots)
+    retained = [item["snapshot_id"] for item, _identity in checked]
+    if not any(item["snapshot_id"] == protected_snapshot_id and os.path.samestat(identity, published_identity)
+               for item, identity in checked):
+        warnings.append({
+            "snapshot_id": protected_snapshot_id, "error_category": "published_snapshot_unconfirmed",
+            "message": "The retention scan could not confirm the newly published backup. No backups were pruned.",
+        })
+        return {
+            "retained_snapshots": [name for name in retained if name != protected_snapshot_id],
+            "deleted_snapshots": [], "warnings": warnings,
+        }
 
-    while len(snapshots) > retain_count:
-        index = _oldest_deletable_index(snapshots, protected_snapshot_id)
-        if index is None:
+    total = sum(item["total_bytes"] for item, _identity in checked)
+    for item, identity in checked:
+        if len(retained) <= retain_count and total <= max_total_bytes:
             break
-        item = snapshots.pop(index)
-        _remove_retained_snapshot(snapshots_fd, item)
-        deleted.append(item["snapshot_id"])
-
-    while current_total() > max_total_bytes and len(snapshots) > MIN_RETAIN_COUNT:
-        index = _oldest_deletable_index(snapshots, protected_snapshot_id)
-        if index is None:
+        name = item["snapshot_id"]
+        if item["pinned"] or name == protected_snapshot_id:
+            continue
+        try:
+            _remove_retained_snapshot(snapshots_fd, name, identity, root_fd)
+        except LocalVersionError as err:
+            warnings.append({"snapshot_id": name, "error_category": err.category, "message": err.message})
+            # The old name can no longer be confirmed as a retained snapshot.
+            retained.remove(name)
             break
-        item = snapshots.pop(index)
-        _remove_retained_snapshot(snapshots_fd, item)
-        deleted.append(item["snapshot_id"])
+        retained.remove(name)
+        total -= item["total_bytes"]
+        deleted.append(name)
 
-    return {
-        "retained_snapshots": [str(item["snapshot_id"]) for item in snapshots],
-        "deleted_snapshots": deleted,
-    }
-
-
-def _oldest_deletable_index(snapshots: list[dict[str, Any]], protected_snapshot_id: str) -> int | None:
-    for index, item in enumerate(snapshots):
-        if item.get("pinned"):
-            continue
-        if item.get("snapshot_id") == protected_snapshot_id and len(snapshots) <= MIN_RETAIN_COUNT:
-            continue
-        if item.get("snapshot_id") == protected_snapshot_id:
-            continue
-        return index
-    return None
+    return {"retained_snapshots": retained, "deleted_snapshots": deleted, "warnings": warnings}
 
 
 def _cleanup_stale_partials(
     parent_fd: int,
+    root_fd: int,
     *,
     now: datetime,
     stale_after_seconds: int,
@@ -786,7 +824,7 @@ def _cleanup_stale_partials(
                 continue
             if not stat.S_ISDIR(entry.st_mode) or entry.st_mtime > cutoff:
                 continue
-            if _remove_snapshot_child(parent_fd, name, entry, stale_before=cutoff):
+            if _remove_snapshot_child(parent_fd, name, entry, root_fd, stale_before=cutoff):
                 cleaned.append(name)
     except OSError as err:
         raise _local_version_os_error(err, "snapshot_delete_failed", "Failed to clean up incomplete snapshots.") from err
@@ -794,41 +832,58 @@ def _cleanup_stale_partials(
 
 
 def _remove_snapshot_child(
-    parent_fd: int, name: str, expected: os.stat_result, *, stale_before: float | None = None,
+    parent_fd: int, name: str, expected: os.stat_result, root_fd: int, *, stale_before: float | None = None,
 ) -> bool:
-    """Remove the selected directory by identity, without following a replacement."""
-    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
-    try:
-        child_fd = os.open(name, flags, dir_fd=parent_fd)
-    except OSError as err:
-        if err.errno in {errno.ENOENT, errno.ENOTDIR, errno.ELOOP}:
-            return False
-        raise
-    try:
-        opened = os.fstat(child_fd)
-        if not os.path.samestat(expected, opened) or (stale_before is not None and opened.st_mtime > stale_before):
-            return False
-        with os.scandir(child_fd) as children:
-            for child in children:
-                if child.is_dir(follow_symlinks=False):
-                    shutil.rmtree(child.name, dir_fd=child_fd)
-                else:
-                    os.unlink(child.name, dir_fd=child_fd)
+    """Claim a candidate privately before deleting anything; never unlink its public name."""
+    with ExitStack() as opened:
         try:
-            current = os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
-            if not os.path.samestat(current, expected):
+            selected_fd = opened.enter_context(_directory(name, parent_fd))
+        except OSError as err:
+            if err.errno in {errno.ENOENT, errno.ENOTDIR, errno.ELOOP}:
                 return False
-            os.rmdir(name, dir_fd=parent_fd)
-        except FileNotFoundError:
+            raise
+        selected = os.fstat(selected_fd)
+        if not os.path.samestat(selected, expected) or (stale_before is not None and selected.st_mtime > stale_before):
             return False
+        try:
+            os.mkdir(_CLEANUP_DIR, mode=0o700, dir_fd=root_fd)
+        except FileExistsError:
+            pass
+        custody_fd = opened.enter_context(_directory(_CLEANUP_DIR, root_fd))
+        custody = os.fstat(custody_fd)
+        if custody.st_uid != os.geteuid() or custody.st_mode & 0o077:
+            raise PermissionError(errno.EACCES, "Snapshot cleanup requires a private, owner-only directory.")
+        # An exclusive empty slot can receive only a directory. Any replacement
+        # at the original name after this rename stays outside the cleanup.
+        claim = secrets.token_hex(16)
+        os.mkdir(claim, mode=0o700, dir_fd=custody_fd)
+        try:
+            os.rename(name, claim, src_dir_fd=parent_fd, dst_dir_fd=custody_fd)
+        except OSError as err:
+            os.rmdir(claim, dir_fd=custody_fd)
+            if err.errno in {errno.ENOENT, errno.ENOTDIR, errno.EISDIR}:
+                return False
+            raise
+        recovery = f"{_CLEANUP_DIR}/{claim}"
+        try:
+            claimed = os.stat(claim, dir_fd=custody_fd, follow_symlinks=False)
+            if not os.path.samestat(claimed, expected) or (stale_before is not None and claimed.st_mtime > stale_before):
+                # The original name may already be occupied. Preserve the entire
+                # entry for recovery without overwriting anything at that name.
+                raise LocalVersionError(
+                    "snapshot_delete_failed", f"A changed entry was preserved under {recovery} in the snapshot store."
+                )
+            shutil.rmtree(claim, dir_fd=custody_fd)
+        except OSError as err:
+            raise _local_version_os_error(
+                err, "snapshot_delete_failed", f"Cleanup was incomplete under {recovery} in the snapshot store."
+            ) from err
         return True
-    finally:
-        os.close(child_fd)
 
 
-def _remove_retained_snapshot(parent_fd: int, item: dict[str, Any]) -> None:
+def _remove_retained_snapshot(parent_fd: int, name: str, identity: os.stat_result, root_fd: int) -> None:
     try:
-        if not _remove_snapshot_child(parent_fd, item["snapshot_id"], item["identity"]):
+        if not _remove_snapshot_child(parent_fd, name, identity, root_fd):
             raise LocalVersionError("snapshot_delete_failed", "The selected snapshot changed during retention.")
     except OSError as err:
         raise _local_version_os_error(err, "snapshot_delete_failed", "Failed to remove a saved snapshot.") from err

@@ -216,6 +216,7 @@ class VentilationGuidanceEditor(OpeningEditor):
                 errors["members"] = "combined_members"
             anchors = {}
             means = {}
+            device_owners = {}
             for role in ROLES:
                 contributors = []
                 for member in selected:
@@ -224,6 +225,8 @@ class VentilationGuidanceEditor(OpeningEditor):
                     if not record or record.disabled_by:
                         errors["members"] = "combined_members"
                     else:
+                        if record.device_id and device_owners.setdefault(record.device_id, member) != member:
+                            errors["members"] = "combined_members"
                         contributors.append(record.entity_id)
                         anchors.setdefault(member, {})[role] = source_identity(record)
                 eid = user_input.get(role)

@@ -43,6 +43,8 @@ export async function checkOutdoorMarker(page, surface) {
           rooms:attrs.rooms.map(room => ({...room, indoor, observed_indoor:indoor || [21,50]}))});
       },{id,original,indoor});
       await surface.locator(lit ? '.hi-lens[data-indoor-in-target]' : '.hi-lens:not([data-indoor-in-target])').waitFor();
+      assert.ok(await dot.isVisible());
+      assert.deepEqual(await position(), ['50%', '50%'], 'fixed outdoor reading stays centred');
       const band = surface.locator('.hi-band');
       assert.equal(await band.locator('i').count(), 0);
       assert.doesNotMatch(await band.innerText(), /Indoor target/i);

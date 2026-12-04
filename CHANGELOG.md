@@ -9,8 +9,8 @@ This project follows a practical changelog format for Home Assistant and HACS us
 ## v2.2.0-rc.1 (unpublished release candidate)
 
 - Combined rooms now accept a complete mean when a template reports its sensor count as text. An incomplete helper or a mismatched count still withholds the full-room average.
-- RC1 retains the final Beta 6 contact handling and local package backup fixes. The controller packager and admin release check now recognise the RC1 version.
-- Mobile and Tablet retain revision 65, with stamp schema 1 and generator contract 1. Final Beta 6 card exports, including HI Ventilation Guidance, remain compatible. [Updating and rollback](docs/releases/v2.2.0-rc.1.md#updating-and-rollback)
+- HI reports a saved backup separately from any cleanup warning. Guidance retries temporary observer and MQTT failures, checks opening positions before naming the first window and counts only the rooms affected by a temperature hold. The controller packager and admin release check now recognise the RC1 version.
+- Mobile and Tablet advance to revision 66 with stamp schema 1 and generator contract 1. Re-export all three guidance cards for dialog inactivity, disconnect handling, pause feedback and prompt withdrawal when the active alert changes. [Updating and rollback](docs/releases/v2.2.0-rc.1.md#updating-and-rollback)
 
 ## v2.2.0-beta.6 — V2.2 Beta 6 (earlier unpublished candidate)
 

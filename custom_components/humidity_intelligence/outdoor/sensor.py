@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from collections import Counter
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from math import isfinite
 
 from homeassistant.components.sensor import SensorEntity
@@ -256,6 +256,8 @@ class VentilationGuidance(SensorEntity):
             if not self._fault:
                 _LOGGER.exception("Ventilation guidance observation unavailable")
             self._response.stages.clear()
+            self._cancel_timer = async_track_point_in_utc_time(
+                self.hass, self._refresh, dt_util.utcnow() + timedelta(minutes=1))
             self._fault = True
             self._attr_native_value = "unknown"
             self._attr_extra_state_attributes = {"schema": 1, "entry": self._binding, "status": "unknown",
@@ -431,8 +433,10 @@ class VentilationGuidance(SensorEntity):
             for entity_id in entity_ids:
                 record = reg.async_get(entity_id)
                 reading = self.hass.states.get(entity_id)
-                identity = self._particle_pins.setdefault(entity_id, record.id if record else None)
-                if (not record or record.id != identity or record.disabled_by or not reading
+                if not record:
+                    break
+                identity = self._particle_pins.setdefault(entity_id, record.id)
+                if (record.id != identity or record.disabled_by or not reading
                         or reading.attributes.get("restored") or reading.attributes.get("assumed_state")
                         or (reading.attributes.get("device_class") or record.original_device_class) not in (None, "pm25")
                         or (room_scope and particle_rooms.get(entity_id) != 1)

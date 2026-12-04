@@ -129,3 +129,14 @@ def test_ambiguous_sources_and_unsupported_reason_stay_unknown():
                     {"lines": [demand()["lines"][0], line("action", "zone.output_level_selected", "selected",
                                                          output_count=0, output_level="65%")]}):
         assert effort.demand_cause(observed_state("selection", display_reason={**demand(), **altered})) is None
+
+
+def test_iaq_only_zone_counts_as_observed_without_humidity_demand():
+    _, _, states, sample = fixture()
+    facts = demand()
+    facts["lines"][0] = line("why", "zone.iaq_bad", "observed")
+    states["sensor.reason"] = observed_state("Zone", display_reason=facts)
+    sample(0)
+    summary = sample(60)
+    assert summary["context_seconds"]["aq"] == 60
+    assert summary["demand"] == {"observed_seconds": 60, "active_seconds": 0}

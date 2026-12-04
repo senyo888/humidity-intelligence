@@ -1,12 +1,13 @@
 /* Embedded in the enabled V2 layout. The sensor owns every advisory decision. */
-const tag = 'hi-ventilation-header-v38';
+const tag = 'hi-ventilation-header-v39';
 if (!customElements.get(tag)) {
+  __HI_IDLE__
   __HI_HISTORY__
   customElements.define(tag, class extends HTMLElement {
     // button-card recompiles the outer expression on each update. Keep the Lit
     // template site stable so a live observation preserves the open room dialog.
-    static view(hass, feed, mode) {
-      return html`<hi-ventilation-header-v38 data-hi-dashboard .connection=${hass.connection} .frame=${{hass,feed,mode}}></hi-ventilation-header-v38>`;
+    static view(hass, feed, mode, context) {
+      return html`<hi-ventilation-header-v39 data-hi-dashboard .connection=${hass.connection} .frame=${{hass,feed,mode,context}}></hi-ventilation-header-v39>`;
     }
     get effortView() { return "full"; }
     get targetRangeLabel() {
@@ -34,6 +35,7 @@ if (!customElements.get(tag)) {
         root.addEventListener(name, event => event.stopPropagation());
       }
       this.onDisconnect = () => {
+        this.closeDialogs();
         this.offlineStamp = this.feedStamp;
         this.pauseFeed = null;
         this.endPress();
@@ -106,10 +108,14 @@ if (!customElements.get(tag)) {
       root.querySelector('#close').addEventListener('click', () => this.dialog.close());
       root.querySelector('.hi-close-quick').addEventListener('click', () => this.quick.close());
       this.quick.addEventListener('close', () => {
+        if (this.quick.open) return;
         this.readingsPanel.prepend(this.targetView);
+        if (this.dialog.open) this.armIdle(this.dialog);
         if (this.isConnected) this.quickOpener?.focus({preventScroll:true});
       });
       this.dialog.addEventListener('close', () => {
+        if (this.dialog.open) return;
+        this.pauseNotice = '';
         this.history.reset();
         if (this.isConnected) this.fullOpener?.focus({preventScroll:true});
       });
@@ -199,6 +205,14 @@ if (!customElements.get(tag)) {
       if (!this.isConnected) return;
       const notice = this.shadowRoot.querySelector('.hi-pause-notice');
       clearTimeout(this.noticeTimer);
+      if (this.dialog.open) {
+        notice.hidePopover?.();
+        notice.textContent = '';
+        this.pauseNotice = message;
+        this.fields.pauseNote.textContent = message;
+        this.noticeTimer = setTimeout(() => { this.pauseNotice = ''; this.renderDialog(); }, 8500);
+        return;
+      }
       notice.textContent = message;
       notice.showPopover?.();
       this.noticeTimer = setTimeout(() => { notice.hidePopover?.(); notice.textContent = ''; }, 8500);
@@ -232,6 +246,7 @@ if (!customElements.get(tag)) {
     }
     openFull(opener) {
       if (this.dialog.open || this.quick.open) return;
+      this.pauseNotice = '';
       this.fullOpener = opener;
       this.location.value = '';
       for (const disclosure of this.dialog.querySelectorAll('details')) disclosure.open = false;
@@ -239,6 +254,7 @@ if (!customElements.get(tag)) {
       this.history.reset(true);
       this.renderDialog();
       this.dialog.showModal();
+      this.armIdle(this.dialog);
       this.dialog.scrollTop = 0;
     }
     openCompact(opener) {
@@ -248,6 +264,16 @@ if (!customElements.get(tag)) {
       this.renderDialog();
       this.quick.querySelector('.hi-quick-content').append(this.targetView);
       this.quick.showModal();
+      this.armIdle(this.quick);
+    }
+    armIdle(modal) {
+      this.stopIdle?.();
+      this.stopIdle = hiDialogInactivity(modal, this, () => this.closeDialogs(), this.link);
+    }
+    closeDialogs() {
+      this.stopIdle?.();
+      if (this.quick.open) this.quick.close();
+      if (this.dialog.open) this.dialog.close();
     }
     connectedCallback() {
       this.history.resize.observe(this.history.chart);
@@ -286,8 +312,7 @@ if (!customElements.get(tag)) {
       this.owner.removeEventListener('action', this.action, true);
       this.owner.removeEventListener('keydown', this.keydown, true);
       this.observer.disconnect();
-      if (this.quick.open) this.quick.close();
-      if (this.dialog.open) this.dialog.close();
+      this.closeDialogs();
     }
     setAdviceLine(line, text, key = text) {
       const sameAdvice = line.dataset.scrollKey === key;
@@ -309,7 +334,7 @@ if (!customElements.get(tag)) {
       this.link = value;
       this.link?.addEventListener?.('disconnected', this.onDisconnect);
     }
-    set frame({hass, feed, mode}) {
+    set frame({hass, feed, mode, context}) {
       if (this.link?.connected === false) return;
       this.hass = hass;
       this.feedStamp = feed?.last_updated || feed;
@@ -320,12 +345,25 @@ if (!customElements.get(tag)) {
       const previousAlert = this.alertMode;
       this.alertMode = !(this.blockedMode && this.blockedMode === this.modeStamp) && !mode?.attributes?.restored &&
         ['alert','co_emergency'].includes(mode?.state) ? mode.state : null;
+      // The control lane can stay in alert while the affected rooms change.
+      const rows = context?.attributes?.alert_telemetry;
+      const identity = Array.isArray(rows) ? rows.map(row => [row?.trigger_type, row?.sensor, row?.room]) : context?.state;
+      const contextKey = JSON.stringify(identity);
+      const nativeKey = this.alertMode && JSON.stringify([this.alertMode, mode?.attributes?.display]);
+      const accepted = this.acceptedAlert;
+      if (accepted && accepted.feed === this.feedStamp &&
+          (accepted.context !== contextKey || (accepted.native && accepted.native !== nativeKey))) {
+        this.blockedFeed = this.feedStamp;
+        observation = null;
+      }
       // A native alert can arrive ahead of the observer. Withdraw the older window advice.
       if (this.alertMode && observation?.status !== 'co' &&
           !(this.alertMode === 'alert' && observation?.status === 'priority' && observation?.cause === 'alert')) {
         this.blockedFeed = this.feedStamp;
         observation = null;
       }
+      const alertFeed = observation?.cause === 'alert' || observation?.status === 'co';
+      this.acceptedAlert = alertFeed ? {context:contextKey, native:nativeKey, feed:this.feedStamp} : null;
       if (previousAlert !== this.alertMode || previousPaused !== this.paused || observation !== this.data) this.observation = observation;
       if (this.pendingPause && this.pendingPause.desired === this.paused) {
         const red = this.getAttribute('tone') === 'red';
@@ -416,7 +454,7 @@ if (!customElements.get(tag)) {
       const advice = room ? corrective?.rooms?.find(row => row.key === room.key)?.text : corrective?.text;
       let correction = advice || '';
       const needsOpening = row => row.status === 'conditional' &&
-        !['watching','improving'].includes(row.window_action);
+        !['watching','improving','check_positions'].includes(row.window_action);
       const routine = otherRoom || (data && !this.alertMode && !this.paused && !['priority','unknown','manual','co'].includes(data.status));
       if (routine && room?.window_message) {
         correction = room.window_message;
@@ -430,8 +468,8 @@ if (!customElements.get(tag)) {
       }
       f.correction.textContent = correction;
       f.correction.hidden = !f.correction.textContent;
-      f.pauseNote.textContent = this.paused && this.getAttribute('tone') === 'red' ? this.pausedAlertMessage :
-        (this.pauseFeed ? 'This setting applies to window advice on all HI cards. Equipment follows its own control settings.' : 'The ventilation advice control is unavailable.');
+      f.pauseNote.textContent = this.pauseNotice || (this.paused && this.getAttribute('tone') === 'red' ? this.pausedAlertMessage :
+        (this.pauseFeed ? 'This setting applies to window advice on all HI cards. Equipment follows its own control settings.' : 'The ventilation advice control is unavailable.'));
       f.houseTone.hidden = !room;
       f.houseTone.textContent = 'Whole house · ' + (houseCaption || 'Unavailable');
 
@@ -624,6 +662,7 @@ if (!customElements.get(tag)) {
     }
   });
 }
+const context = states[__HI_CONTEXT__];
 const feed = states[__HI_FEED__];
 const observation = feed?.attributes;
 const verified = observation?.schema === 1 && observation.entry === __HI_BINDING__ &&

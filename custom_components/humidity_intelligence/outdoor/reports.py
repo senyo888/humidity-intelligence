@@ -126,7 +126,7 @@ class ReportClock:
         needs_mqtt = sources or any(s.platform == "mqtt" for s in change_sources.values())
         if not needs_mqtt or self._ready or self._task is not None or "mqtt" not in hass.config.components:
             return
-        self._task = hass.async_create_task(self._subscribe(hass, self.sources))
+        self._task = hass.async_create_task(self._subscribe(hass, self.sources), eager_start=False)
 
     async def _subscribe(self, hass, sources):
         from homeassistant.components import mqtt

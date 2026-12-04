@@ -509,7 +509,7 @@ must be reviewable from tracked repository files.
 
 **V2.2 RC1** adds optional window and exterior-door advice. Tap the HI logo to see which rooms could benefit from outdoor air. When a mapped opening is already open, HI follows the room’s response and can explain when to close it. [Ventilation guidance](docs/ventilation-guidance.md)
 
-RC1 retains **revision 65** from the final Beta 6 build, superseding 1–64. When upgrading an older layout, run `refresh_ui`, export it with `view_cards` or `dump_cards`, and replace the complete saved card. [RC1 card compatibility and rollback](docs/releases/v2.2.0-rc.1.md#updating-and-rollback)
+RC1 uses **revision 66** for Mobile and Tablet, superseding 1–65. To update either layout or the compact HI Ventilation Guidance card, run `refresh_ui`, export it with `view_cards` or `dump_cards`, and replace the complete saved card. [RC1 card compatibility and rollback](docs/releases/v2.2.0-rc.1.md#updating-and-rollback)
 
 **[v2.1.3 — Air Quality in Focus](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.1.3)** was published on 24 November 2026.
 Mobile and Tablet can display each monitor’s VOC index alongside the house concentration
