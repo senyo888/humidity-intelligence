@@ -95,7 +95,7 @@ This project follows a practical changelog format for Home Assistant and HACS us
   compact indoor-target graph, 24-hour house and outdoor history, and optional
   system effort. [Beta notes and compatibility](docs/releases/v2.2.0-beta.1.md)
 
-## v2.1.3 — Stable (2026-11-24)
+## v2.1.3 — Published Stable (2026-11-24)
 
 **Air Quality in Focus** advances Mobile and Tablet to revision 27. Both cards keep
 verified AQ averages visible during a Diagnostics outage, pick up returning history

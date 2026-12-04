@@ -58,10 +58,12 @@ It gives you:
 - native Home Assistant diagnostics for support and triage
 - services for dashboard export, self-check, diagnostics, pause/resume, and release validation
 
-Install the complete package and restart Home Assistant. A restart clears in-memory Stability history.
-For published **v2.1.3**, Mobile and Tablet use **revision 27**. If a saved card is **revision 26 or earlier**,
-refresh the HI mappings, re-export each layout you use and replace the entire Manual-card YAML.
-[Stable upgrade guide](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.1.3#updating-and-rollback) · [Beta 6 card updates](docs/releases/v2.2.0-beta.6.md#updating-and-rollback)
+For v2.1.3, back up your package, settings and saved cards. Install the complete update and
+restart Home Assistant. Refresh the HI mappings and re-export each V2 layout you use.
+Mobile and Tablet both use **revision 27**. For each saved card at **revision 26 or earlier**,
+replace its entire Manual-card YAML with the new export. Restarting clears in-memory
+Stability history. [Updating and rollback](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.1.3#updating-and-rollback)
+[RC1 card compatibility](docs/releases/v2.2.0-rc.1.md#updating-and-rollback)
 
 Check [GitHub Releases](https://github.com/senyo888/humidity-intelligence/releases/latest)
 for publication status and confirm the version offered by Marketplace or HACS
@@ -113,7 +115,7 @@ smaller Marketplace downloads, consistent air-quality units and clearer update
 status. The component-only ZIP addresses the installation failure reported in
 [#145](https://github.com/senyo888/humidity-intelligence/issues/145); Marketplace
 and legacy HACS observations remain separate from loaded code and card compatibility.
-See the [v2.1.2 release notes and upgrade guide](docs/releases/v2.1.2.md).
+See the [v2.1.2 release record](docs/releases/v2.1.2.md).
 
 ---
 
@@ -507,14 +509,20 @@ must be reviewable from tracked repository files.
 
 **V2.2 Beta 6** acknowledges open windows and watches how room humidity responds before suggesting another window. Open-plan areas can share one guidance row with individual contacts. [Beta notes](docs/releases/v2.2.0-beta.6.md)
 
-**v2.1.3 — Air Quality in Focus** is the current Stable release, published
-24 November 2026. Its revision-27 cards add per-monitor VOC readings and keep
-verified AQ averages visible when Diagnostics is unavailable.
-[Stable release and upgrade guidance](docs/releases/v2.1.3.md)
-
 Beta 6 exports **revision 65**, superseding 1–64. Dashboard text stays legible when Home Assistant uses a light theme. The logo shows the advice shared by most included rooms. When an open window or exterior door needs closing, the headline names it and the next line explains why. When cold or heat limits venting in most rooms, the header can also show where warming or cooling could improve humidity within the temperature target. Swipe sideways to read a long estimate. When updating an older card,
 run `refresh_ui`, export with `view_cards` or `dump_cards`, and replace the
 saved YAML for each layout.
+
+**[v2.1.3 — Air Quality in Focus](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.1.3)** was published on 24 November 2026.
+Mobile and Tablet can display each monitor’s VOC index alongside the house concentration
+averages. Air-quality details show when the readings were captured, and history keeps
+your place as new readings arrive.
+
+Both layouts use **revision 27**. After installing the complete package and restarting
+Home Assistant, run `refresh_ui` to refresh the mappings. Re-export each layout you
+use with `view_cards` or `dump_cards`. If a saved Mobile or Tablet card is at
+**revision 26 or earlier**, replace its entire Manual-card YAML with the new export.
+This includes cards saved from the final release candidate. [Upgrade and rollback guide](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.1.3#updating-and-rollback)
 
 ---
 
@@ -524,9 +532,8 @@ saved YAML for each layout.
 
 Requires Home Assistant **2026.5.1** or newer.
 
-**[v2.1.3 is the current Stable release](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.1.3)**,
-with an integration-only ZIP. Select **v2.1.3** when your package manager
-offers it. Earlier versions retain their download limitations; see
+Select **[v2.1.3](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.1.3)** when your package manager offers it.
+For earlier download limitations, see
 [exact-tag recovery](docs/release-packaging.md#earlier-versions-and-current-evidence-limits)
 if you need an older package.
 
@@ -824,6 +831,7 @@ CO emergency pressure. Details are in
 ### v2.2.0-beta.6 — V2.2 Beta 6 (Unpublished candidate)
 
 Revision 56 shows which room still needs a window opened and where HI is already watching humidity. A room with a confirmed opening can qualify for another window suggestion after 30 minutes of observations. [Beta notes and card compatibility](docs/releases/v2.2.0-beta.6.md)
+<a id="v213--air-quality-in-focus-stable-release-preparation"></a>
 
 ### v2.1.3 — Air Quality in Focus (Current Stable)
 
@@ -919,6 +927,29 @@ keep your place in history as telemetry changes. The revision footer uses less s
 Existing VOC mappings continue to use ppb/ppm. The AQ colour follow-up advances
 both layouts from revision 17 to 18. Fresh exports colour complete measurements
 using HI display bands and label concentration chips **VOC**. [Compatibility and downgrade](docs/releases/v2.1.3-beta.1.md)
+
+<a id="v212-stable-source-preparation"></a>
+
+<a id="v212-current-stable"></a>
+
+### v2.1.2 (Previous Stable)
+
+**v2.1.2** was published 8 November 2026.
+
+![Humidity Intelligence v2.1.2 — Home Assistant 2026.11 Harmonization](assets/release_banner/v2.1.2_release.png)
+
+**Home Assistant 2026.11 Harmonization** brings smaller Marketplace downloads,
+consistent air-quality units, complete-evidence CO clearance and clearer update
+status. It also corrects optional generated-card references so unconfigured sources
+cannot bind unrelated legacy entities. Both V2 layouts advance to **revision 16**;
+refresh/export and replace complete saved cards, including beta.1 revision-14 cards.
+[Validation and upgrade details](docs/releases/v2.1.2.md) distinguish the changed
+package from earlier installer and Stable-instance evidence.
+[Release and downloads](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.1.2).
+
+Thanks to [@Slaybcn](https://github.com/Slaybcn) for the report and logs, and
+[@Thorsten1982](https://github.com/Thorsten1982) for confirming the Marketplace
+installation problem in [#145](https://github.com/senyo888/humidity-intelligence/issues/145).
 
 <a id="v211-stable-source-preparation"></a>
 

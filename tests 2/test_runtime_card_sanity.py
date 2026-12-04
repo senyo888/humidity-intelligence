@@ -3918,8 +3918,8 @@ def test_readme_keeps_current_stable_visible_with_older_releases_collapsed():
     assert "### v2.1.3-rc.1 (Earlier unpublished candidate)" in previous_releases
     assert "### v2.1.3-beta.1" not in visible_notes
     assert "### v2.1.3-beta.1 (Earlier unpublished candidate)" in previous_releases
-    assert "### v2.1.2 (Previous Stable)" in previous_releases
     assert "### v2.1.2 (" not in visible_notes
+    assert "### v2.1.2 (Previous Stable)" in previous_releases
     assert "### v2.1.1" not in visible_notes
     assert "### v2.1.1 (Previous Stable)" in previous_releases
     assert "### v2.1.0" not in visible_notes
@@ -4013,6 +4013,7 @@ def test_v21_publication_preserves_stable_and_candidate_history():
     highlights = readme.split("## Current Release Highlights", 1)[1].split("## Installation", 1)[0]
     assert "`refresh_ui`" in highlights and "`view_cards`" in highlights and "`dump_cards`" in highlights
     assert "revision 65" in highlights and "superseding 1–64" in highlights
+    assert "**revision 27**" in highlights and "**revision 26 or earlier**" in highlights
     assert "**revision 27**" in notes
     assert "**revision 16**" in previous
     stable_history = previous.split("### v2.1.1 (Previous Stable)", 1)[1].split("### ", 1)[0]
