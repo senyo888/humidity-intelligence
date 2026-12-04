@@ -513,10 +513,14 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
                             unique_id=None, discovery_keys=MappingProxyType({}), subentries_data=[], data={}, options={})
         self.hass.config_entries._entries[entry.entry_id] = entry
         devices = [dr.async_get(self.hass).async_get_or_create(config_entry_id=entry.entry_id,
-                   identifiers={("example", name)}) for name in ("first", "second")]
+                   identifiers={("example", name)}) for name in ("first", "second", "third")]
         registry = er.async_get(self.hass)
+        # Only east temperature and west humidity share a device. Each role on
+        # its own has two distinct contributors.
         for row in rows:
-            registry.async_update_entity(row["entity_id"], device_id=devices[0].id)
+            alias = (row["room"], row["sensor_type"]) in {("east", "temperature"), ("west", "humidity")}
+            owner = devices[0] if alias else devices[1 if row["room"] == "west" else 2]
+            registry.async_update_entity(row["entity_id"], device_id=owner.id)
         result = await flow.async_step_guidance_combined_room(form)
         self.assertEqual(result["errors"], {"members": "combined_members"})
         self.assertFalse(flow._guidance_draft.get("combined_rooms"))
@@ -1611,7 +1615,8 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
 
         third = next(row for row in data["rooms"] if not row.get("temperature_hold"))
         third.update(humidity_position="high", status="uncertain")
-        self.assertEqual(face(data), ("rust", "Cold limits venting", "8 of 9 rooms above target"))
+        self.assertEqual(face(data), ("rust", "Cold limits venting",
+                                     "8 of 9 rooms affected · 9 of 9 rooms above target"))
 
         states["sensor.example_study_humidity"].state = "65"
         data = snapshot()

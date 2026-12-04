@@ -585,12 +585,12 @@ def test_listing_keeps_healthy_backups_when_other_entries_cannot_open():
             (saved / name).mkdir()
         open_directory = module._directory
 
-        def simulate_open(name, *args):
+        def simulate_open(name, *args, **kwargs):
             if name == "gone" and args:
                 raise FileNotFoundError(errno.ENOENT, "Already removed")
             if name == "unreadable" and args:
                 raise PermissionError(errno.EACCES, "Permission denied")
-            return open_directory(name, *args)
+            return open_directory(name, *args, **kwargs)
 
         with patch.object(module, "_directory", simulate_open):
             result = module.list_saved_versions_sync(_config_path(root))
@@ -632,6 +632,57 @@ def test_listing_opens_real_storage_without_creating_missing_directories():
                 raise AssertionError("A linked storage component was accepted by listing")
 
 
+def test_create_and_list_allow_search_only_access_to_the_config_directory():
+    if not (hasattr(os, "O_PATH") or hasattr(os, "O_SEARCH")):
+        return  # This platform's standard library provides no search-only descriptor.
+    module = _load_local_versions_module()
+    with tempfile.TemporaryDirectory() as tmp:
+        root = pathlib.Path(tmp) / "config"
+        _create_active_tree(root)
+        root.chmod(0o300)
+        try:
+            result = _create_snapshot(module, root)
+            listed = module.list_saved_versions_sync(_config_path(root))
+            assert listed["latest_snapshot"]["snapshot_id"] == result["snapshot_id"]
+        finally:
+            root.chmod(0o700)
+
+
+def test_ordinary_decoder_errors_are_categorized_per_backup():
+    module = _load_local_versions_module()
+    with tempfile.TemporaryDirectory() as tmp:
+        root = pathlib.Path(tmp)
+        active = _create_active_tree(root)
+        first = _create_snapshot(module, root, now=FIXED_NOW.replace(second=1))
+        second = _create_snapshot(module, root, now=FIXED_NOW.replace(second=2))
+        saved = _snapshot_root(root) / module.SNAPSHOTS_DIR
+        marker = "unsupported_numeric_value"
+        (saved / first["snapshot_id"] / "snapshot.json").write_text(marker)
+        (saved / second["snapshot_id"] / module.DOMAIN / "manifest.json").write_text(marker)
+
+        def decode(handle):
+            content = handle.read()
+            if content == marker:
+                raise ValueError("Numeric value outside decoder limits")
+            return json.loads(content)
+
+        with patch.object(json, "load", decode):
+            result = _create_snapshot(module, root, retain_count=1)
+            listed = module.list_saved_versions_sync(_config_path(root))
+            (active / "manifest.json").write_text(marker)
+            try:
+                _create_snapshot(module, root)
+            except module.LocalVersionError as err:
+                _assert_error_category(err, "manifest_corrupt")
+            else:
+                raise AssertionError("An active manifest decoder failure was not reported")
+        expected = {first["snapshot_id"]: "snapshot_metadata_corrupt", second["snapshot_id"]: "manifest_corrupt"}
+        for issues in (result["retention_warnings"], listed["invalid_snapshots"]):
+            assert {item["snapshot_id"]: item["error_category"] for item in issues} == expected
+        assert listed["latest_snapshot"]["snapshot_id"] == result["snapshot_id"]
+        assert result["deleted_snapshots"] == []
+
+
 def test_manifest_traversal_failure_before_first_entry_has_a_service_category():
     module = _load_local_versions_module()
     with tempfile.TemporaryDirectory() as tmp:
@@ -660,10 +711,10 @@ def test_retention_warns_about_unreadable_backup_and_prunes_only_verified_candid
         hass = _FakeHass(root)
         open_directory = module._directory
 
-        def open_readable(name, *args):
+        def open_readable(name, *args, **kwargs):
             if name == inaccessible.name:
                 raise PermissionError(errno.EACCES, "Fixture permission denied")
-            return open_directory(name, *args)
+            return open_directory(name, *args, **kwargs)
 
         with patch.object(module, "_directory", open_readable):
             result = asyncio.run(module.async_create_local_backup(hass, retain_count=1, now=FIXED_NOW))
@@ -725,6 +776,48 @@ def test_unconfirmed_publication_defers_pruning_and_reports_only_confirmed_older
             assert [path.name for path in _snapshot_dirs(root)] == [*older_ids, result["snapshot_id"]]
 
 
+def test_retention_rechecks_publication_before_each_removal_and_before_reporting():
+    module = _load_local_versions_module()
+    for after_scan, target_count, expected_deletions in (
+        (True, 1, 0),   # The backup moves after inventory, before any pruning.
+        (False, 1, 1),  # It moves between two planned deletions.
+        (False, 2, 1),  # It moves after the only planned deletion.
+        (True, 3, 0),   # The final report must recheck even with no pruning.
+    ):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            _create_active_tree(root)
+            older = [_create_snapshot(module, root, now=FIXED_NOW.replace(second=i))["snapshot_id"] for i in (1, 2)]
+            saved = _snapshot_root(root) / module.SNAPSHOTS_DIR
+            moved = root / "moved-backup"
+            inspect, remove = module._inspect_snapshots, module._remove_retained_snapshot
+
+            def move_published():
+                new_path, = [path for path in saved.iterdir() if path.name not in older]
+                new_path.rename(moved)
+
+            def complete_scan(fd):
+                checked, warnings = inspect(fd)
+                if after_scan:
+                    move_published()
+                return checked, warnings
+
+            def remove_then_move(*args):
+                remove(*args)
+                if not moved.exists():
+                    move_published()
+
+            with patch.object(module, "_inspect_snapshots", complete_scan), patch.object(module, "_remove_retained_snapshot", remove_then_move):
+                result = _create_snapshot(module, root, retain_count=target_count)
+            assert result["success"] and _snapshot_meta(moved)["snapshot_id"] == result["snapshot_id"]
+            assert result["deleted_snapshots"] == older[:expected_deletions]
+            assert result["retained_snapshots"] == older[expected_deletions:]
+            assert result["retained_count"] == len(older) - expected_deletions
+            warning, = result["retention_warnings"]
+            assert warning["error_category"] == "published_snapshot_unconfirmed"
+            assert [path.name for path in _snapshot_dirs(root)] == result["retained_snapshots"]
+
+
 def test_cleanup_releases_public_name_before_removing_the_selected_directory():
     module = _load_local_versions_module()
     with tempfile.TemporaryDirectory() as tmp:
@@ -768,9 +861,24 @@ def test_retention_cleanup_failure_returns_published_id_and_preserved_copy_locat
         preserved, = (store / module._CLEANUP_DIR).iterdir()
         assert preserved.relative_to(store).as_posix() in warning["message"]
         assert _snapshot_meta(preserved)["snapshot_id"] == first["snapshot_id"]
-        listed = module.list_saved_versions_sync(_config_path(root))
+        recovery = preserved.relative_to(store).as_posix()
+        marker = preserved / "recovery-note"
+        marker.write_text("Kept for inspection", encoding="utf-8")
+        hass = _FakeHass(root)
+        listed = asyncio.run(module.async_list_saved_versions(hass))
         assert listed["latest_snapshot"]["snapshot_id"] == result["snapshot_id"]
         assert listed["invalid_snapshots"] == []
+        assert module.cached_local_version_status(hass)["retention_warning_count"] == 1
+        following = _create_snapshot(module, root, now=FIXED_NOW.replace(second=58), retain_count=1)
+        for operation in (listed, following):
+            pending, = operation["retention_warnings"]
+            assert pending["error_category"] == "snapshot_cleanup_pending"
+            assert pending["recovery_path"] == recovery
+            assert recovery in pending["message"]
+        assert following["retained_snapshots"] == [following["snapshot_id"]]
+        assert following["deleted_snapshots"] == [result["snapshot_id"]]
+        assert marker.read_text(encoding="utf-8") == "Kept for inspection"
+
 
 
 class _FakeConfig:

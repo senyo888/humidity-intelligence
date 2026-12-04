@@ -399,12 +399,14 @@ def _majority_logo(verdict, matches, result):
             thermal = _thermal_detail(shared, [row for row in matches if row.get("temperature_hold") == shared])
         if shared and holds[shared] < n:
             detail = f"{holds[shared]} of {total} rooms"
-        elif n > 1 and all(row.get("humidity_position") == "high" for row in matches):
+        if n > 1 and all(row.get("humidity_position") == "high" for row in matches):
             # Other rooms can also be above target. Only report a complete count
             # when each included room actually supplied a qualified comparison.
-            high = holds[shared] if shared else sum(row.get("humidity_position") == "high" for row in result["rooms"])
+            high = sum(row.get("humidity_position") == "high" for row in result["rooms"])
             detail = (f"{high} of {total} rooms above target" if result["qualified_rooms"] == total
-                      else f"{high} rooms above target")
+                      else f"{high} rooms confirmed above target")
+            if shared and high != holds[shared]:
+                detail = f"{holds[shared]} of {total} rooms affected · {detail}"
     elif verdict == "steady":
         if n == total and result["whole_house_qualified"]:
             detail = FACE_LINES["steady"][1]

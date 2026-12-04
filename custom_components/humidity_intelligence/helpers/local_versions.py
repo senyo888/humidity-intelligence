@@ -322,11 +322,12 @@ def list_saved_versions_sync(config_path: Callable[..., str]) -> dict[str, Any]:
     snapshot_root_writable = False
     valid: list[dict[str, Any]] = []
     invalid: list[dict[str, Any]] = []
+    warnings: list[dict[str, str]] = []
 
     # Open each storage component relative to its parent. Listing never creates it.
     try:
         with ExitStack() as opened:
-            config_fd = opened.enter_context(_directory(_path_from_config(config_path)))
+            config_fd = opened.enter_context(_directory(_path_from_config(config_path), config_parent=True))
             try:
                 root_fd = opened.enter_context(_directory(snapshot_root.name, config_fd))
             except FileNotFoundError:
@@ -334,6 +335,7 @@ def list_saved_versions_sync(config_path: Callable[..., str]) -> dict[str, Any]:
             else:
                 snapshot_root_exists = True
                 snapshot_root_writable = os.access(".", os.W_OK, dir_fd=root_fd)
+                warnings = _cleanup_recovery_warnings(root_fd)
                 try:
                     snapshots_fd = opened.enter_context(_directory(SNAPSHOTS_DIR, root_fd))
                 except FileNotFoundError:
@@ -352,6 +354,7 @@ def list_saved_versions_sync(config_path: Callable[..., str]) -> dict[str, Any]:
         "operation": "list",
         "valid_snapshots": valid,
         "invalid_snapshots": invalid,
+        "retention_warnings": warnings,
         "latest_snapshot": latest,
         "retained_count": len(valid),
         "total_size": sum(int(item.get("total_bytes") or 0) for item in valid),
@@ -435,6 +438,7 @@ def _compact_status_from_list(result: dict[str, Any]) -> dict[str, Any]:
             "latest_snapshot_version": latest.get("manifest_version"),
             "latest_snapshot_created_at_utc": latest.get("created_at_utc"),
             "latest_list_status": "success",
+            "retention_warning_count": len(result.get("retention_warnings", [])),
             "latest_error_category": result.get("latest_error_category"),
             "retention": result.get("retention") or status["retention"],
         }
@@ -498,8 +502,7 @@ def _snapshot_directories(snapshot_root: Path) -> Iterator[tuple[int, int, int]]
 
         try:
             # HA's configured directory may itself be mounted or linked.
-            config_fd = os.open(snapshot_root.parent, os.O_RDONLY | os.O_DIRECTORY)
-            opened.callback(os.close, config_fd)
+            config_fd = opened.enter_context(_directory(snapshot_root.parent, config_parent=True))
             root_fd = open_or_create(config_fd, snapshot_root.name)
             snapshots_fd = open_or_create(root_fd, SNAPSHOTS_DIR)
             tmp_fd = open_or_create(root_fd, TMP_DIR)
@@ -534,8 +537,11 @@ def _read_active_manifest(active_root: Path) -> dict[str, str]:
 
 
 @contextmanager
-def _directory(name: Path | str, parent_fd: int | None = None) -> Iterator[int]:
-    fd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent_fd)
+def _directory(name: Path | str, parent_fd: int | None = None, *, config_parent: bool = False) -> Iterator[int]:
+    # The configured HA directory may be linked and need only permit traversal.
+    # Storage and package directories beneath it must be real, readable directories.
+    mode = getattr(os, "O_PATH", getattr(os, "O_SEARCH", os.O_RDONLY)) if config_parent else os.O_RDONLY | os.O_NOFOLLOW
+    fd = os.open(name, os.O_DIRECTORY | mode, dir_fd=parent_fd)
     try:
         yield fd
     finally:
@@ -548,7 +554,7 @@ def _read_manifest(path: Path, *, parent_fd: int | None = None) -> dict[str, Any
             data = json.load(handle)
     except FileNotFoundError as err:
         raise LocalVersionError("manifest_missing", "Humidity Intelligence manifest.json was not found.") from err
-    except (json.JSONDecodeError, UnicodeDecodeError) as err:
+    except ValueError as err:
         raise LocalVersionError(
             "manifest_corrupt",
             "Humidity Intelligence manifest.json is not valid JSON.",
@@ -649,7 +655,7 @@ def _validate_snapshot_dir(snapshot_fd: int, expected_id: str) -> dict[str, Any]
             metadata = json.load(handle)
     except FileNotFoundError as err:
         raise LocalVersionError("snapshot_metadata_missing", "Finalized snapshot is missing snapshot.json.") from err
-    except (json.JSONDecodeError, UnicodeDecodeError) as err:
+    except ValueError as err:
         raise LocalVersionError(
             "snapshot_metadata_corrupt",
             "Finalized snapshot metadata is not valid JSON.",
@@ -761,6 +767,7 @@ def _enforce_retention(
     published_identity: os.stat_result,
 ) -> dict[str, Any]:
     deleted: list[str] = []
+    recovery = _cleanup_recovery_warnings(root_fd)
     try:
         checked, warnings = _inspect_snapshots(snapshots_fd)
     except OSError as err:
@@ -769,40 +776,79 @@ def _enforce_retention(
         )
         return {
             "retained_snapshots": [], "deleted_snapshots": [],
-            "warnings": [{"error_category": issue.category, "message": issue.message}],
+            "warnings": [*recovery, {"error_category": issue.category, "message": issue.message}],
         }
+
+    def still_published() -> bool:
+        try:
+            current = os.stat(protected_snapshot_id, dir_fd=snapshots_fd, follow_symlinks=False)
+        except OSError:
+            return False
+        return os.path.samestat(current, published_identity)
 
     retained = [item["snapshot_id"] for item, _identity in checked]
-    if not any(item["snapshot_id"] == protected_snapshot_id and os.path.samestat(identity, published_identity)
-               for item, identity in checked):
-        warnings.append({
-            "snapshot_id": protected_snapshot_id, "error_category": "published_snapshot_unconfirmed",
-            "message": "The retention scan could not confirm the newly published backup. No backups were pruned.",
-        })
-        return {
-            "retained_snapshots": [name for name in retained if name != protected_snapshot_id],
-            "deleted_snapshots": [], "warnings": warnings,
-        }
-
+    confirmed = any(
+        item["snapshot_id"] == protected_snapshot_id and os.path.samestat(identity, published_identity)
+        for item, identity in checked
+    )
     total = sum(item["total_bytes"] for item, _identity in checked)
     for item, identity in checked:
-        if len(retained) <= retain_count and total <= max_total_bytes:
+        if not confirmed or (len(retained) <= retain_count and total <= max_total_bytes):
             break
         name = item["snapshot_id"]
         if item["pinned"] or name == protected_snapshot_id:
             continue
+        if not still_published():
+            confirmed = False
+            break
         try:
             _remove_retained_snapshot(snapshots_fd, name, identity, root_fd)
         except LocalVersionError as err:
             warnings.append({"snapshot_id": name, "error_category": err.category, "message": err.message})
-            # The old name can no longer be confirmed as a retained snapshot.
             retained.remove(name)
             break
         retained.remove(name)
         total -= item["total_bytes"]
         deleted.append(name)
 
-    return {"retained_snapshots": retained, "deleted_snapshots": deleted, "warnings": warnings}
+    if not confirmed or not still_published():
+        retained = [name for name in retained if name != protected_snapshot_id]
+        warnings.append({
+            "snapshot_id": protected_snapshot_id, "error_category": "published_snapshot_unconfirmed",
+            "message": "Retention could not confirm the newly published backup at its saved name. Further pruning was deferred.",
+        })
+    return {"retained_snapshots": retained, "deleted_snapshots": deleted, "warnings": [*warnings, *recovery]}
+
+
+@contextmanager
+def _cleanup_directory(root_fd: int) -> Iterator[int]:
+    with _directory(_CLEANUP_DIR, root_fd) as custody_fd:
+        custody = os.fstat(custody_fd)
+        if custody.st_uid != os.geteuid() or custody.st_mode & 0o077:
+            raise PermissionError(errno.EACCES, "Snapshot cleanup requires a private, owner-only directory.")
+        yield custody_fd
+
+
+def _cleanup_recovery_warnings(root_fd: int) -> list[dict[str, str]]:
+    """Surface preserved entries without opening, modifying or retrying them."""
+    try:
+        with _cleanup_directory(root_fd) as custody_fd:
+            names = os.listdir(custody_fd)
+    except FileNotFoundError:
+        return []
+    except OSError as err:
+        issue = _local_version_os_error(err, "snapshot_cleanup_inspection_failed",
+                                        f"Unable to inspect {_CLEANUP_DIR} in the snapshot store for preserved entries.")
+        return [{"error_category": issue.category, "recovery_path": _CLEANUP_DIR, "message": issue.message}]
+
+    # Public results can identify HI's generated tokens without exposing arbitrary
+    # file names that an administrator may have placed in this private directory.
+    paths = {f"{_CLEANUP_DIR}/{name}" if re.fullmatch(r"[a-f0-9]{32}", name) else _CLEANUP_DIR for name in names}
+    return [
+        {"error_category": "snapshot_cleanup_pending", "recovery_path": path,
+         "message": f"Review preserved cleanup content under {path} in the snapshot store."}
+        for path in sorted(paths)
+    ]
 
 
 def _cleanup_stale_partials(
@@ -849,10 +895,7 @@ def _remove_snapshot_child(
             os.mkdir(_CLEANUP_DIR, mode=0o700, dir_fd=root_fd)
         except FileExistsError:
             pass
-        custody_fd = opened.enter_context(_directory(_CLEANUP_DIR, root_fd))
-        custody = os.fstat(custody_fd)
-        if custody.st_uid != os.geteuid() or custody.st_mode & 0o077:
-            raise PermissionError(errno.EACCES, "Snapshot cleanup requires a private, owner-only directory.")
+        custody_fd = opened.enter_context(_cleanup_directory(root_fd))
         # An exclusive empty slot can receive only a directory. Any replacement
         # at the original name after this rename stays outside the cleanup.
         claim = secrets.token_hex(16)

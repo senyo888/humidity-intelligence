@@ -2166,13 +2166,14 @@ async def _notify_local_version_result(hass: HomeAssistant, title: str, message:
     )
 
 
+def _local_retention_note(result: dict) -> str:
+    warnings = result.get("retention_warnings") or []
+    messages = " ".join(dict.fromkeys(warning["message"] for warning in warnings))
+    return f"Retention incomplete. {messages}\n\n" if messages else ""
+
+
 def _format_local_backup_created_message(result: dict) -> str:
     deleted = result.get("deleted_snapshots") or []
-    warnings = result.get("retention_warnings") or []
-    retention_note = ""
-    if warnings:
-        messages = " ".join(dict.fromkeys(warning["message"] for warning in warnings))
-        retention_note = f"Retention incomplete. {messages}\n\n"
     return (
         "Created local HI-only snapshot.\n\n"
         f"Snapshot ID: `{result.get('snapshot_id')}`\n"
@@ -2181,7 +2182,7 @@ def _format_local_backup_created_message(result: dict) -> str:
         f"Bytes: `{result.get('total_bytes')}`\n"
         f"Retained snapshots confirmed by scan: `{result.get('retained_count')}`\n"
         f"Deleted by retention: `{len(deleted)}`\n\n"
-        f"{retention_note}"
+        f"{_local_retention_note(result)}"
         "This is not a Home Assistant backup and does not change running code until Home Assistant is restarted."
     )
 
@@ -2198,6 +2199,7 @@ def _format_local_versions_list_message(result: dict) -> str:
         f"Latest snapshot: `{latest_id}`\n"
         f"Latest version: `{latest_version}`\n"
         f"Total bytes: `{result.get('total_size', 0)}`\n\n"
+        f"{_local_retention_note(result)}"
         "This is not a Home Assistant backup and does not change running code."
     )
 

@@ -18,7 +18,7 @@ guidance off, choose **Turn off ventilation guidance**, then **Save changes**.
 
 ## Open-plan rooms
 
-Choose **Combine rooms for guidance → Add a combined room** when two or more HI rooms share one air space. Give it a name and select the indoor temperature and humidity averages. In Home Assistant’s **Settings → Devices & services → Helpers**, create a numerical sensor group or **Combine the state of several sensors** helper and choose **Mean** with at least two decimal places. For custom and YAML-defined averages, list the exact contributing entities in the average’s `source_entities` attribute, one source per member for each measurement. HI uses the reported mean when all members are present and the value agrees with the underlying readings to two decimal places.
+Choose **Combine rooms for guidance → Add a combined room** when two or more HI rooms share one air space. Give it a name and select the indoor temperature and humidity averages. In Home Assistant’s **Settings → Devices & services → Helpers**, choose **Mean** when creating a numerical sensor group. The group calculates its mean directly. If you use **Combine the state of several sensors** instead, select **Mean** and set its rounding precision to at least two decimal places. For custom and YAML-defined averages, list the exact contributing entities in the average’s `source_entities` attribute, one source per member for each measurement. HI uses the reported mean when all members are present and the value agrees with the underlying readings to two decimal places.
 
 If only one member qualifies, its own temperature and humidity can guide the shared windows and doors. For example, the dining area can provide advice while the kitchen sensor is waiting to report. The room detail names the source. HI needs both measurements from that member and both outdoor readings. All four must be at most 15 minutes old and no more than ten minutes apart. A temperature from one member and humidity from another cannot form a pair.
 
@@ -61,7 +61,7 @@ Otherwise, the logo shows the response shared by more than half the included gui
 
 | Colour | What the qualified readings say |
 | --- | --- |
-| Rust | **Cold limits venting** or **Heat limits venting** means most rooms meet that temperature hold. The count beside a temperature limit includes only the rooms meeting that limit. **Hold off on venting** covers an adverse majority with no common cause shared by most rooms. **Consider closing** applies to openings that HA currently reports open. |
+| Rust | **Cold limits venting** or **Heat limits venting** means most rooms meet that temperature hold. When the detail reports high humidity, it also gives the number affected by the temperature limit if those counts differ. **Hold off on venting** covers an adverse majority with no common cause shared by most rooms. **Consider closing** applies to openings that HA currently reports open. |
 | Gold | **Window ventilation advised** means outdoor air could move room humidity towards target. Check outdoor conditions before opening a window. |
 | Teal | **Window open**, **Exterior door open** or **Openings in use** acknowledges the reported positions. **Humidity improving** means the measured room trend is on course to reach target. |
 | Blue | Most included rooms are on target. **No need to vent** applies when the whole-house comparison qualifies and all rooms agree. |
