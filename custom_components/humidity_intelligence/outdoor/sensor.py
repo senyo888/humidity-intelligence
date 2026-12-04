@@ -359,7 +359,9 @@ class VentilationGuidance(SensorEntity):
             status = engine.guidance_decision_status() if engine else "unavailable"
             consistent = (states["mode"].state == runtime.get("runtime_mode")
                           and states["reason"].attributes.get("display_reason") == runtime.get("runtime_display_reason"))
-            decision_pending = gate is None and paused is False and consistent and status == "pending"
+            # Both ordinary and alert cycles can temporarily await the native decision.
+            # Existing room stages may bridge that gap silently, subject to their evidence deadline.
+            decision_pending = paused is False and consistent and status == "pending"
             if status != "current" or not consistent:
                 gate = "unknown"
         if paused is not False and gate not in ("alert", "co"):

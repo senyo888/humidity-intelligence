@@ -8,6 +8,7 @@ This project follows a practical changelog format for Home Assistant and HACS us
 
 ## v2.2.0-beta.6 — V2.2 Beta 6 (unpublished candidate)
 
+- Revision 62 marks the room with a confirmed moisture alert in the ventilation panel. Other rooms keep their own window advice and temperature limits. The red logo keeps the alert in view.
 - Revision 61 lets you swipe the warming or cooling estimate at your own pace on Mobile, Tablet and the mini-card. A tap on the mini-card estimate opens the full guidance.
 - Revision 60 keeps warming and cooling estimates on one line. A long estimate scrolls automatically, pausing at each end. The full sentence is also available in the Whole house details.
 - Revision 59 shows where warming or cooling within the comfort band could improve humidity when cold or heat limits venting. The logo considers warming within 0.4 °C of the lower temperature target and cooling within 0.3 °C of the upper target. The supporting lines wrap on narrow screens.

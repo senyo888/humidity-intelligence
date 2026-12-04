@@ -629,9 +629,16 @@ def evaluate(
     rh_band = (profile.low, profile.high)
     temperature_band = list(temperature_band) if valid_temperature_band(temperature_band) else None
     selected = {k: r for k, r in rooms.items() if k not in excluded}
-    alert_rooms = _alert_room_keys(rooms, alert_sources) if gate == "alert" else set()
-    if corrective_members is not None:
-        alert_rooms = corrective_members.keys()
+    # Resolve membership before judging drying benefit. A stale alert source still
+    # belongs to its room, including when another member supplies a group reading.
+    affected = set()
+    origins = set()
+    if gate == "alert" and alert_sources:
+        inherited = {member: origin for key, room in rooms.items()
+                     for member, origin in (room.members or {key: room}).items()}
+        origins = _alert_room_keys(inherited, alert_sources)
+        affected = {key for key, room in rooms.items() if key in origins or origins.intersection(room.members)}
+    alert_rooms = affected if corrective_members is None else corrective_members.keys()
     corrective = []
     counts = Counter(
         e
@@ -712,6 +719,8 @@ def evaluate(
     temperature_holds = Counter()
     grouped_rooms = {}
     for key, room in selected.items():
+        other_alert_room = bool(affected) and key not in affected
+        room_gate = None if other_alert_room else gate
         basis = room_clocks[key]
         outdoor, out_gaps, _ = stations[basis]
         gap_action = TIMING_ACTIONS[basis]
@@ -779,7 +788,7 @@ def evaluate(
             # A confirmed moisture alert has its own room-specific drying advice below.
             temperature_risk = outdoor_temperature_risk(
                 pair.temperature.exact_celsius, outdoor.temperature.exact_celsius, temperature_band)
-            temperature_hold = not gate and status == "conditional" and temperature_risk is not None
+            temperature_hold = not room_gate and status == "conditional" and temperature_risk is not None
             if temperature_hold:
                 gap = temperature_hold_gap(temperature_risk, pair.humidity.value, rh_band[1],
                                            opening_in_use=open_here and temperature_band is not None)
@@ -798,9 +807,10 @@ def evaluate(
             evidence = moisture + " This estimate uses the reported temperature and humidity."
         if timing:
             evidence = timing_text[timing] + " " + evidence
-        missing_alert_origin = (key in alert_rooms and room.combined
-                                and not (corrective_members and corrective_members[key].issubset(reading.members)))
-        helps_alert = key in alert_rooms and not missing_alert_origin and direction == "lower" and status == "conditional"
+        origin_members = origins.intersection(room.members) or (corrective_members or {}).get(key, set())
+        missing_alert_origin = not origin_members.issubset(reading.members)
+        confirmed_origin = key in alert_rooms and (not room.combined or key in (corrective_members or {}))
+        helps_alert = confirmed_origin and not missing_alert_origin and direction == "lower" and status == "conditional"
         temperature_caution = airing_temperature_caution(pair, outdoor, temperature_band) if direction else ""
         if helps_alert:
             caution = " Keeping a window open could take humidity below target." if impact == "past" else ""
@@ -817,37 +827,38 @@ def evaluate(
                                "text": f"{instruction} in {room.label} during this alert. "
                                        f"{check}{caution} Recheck {recheck} after venting."})
         if (response_samples is not None and direction and status == "conditional"
-                and temperature_risk is None and (not gate or decision_pending)):
+                and temperature_risk is None and (not room_gate or decision_pending)):
             response_samples[key] = Evidence.from_pairs(pair, outdoor, impact == "past", reading.members)
         thermal = thermal_context(qualified_indoor, outdoor if direction else None, temperature_band)
         if qualified_indoor and temperature_band:
             thermal += " Warming and cooling estimates assume unchanged water vapour. Air conditioning can also remove moisture."
-        caption, source = CAPTIONS[gate or status], "Ventilation guidance · Indoor and outdoor moisture"
+        caption, source = CAPTIONS[room_gate or status], "Ventilation guidance · Indoor and outdoor moisture"
         if temperature_hold and not temperature_band:
             caption = airing_note
-        if gate == "alert":
+        if room_gate == "alert":
             if helps_alert:
                 airing_note = "Opening in use · Recheck humidity" if open_here else "Venting briefly may help"
             elif cause:
                 airing_note = room_gap_note(location, out_gaps or room_gaps)
             elif missing_alert_origin:
                 airing_note = "The current comparison does not cover the area with the alert"
-            elif key in alert_rooms:
-                airing_note = "Venting is unlikely to help this alert"
+            elif key in affected or key in alert_rooms:
+                airing_note = ("Humidity on target · No drying advised" if need == "in" else
+                               "Venting is unlikely to help this alert")
             else:
                 airing_note = "No confirmed venting benefit for this alert"
-        elif gate:
-            airing_note = CAPTIONS[gate]
+        elif room_gate:
+            airing_note = CAPTIONS[room_gate]
         elif cause:
             airing_note = room_gap_note(location, out_gaps or room_gaps)
             caption, source = gap_heading(location, out_gaps or room_gaps)
             if not out_gaps:
                 source += " · " + room.label
-        if temperature_caution and not temperature_hold and (not gate or helps_alert):
+        if temperature_caution and not temperature_hold and (not room_gate or helps_alert):
             airing_note += ". " + temperature_caution
             airing += " " + temperature_caution
         options, option_summary, outcomes = room_options(qualified_indoor, rh_band, temperature_band,
-                                                         airing, TEXT[gate] if gate else None)
+                                                         airing, TEXT[room_gate] if room_gate else None)
         thermal_outcome = None
         if (held_side == "cold" and need == "high"
                 and abs(pair.temperature.exact_celsius - Fraction(str(temperature_band[0]))) <= Fraction("0.4")):
@@ -855,8 +866,8 @@ def evaluate(
         elif (held_side == "hot" and need == "low"
               and abs(pair.temperature.exact_celsius - Fraction(str(temperature_band[1]))) <= Fraction("0.3")):
             thermal_outcome = outcomes.get("cooling")
-        room_reason = TEXT[gate or status]
-        if not gate and cause:
+        room_reason = TEXT[room_gate or status]
+        if not room_gate and cause:
             room_reason = evidence + " " + gap_action[cause]
         elif temperature_hold:
             room_reason = airing
@@ -875,12 +886,13 @@ def evaluate(
             "display_name": display_names[key],
             **({"reading_source": reading_source} if reading_source else {}),
             "airing_note": airing_note,
+            **({"alert_scope": "other_room" if other_alert_room else "affected_room"} if affected else {}),
             **({"humidity_position": need} if direction else {}),
             **({"temperature_hold": held_side} if held_side else {}),
             **({"thermal_outcome": thermal_outcome} if thermal_outcome in ("fit", "closer") else {}),
             **({"temperature_target_needed": True} if temperature_hold and not temperature_band else {}),
             **({"timing_details": clock_notes} if clock_notes else {}),
-            "status": "priority" if gate in ("alert", "user_paused") else gate or status, "cause": gate or cause,
+            "status": "priority" if room_gate in ("alert", "user_paused") else room_gate or status, "cause": room_gate or cause,
             "caption": caption, "source": source,
             "reason": room_reason,
             "evidence": evidence, "observed_indoor": reading.observed,
@@ -967,7 +979,7 @@ def evaluate(
             frozenset({"lower"}): "Outdoor air holds less moisture than the air in each room. Whether that helps depends on the room’s humidity.",
             frozenset({"higher"}): "Outdoor air holds more moisture than the air in each room. Whether that helps depends on the room’s humidity.",
         }.get(frozenset(directions), "The moisture difference depends on the room.")
-    if whole and temperature_holds:
+    if not gate and whole and temperature_holds:
         all_held = sum(temperature_holds.values()) == len(results)
         if all_held and not temperature_band:
             caption = "Temperature target unavailable"

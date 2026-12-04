@@ -123,7 +123,7 @@ an air-quality response, Manual and Alert-only. You decide
 whether to open a window. Manual keeps its usual equipment controls. Alert-only
 needs no Manual switch. Automated air control can run configured humidifiers, dehumidifiers, extractor fans and air purifiers.
 During a moisture alert, the panel can suggest briefly opening a window in the
-affected room when its fresh measurements support drying. The logo stays red.
+affected room when its fresh measurements show that drying would bring high humidity towards target. The logo stays red. The room table labels the affected room **Moisture alert**. Other rooms keep their own window advice, including temperature limits and opening contacts. An alert in one room can therefore appear alongside **Already in target** or **Outdoor air is too cold** in another. If HI cannot identify the alert source, it withholds opening prompts. An affected room already within its humidity target gets no drying recommendation based on drier outdoor air alone.
 Open **Compare room options** for the room’s venting assessment. When a reading
 is missing or old, the room names it. If readings are inconclusive, open
 **Calculation and sample evidence** to check their timing. Check outdoor air

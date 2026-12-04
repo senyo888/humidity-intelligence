@@ -1,12 +1,12 @@
 /* Embedded in the enabled V2 layout. The sensor owns every advisory decision. */
-const tag = 'hi-ventilation-header-v35';
+const tag = 'hi-ventilation-header-v36';
 if (!customElements.get(tag)) {
   __HI_HISTORY__
   customElements.define(tag, class extends HTMLElement {
     // button-card recompiles the outer expression on each update. Keep the Lit
     // template site stable so a live observation preserves the open room dialog.
     static view(hass, feed, mode) {
-      return html`<hi-ventilation-header-v35 data-hi-dashboard .connection=${hass.connection} .frame=${{hass,feed,mode}}></hi-ventilation-header-v35>`;
+      return html`<hi-ventilation-header-v36 data-hi-dashboard .connection=${hass.connection} .frame=${{hass,feed,mode}}></hi-ventilation-header-v36>`;
     }
     get effortView() { return "full"; }
     get targetRangeLabel() {
@@ -386,21 +386,23 @@ if (!customElements.get(tag)) {
       const nativeCaption = this.alertMode === 'co_emergency' ? 'CO emergency active' : 'HI alert active';
       const nativeReason = this.alertMode === 'co_emergency' ? 'Follow the CO alert in Current Air Control.' :
         'See Current Air Control for HI’s response to this alert.';
+      const co = this.alertMode === 'co_emergency' || data?.status === 'co';
+      const moistureAdvice = !co && this.paused === false && data?.status === 'priority' && data.cause === 'alert';
+      const affectedRoom = moistureAdvice && room?.alert_scope === 'affected_room';
       const houseCaption = data?.house_caption || data?.caption;
       const caption = room?.window_headline || room?.caption || houseCaption || (this.alertMode ? nativeCaption : 'Ventilation guidance unavailable');
-      f.scope.textContent = name + ' · ' + caption;
+      f.scope.textContent = name + ' · ' + (affectedRoom ? 'Moisture alert' : caption);
       f.reason.textContent = (!room && data?.house_note) || scope?.reason || (this.alertMode ? nativeReason :
         'The ventilation guidance sensor is unavailable. Check its connection to Home Assistant.');
       f.thermalAdvice.textContent = room ? '' : this.thermalText.textContent;
       f.thermalAdvice.hidden = !f.thermalAdvice.textContent;
-      const co = this.alertMode === 'co_emergency' || data?.status === 'co';
-      const moistureAdvice = !co && this.paused === false && data?.status === 'priority' && data.cause === 'alert';
+      const otherRoom = moistureAdvice && room?.alert_scope === 'other_room';
       const corrective = moistureAdvice ? data.alert_airing : null;
       const advice = room ? corrective?.rooms?.find(row => row.key === room.key)?.text : corrective?.text;
       let correction = advice || '';
       const needsOpening = row => row.status === 'conditional' &&
         !['watching','improving'].includes(row.window_action);
-      const routine = data && !this.alertMode && !this.paused && !['priority','unknown','manual','co'].includes(data.status);
+      const routine = otherRoom || (data && !this.alertMode && !this.paused && !['priority','unknown','manual','co'].includes(data.status));
       if (routine && room?.window_message) {
         correction = room.window_message;
         if (needsOpening(room)) correction += ' Check outdoor air quality and rain first.';
@@ -485,6 +487,9 @@ if (!customElements.get(tag)) {
           cell.dataset.reading = '';
           if (cell.textContent === '—') cell.setAttribute('aria-label','Unavailable');
         }
+        if (moistureAdvice && row.alert_scope === 'affected_room') {
+          const tag = document.createElement('small'); tag.textContent = 'Moisture alert'; tr.cells[0].append(tag);
+        }
         if (!row.indoor && pair?.some(numerical)) {
           const tag = document.createElement('small'); tag.textContent = 'Last reported'; tr.cells[0].append(tag);
         }
@@ -536,14 +541,14 @@ if (!customElements.get(tag)) {
       const particle = numerical(pm?.value) ? ' · ' + format.format(pm.value) + ' µg/m³ reported'
         : pm?.configured ? ' · reading unavailable' : ' · unmonitored';
       f.airQuality.textContent = 'Indoor particles (PM2.5)' + particle + '. Outdoor particles and rain at openings are unmonitored.';
-      const gated = this.paused || this.alertMode || moistureAdvice || ['manual','co','priority','unknown'].includes(scope?.status);
+      const gated = !otherRoom && (this.paused || this.alertMode || moistureAdvice || ['manual','co','priority','unknown'].includes(scope?.status));
       f.optionsVerdict.textContent = !gated && room?.option_summary || '';
       f.optionsVerdict.hidden = !f.optionsVerdict.textContent;
       let optionsNote;
       if (co) optionsNote = 'Follow the CO emergency alert in Current Air Control.';
       else if (this.paused) optionsNote = 'Ventilation advice is paused. Hold the logo to resume.';
-      else if (moistureAdvice) {
-        if (!room) optionsNote = 'Choose a room to see whether venting could help with the alert.';
+      else if (moistureAdvice && !otherRoom) {
+        if (!room) optionsNote = 'Choose a room to see its window advice during the alert.';
         else if (advice) optionsNote = room.airing_note || 'Brief venting may help lower humidity here.';
         else if (room.airing_note && room.airing_note !== room.caption) optionsNote = room.airing_note;
         else optionsNote = (!room.direction && room.evidence) || 'HI hasn’t confirmed that venting would help this room during the alert.';

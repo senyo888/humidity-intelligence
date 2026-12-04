@@ -186,7 +186,7 @@ class WindowResponse:
             row.update(window_action=action, window_headline=headline, window_message=message)
         self.stages = active
         responses = [r for r in result["rooms"] if r.get("window_headline")]
-        if responses and result["whole_house_qualified"] and len(responses) == len(result["rooms"]):
+        if responses and result.get("cause") != "alert" and result["whole_house_qualified"] and len(responses) == len(result["rooms"]):
             result["house_caption"] = shared_opening_headline(responses)
             result["house_note"] = ("Each room has an opening in use. "
                                     "Check each room for its current window advice.")
