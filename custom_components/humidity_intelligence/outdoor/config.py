@@ -150,7 +150,7 @@ class VentilationGuidanceEditor(OpeningEditor):
         advanced_fields[vol.Optional(EFFORT_VIEWS, default=advanced[EFFORT_VIEWS])] = selector.SelectSelector(
             selector.SelectSelectorConfig(multiple=True, options=[
                 {"value": "full", "label": "Full Mobile and Tablet cards"},
-                {"value": "mini", "label": "Ventilation mini-card"},
+                {"value": "mini", "label": "HI Ventilation Guidance (compact)"},
             ]))
         if choices:
             advanced_fields[vol.Optional(EXCLUDED, default=advanced[EXCLUDED])] = selector.SelectSelector(

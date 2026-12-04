@@ -323,11 +323,15 @@ def _room_scope(rows):
     return f"{len(rows)} rooms"
 
 
+def _name_includes_room(name, room):
+    # "Garden" alone does not identify "Den".
+    return re.search(rf"(?<!\w){re.escape(room)}(?!\w)", name, re.IGNORECASE) is not None
+
+
 def _alert_opening_action(room, openings, open_here):
     """Name only a verified opening in the room where brief venting can help."""
     def room_suffix(name):
-        # A contact can already name its room. "Garden" alone does not identify "Den".
-        return "" if re.search(rf"(?<!\w){re.escape(room)}(?!\w)", name, re.IGNORECASE) else f" · {room}"
+        return "" if _name_includes_room(name, room) else f" · {room}"
 
     reported_open = [o for o in openings if o["position"] == "open_confirmed"]
     if open_here:
@@ -412,6 +416,57 @@ def _majority_logo(verdict, matches, result):
     return tone, headline, detail, thermal
 
 
+def _closing_name(name):
+    """Use the mapped contact name naturally in a sentence."""
+    common = {"The", "My", "Our", "Your", "Front", "Back", "Side", "Upper", "Lower", "Patio", "Garden",
+              "Exterior", "Kitchen", "Bathroom", "Bedroom", "Window", "Door", "East", "West", "North", "South"}
+    label = " ".join(word.lower() if word in common else word for word in name.split())
+    first = label.partition(" ")[0]
+    if first.casefold() in {"the", "my", "our", "your"} or first.endswith(("’s", "'s")):
+        return label
+    return f"the {label}"
+
+
+def _closing_reason(row):
+    if row.get("temperature_hold"):
+        return row["airing_note"]
+    if row["direction"] == "lower":
+        return ("Venting could push humidity below target" if row["humidity_position"] == "in"
+                else "Venting could dry the room further")
+    return ("Venting could push humidity above target" if row["humidity_position"] == "in"
+            else "Venting could raise humidity further")
+
+
+def _closing_logo(closing):
+    rooms = {row["key"]: row for row, _ in closing}
+    names = [_closing_name(opening["name"]) for _, opening in closing]
+    if len(names) == 1:
+        row, opening = closing[0]
+        room = _room_scope([row])
+        detail = _closing_reason(row)
+        if not _name_includes_room(opening["name"], room):
+            detail += f" · {room}"
+        return f"Consider closing {names[0]}", detail
+    named_pair = len(names) == 2 and names[0].casefold() != names[1].casefold()
+    if named_pair:
+        headline = f"Consider closing {names[0]} and {names[1]}"
+    else:
+        headline = f"Consider closing {len(names)} openings"
+    parts = []
+    for key, row in rooms.items():
+        room = _room_scope([row])
+        labels = [o["name"] for r, o in closing if r["key"] == key]
+        reason = _closing_reason(row)
+        if len(rooms) > 1:
+            reason = f"{room} · {reason}"
+        elif not all(_name_includes_room(label, room) for label in labels):
+            reason += f" · {room}"
+        if not named_pair or len(rooms) > 1:
+            reason += f" ({', '.join(labels)})"
+        parts.append(reason)
+    return headline, " / ".join(parts)
+
+
 def logo_presentation(result):
     """Summarize included guidance rooms while preserving the separate house verdict."""
     status = result["status"]
@@ -430,14 +485,8 @@ def logo_presentation(result):
         closing = [(row, opening) for row in qualified if row.get("window_action") == "consider_closing"
                    for opening in row["openings"] if opening["position"] == "open_confirmed"]
         if closing:
-            tone, headline = "rust", "Consider closing"
-            if len(closing) == 1:
-                row, opening = closing[0]
-                detail = f"{opening['name']} · {_room_scope([row])}"
-            else:
-                count = len({row["key"] for row, _ in closing})
-                scope = _room_scope([closing[0][0]]) if count == 1 else f"{count} rooms"
-                detail = f"{len(closing)} openings · {scope}"
+            tone = "rust"
+            headline, detail = _closing_logo(closing)
         elif qualified:
             groups = {}
             for row in qualified:

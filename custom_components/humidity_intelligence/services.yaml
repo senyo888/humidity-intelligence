@@ -149,7 +149,7 @@ dump_cards:
         text: {}
     layout:
       name: Layout (optional)
-      description: Omit to export all cached layouts, or choose v2_mobile, v2_tablet, ventilation_mini, v1_mobile, or view_cards_button. Enable ventilation guidance to export ventilation_mini. Use v2_mobile for new mobile dashboards.
+      description: Omit to export all cached layouts, or choose v2_mobile, v2_tablet, ventilation_mini, v1_mobile, or view_cards_button. Enable ventilation guidance to export the compact HI Ventilation Guidance card as ventilation_mini. Use v2_mobile for new mobile dashboards.
       selector:
         text: {}
 create_dashboard:
@@ -195,7 +195,7 @@ view_cards:
         text: {}
     layout:
       name: Layout (optional)
-      description: Choose v2_mobile, v2_tablet, ventilation_mini, v1_mobile, or view_cards_button. Enable ventilation guidance to export ventilation_mini. Use v2_mobile for new mobile dashboards.
+      description: Choose v2_mobile, v2_tablet, ventilation_mini, v1_mobile, or view_cards_button. Enable ventilation guidance to export the compact HI Ventilation Guidance card as ventilation_mini. Use v2_mobile for new mobile dashboards.
       selector:
         text: {}
 purge_files:

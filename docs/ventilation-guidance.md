@@ -53,9 +53,9 @@ centre ring lights up when the plotted indoor reading is within both active targ
 readings come from HI's native house averages. The room selector retains eligible
 rooms if a different room loses its readings.
 
-The Mobile and Tablet panels use the slate-blue HI dashboard palette. The target graph uses a solid blue indoor marker and a grey or amber outdoor ring. The mini-card and its dialogs keep their teal palette.
+The Mobile and Tablet panels use the slate-blue HI dashboard palette. The target graph uses a solid blue indoor marker and a grey or amber outdoor ring. The compact **HI Ventilation Guidance** card and its dialogs use the teal palette.
 
-An active HI alert keeps the logo red. When ordinary guidance is available, a confirmed open window or exterior door with adverse room advice takes precedence. **Consider closing** identifies the opening or gives a count when several are open.
+An active HI alert keeps the logo red. When ordinary guidance is available, a confirmed open window or exterior door with adverse room advice takes precedence. The headline names the open contact, such as **Consider closing the garden door**. The second line explains why, such as **Outdoor air is too cold** or **Venting could raise humidity further**. Swipe a long headline or reason to read it in full. When several rooms are affected, the reason identifies each room. Revision 63 cards can shorten the headline. Re-export the card at revision 64 to scroll the full opening name.
 
 Otherwise, the logo shows the response shared by more than half the included guidance rooms. A combined space counts once. A room waiting for fresh or aligned readings remains in the total. For example, if eight of nine rooms are too cool to vent and their humidity is high, the logo can show **Cold limits venting** and **8 of 9 rooms above target**. If the remaining room can benefit from opening a window, the second line shows its window advice.
 
@@ -81,7 +81,7 @@ If you pause during an alert, the card explains that the logo stays red until
 the alert clears.
 
 Tap the round graph to open the indoor target and its key on their own. Closing
-this view returns to the same room on the full page. On the ventilation mini-card,
+this view returns to the same room on the full page. On the compact **HI Ventilation Guidance** card,
 tap the logo for the compact whole-house graph or tap the rest of the card for
 full guidance. A solid grey outdoor ring and the **Last reported** label show the
 latest available outdoor temperature and humidity while the pair is waiting to qualify.

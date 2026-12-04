@@ -8,6 +8,8 @@ This project follows a practical changelog format for Home Assistant and HACS us
 
 ## v2.2.0-beta.6 — V2.2 Beta 6 (unpublished candidate)
 
+- The four top-row summaries show the active humidity target, explain the condensation and mould estimates, and express seven-day drift in percentage points. The full and graph-only guidance panels have centred close icons.
+- Revision 64 names the open window or exterior door in the closing headline. The next line gives the reason. Long names and reasons support manual scrolling. The compact card is named **HI Ventilation Guidance**. Its logo opens the graph and its body opens the full guidance panel.
 - Revision 63 puts the opening action first beneath an active moisture alert. An open window or exterior door shows a reminder to recheck humidity before closing it. The reason field carries the humidity reading.
 - Revision 62 marks the room with a confirmed moisture alert in the ventilation panel. Other rooms keep their own window advice and temperature limits. The red logo keeps the alert in view.
 - Revision 61 lets you swipe the warming or cooling estimate at your own pace on Mobile, Tablet and the mini-card. A tap on the mini-card estimate opens the full guidance.

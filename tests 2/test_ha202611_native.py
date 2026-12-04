@@ -1424,6 +1424,50 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual((result["status"], result["cause"]), ("priority", "alert"))
                 self.assertTrue(all(row["status"] == "priority" for row in result["rooms"]))
 
+    async def test_closing_reason_uses_the_open_contacts_own_room_comparison(self):
+        model = importlib.import_module(PACKAGE + ".outdoor.model")
+        response = importlib.import_module(PACKAGE + ".outdoor.response").WindowResponse()
+        self.assertEqual(model._closing_name("The Front Door"), "the front door")
+        self.assertEqual(model._closing_name("Bathroom Window"), "the bathroom window")
+        self.assertEqual(model._closing_name("Robin’s West Window"), "Robin’s west window")
+        rooms = (("Studio", 22, 46), ("Loft", 22, 65))
+        _, states, compare = self.guidance_fixture(rooms, outside=(22, 30))
+        keys = {row["display_name"]: row["key"] for row in compare()[0]["rooms"]}
+        window = {"kind":"window", "name":"Studio window", "position":"open_confirmed"}
+        door = {"kind":"door", "name":"Patio door", "position":"open_confirmed"}
+        contacts = {keys["Studio"]: [window], keys["Loft"]: [door]}
+
+        def face():
+            data, _ = compare(room_openings=contacts, temperature_band=(20, 24))
+            for row in data["rooms"]:
+                row["openings"] = contacts[row["key"]]
+            response.update(data, {}, 1001)
+            logo = model.logo_presentation(data)
+            return logo["logo_headline"], logo["logo_detail"]
+
+        self.assertEqual(face(), ("Consider closing the Studio window", "Venting could dry the room further"))
+        states["sensor.example_outside_humidity"].state = "80"
+        self.assertEqual(face(), ("Consider closing the patio door", "Venting could raise humidity further · Loft"))
+        states["sensor.example_Studio_humidity"].state = "55"
+        headline, detail = face()
+        self.assertIn("the Studio window", headline)
+        self.assertIn("the patio door", headline)
+        self.assertIn("Studio · Venting could push humidity above target", detail)
+        self.assertIn("Loft · Venting could raise humidity further", detail)
+        contacts[keys["Studio"]][0] = dict(window, name="Patio door", kind="door")
+        headline, detail = face()
+        self.assertEqual(headline, "Consider closing 2 openings")
+        self.assertIn("Loft · Venting could raise humidity further (Patio door)", detail)
+        contacts[keys["Loft"]][0] = dict(door, position="unavailable")
+        contacts[keys["Studio"]].append(dict(window, name="Side window"))
+        self.assertEqual(face(), ("Consider closing the patio door and the side window",
+                                  "Venting could push humidity above target · Studio"))
+        contacts[keys["Studio"]].append(dict(door, name="Front door"))
+        self.assertEqual(face(), ("Consider closing 3 openings",
+                                  "Venting could push humidity above target · Studio (Patio door, Side window, Front door)"))
+        states["sensor.example_outside_humidity"].attributes["sampled_at"] = 1
+        self.assertNotIn("Consider closing", face()[0])
+
     async def test_dominant_room_logo_scopes_temperature_holds_and_open_contacts(self):
         model = importlib.import_module(PACKAGE + ".outdoor.model")
         response = importlib.import_module(PACKAGE + ".outdoor.response").WindowResponse()
@@ -1456,7 +1500,7 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
             {"name": "Side window", "kind": "window", "position": "unavailable"},
         ]
         response.update(data, {}, 1001)
-        self.assertEqual(face(data), ("rust", "Consider closing", "Garden door · room0"))
+        self.assertEqual(face(data), ("rust", "Consider closing the garden door", "Outdoor air is too cold · room0"))
         self.assertNotIn("logo_thermal_detail", model.logo_presentation(data))
         self.assertEqual(row["window_action"], "consider_closing")
         for gate, expected in (("alert", "red"), ("co", "red"), ("user_paused", "purple"), ("unknown", "grey")):

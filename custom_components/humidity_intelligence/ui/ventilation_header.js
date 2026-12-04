@@ -1,12 +1,12 @@
 /* Embedded in the enabled V2 layout. The sensor owns every advisory decision. */
-const tag = 'hi-ventilation-header-v37';
+const tag = 'hi-ventilation-header-v38';
 if (!customElements.get(tag)) {
   __HI_HISTORY__
   customElements.define(tag, class extends HTMLElement {
     // button-card recompiles the outer expression on each update. Keep the Lit
     // template site stable so a live observation preserves the open room dialog.
     static view(hass, feed, mode) {
-      return html`<hi-ventilation-header-v37 data-hi-dashboard .connection=${hass.connection} .frame=${{hass,feed,mode}}></hi-ventilation-header-v37>`;
+      return html`<hi-ventilation-header-v38 data-hi-dashboard .connection=${hass.connection} .frame=${{hass,feed,mode}}></hi-ventilation-header-v38>`;
     }
     get effortView() { return "full"; }
     get targetRangeLabel() {
@@ -45,6 +45,7 @@ if (!customElements.get(tag)) {
       };
       this.logo = root.querySelector('#logo');
       this.adviceLines = [...root.querySelectorAll('.advice-line')];
+      this.captionLine = root.querySelector('#caption');
       this.sourceLine = root.querySelector('#source');
       this.thermalLine = root.querySelector('#thermal');
       this.adviceResize = new ResizeObserver(() => {
@@ -61,7 +62,10 @@ if (!customElements.get(tag)) {
         });
       }
       // WebKit may retain :focus-visible after a touch-opened modal restores focus.
-      this.clearPointerFocus = () => this.logo.removeAttribute('data-pointer-focus');
+      this.clearPointerFocus = () => {
+        this.logo.removeAttribute('data-pointer-focus');
+        this.owner?.host?.removeAttribute('data-hi-chip-pointer');
+      };
       root.addEventListener('pointerdown', () => this.logo.setAttribute('data-pointer-focus', ''));
       this.dialog = root.querySelector('dialog');
       this.fields = Object.fromEntries([...root.querySelectorAll('[data-field]')].map(el => [el.dataset.field, el]));
@@ -142,6 +146,7 @@ if (!customElements.get(tag)) {
         const target = e.composedPath().includes(this.logo) ? this.logo : this.chipFrom(e);
         if (!target) return;
         this.skipLogoClick = false;
+        if (target !== this.logo) this.owner.host?.setAttribute('data-hi-chip-pointer','');
         this.press = {target, id:e.pointerId, x:e.clientX, y:e.clientY, start:performance.now(), paused:this.paused};
         target.setAttribute('data-hi-pressed','');
       };
@@ -272,6 +277,7 @@ if (!customElements.get(tag)) {
       clearTimeout(this.noticeTimer);
       clearTimeout(this.pendingPause?.timer);
       this.pendingPause = null;
+      this.owner.host?.removeAttribute('data-hi-chip-pointer');
       this.owner.removeEventListener('pointerdown', this.beginPress, true);
       window.removeEventListener('pointermove', this.movePress, true);
       window.removeEventListener('pointerdown', this.secondPointer, true);
@@ -356,10 +362,9 @@ if (!customElements.get(tag)) {
       if (detail === 'Check Current Air Control') detail = '';
       const thermalDetail = tone === 'rust' ? value?.logo_thermal_detail || '' : '';
       this.logo.setAttribute('aria-label',[this.logoActionLabel, headline, detail, thermalDetail].filter(Boolean).join('. '));
-      this.logo.title = this.pauseFeed ? 'Tap for details. Hold to ' + (this.paused ? 'resume' : 'pause') + ' ventilation advice.' : 'Open ventilation guidance';
+      this.logo.title = this.logoActionLabel + (this.pauseFeed ? '. Hold to ' + (this.paused ? 'resume' : 'pause') + ' ventilation advice.' : '');
       this.syncPauseButton();
-      const caption = this.shadowRoot.querySelector('#caption');
-      caption.textContent = headline;
+      this.setAdviceLine(this.captionLine, headline);
       const action = value?.alert_airing;
       const sourceKey = detail === action?.detail ? JSON.stringify(action.rooms?.map(row => [row.key, row.action]) || detail) : detail;
       this.setAdviceLine(this.sourceLine, detail, sourceKey);

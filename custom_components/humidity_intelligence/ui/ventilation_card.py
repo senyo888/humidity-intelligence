@@ -100,6 +100,7 @@ def render(source: str, feed_id: str, binding: str) -> str:
         #card .cv-chip::after { content:""; position:absolute; inset:0; pointer-events:none; border-radius:inherit; background:radial-gradient(ellipse at center, #fff5, transparent 85%); opacity:0; transition:opacity 140ms ease-out; }
         #card .cv-chip:is(:active,[data-hi-pressed])::after { opacity:1; transition:none; }
         #card .cv-chip:focus-visible { outline:2px solid #e2e8f0; outline-offset:-2px; }
+        :host([data-hi-chip-pointer]) #card .cv-chip:focus-visible { outline:none; }
         #card #status .cv-chip:first-child:is(:active,:focus,[data-hi-pressed]) { outline:2px solid #38bdf8; outline-offset:-2px; }
         @media (prefers-reduced-motion:reduce) { #card .cv-chip::after { transition:none; } }
 """)

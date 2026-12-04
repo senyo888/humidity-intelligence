@@ -33,18 +33,14 @@ const baseline = overrides => ({
   ...overrides,
 });
 function render(state = 'unknown', attrs = baseline()) {
-  const results = views.map(fn => {
-    const result = fn({ state, attributes: attrs });
-    // V1 keeps its approved copy; V2 uses positive phrasing with the same status.
-    const legacyCopy = {
-      'The Statistics helper is waiting for a usable value.': 'The Statistics helper has no usable value yet.',
-      'The Statistics helper needs a numeric mean to calculate drift.': 'The Statistics helper is not reporting a numeric mean.',
-      'Drift and baseline progress are awaiting valid evidence.': 'Drift is unavailable. Baseline progress cannot be confirmed.',
-    };
-    return {...result, detail: legacyCopy[result.detail] || result.detail};
-  });
-  results.forEach(v => assert.deepEqual(v, results[0]));
-  return results[0];
+  const results = views.map(fn => fn({ state, attributes: attrs }));
+  // V1 retains its previous wording and units. All six surfaces must agree about
+  // readiness, progress and whether the drift is positive, negative or zero.
+  const status = ({kind, progress, text}) => ({kind, progress, text:kind === 'ready' ? parseFloat(text) : text});
+  results.forEach(view => assert.deepEqual(status(view), status(results[0])));
+  assert.deepEqual(results[0], results[3], 'V1 gallery matches its template');
+  for (const i of [2, 4, 5]) assert.deepEqual(results[i], results[1], 'V2 copies match');
+  return results[1];
 }
 
 test('all layouts retain drift calculation and V2 presentation matches its gallery mirrors', () => {
@@ -59,10 +55,11 @@ test('all layouts retain drift calculation and V2 presentation matches its galle
 });
 
 test('ready positive, negative and zero preserve signed drift semantics', () => {
-  for (const [raw, text] of [['2.3', '+2.3%'], ['-2.3', '-2.3%'], ['0', '0.0%']]) {
+  for (const [raw, text] of [['2.3', '+2.3 pp'], ['-2.3', '-2.3 pp'], ['0', '0.0 pp']]) {
     const view = render(raw, {});
     assert.equal(view.kind, 'ready'); assert.equal(view.text, text);
     states.forEach(fn => assert.equal(fn({ hi_drift: view }), text));
+    assert.match(view.detail, Number(raw) > 0 ? /above/ : Number(raw) < 0 ? /below/ : /matches/);
     assert.equal(view.progress, undefined);
   }
 });
@@ -75,7 +72,7 @@ test('baseline is floored progress toward the reported requirement, never a buck
     details.forEach(fn => {
       const html = fn({ hi_drift: view });
       assert.match(html, new RegExp(`value="${expected}"`));
-      assert.match(html, /Baseline progress measures Statistics time coverage|Progress follows the Statistics helper’s time coverage/);
+      assert.match(html, /Baseline progress measures Statistics time coverage|Progress measures how much time the Statistics helper’s readings cover/);
       assert.doesNotMatch(html, /Collecting|Baseline progress: 100%/);
     });
   }

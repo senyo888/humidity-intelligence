@@ -1,9 +1,9 @@
 // The compact card shares the guidance observer, gestures and dialogs with both V2 layouts.
-const miniTag = 'hi-ventilation-mini-v37';
+const miniTag = 'hi-ventilation-mini-v38';
 if (!customElements.get(miniTag)) {
   customElements.define(miniTag, class extends customElements.get(tag) {
     static view(hass, feed, mode) {
-      return html`<hi-ventilation-mini-v37 .connection=${hass.connection} .frame=${{hass,feed,mode}}></hi-ventilation-mini-v37>`;
+      return html`<hi-ventilation-mini-v38 .connection=${hass.connection} .frame=${{hass,feed,mode}}></hi-ventilation-mini-v38>`;
     }
     get effortView() { return 'mini'; }
     get logoActionLabel() { return 'Open whole-house indoor target graph'; }
@@ -27,9 +27,11 @@ if (!customElements.get(miniTag)) {
         #logo { position:relative; z-index:1; grid-column:1; grid-row:1 / span 2; width:100%; height:auto; aspect-ratio:1; }
         .face-lines { grid-column:2; min-width:0; z-index:1; pointer-events:none; }
         .face { margin:0; }
+        .hi-mini-title { margin:0 0 3px; font-size:12px; font-weight:600; color:var(--sub); }
         #caption { color:var(--ink); font-size:clamp(15px,2.5vw,18px); font-weight:600; letter-spacing:-.025em; line-height:1.25; }
         #source { color:var(--sub); font-size:13px; line-height:1.35; }
         .advice-line { cursor:pointer; }
+        .face-lines .advice-line:not([tabindex]) { pointer-events:none; }
         #thermal { margin:.28em 0 0; padding:0; font-size:13px; }
         .face-lines #target { display:none; }
         .hi-mini-readings { grid-column:2; display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,130px),1fr));
@@ -40,6 +42,10 @@ if (!customElements.get(miniTag)) {
         .hi-mini-readings span { color:var(--ink); font-size:13px; font-variant-numeric:tabular-nums; }
       `;
       root.append(style);
+      const title = document.createElement('div');
+      title.className = 'hi-mini-title';
+      title.textContent = 'HI Ventilation Guidance';
+      root.querySelector('.face-lines').prepend(title);
       const openFull = document.createElement('button');
       openFull.type = 'button';
       openFull.className = 'hi-mini-full';

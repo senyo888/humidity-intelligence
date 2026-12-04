@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 
-async function tapVisibleCentre(page, opener) {
+async function tapVisibleControl(page, opener) {
   const button = await opener.elementHandle();
   try {
     await button.evaluate(el => el.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'}));
@@ -9,7 +9,9 @@ async function tapVisibleCentre(page, opener) {
     const point = await page.waitForFunction(el => {
       const box = el.getBoundingClientRect();
       if (!el.isConnected || el.disabled || !box.width || !box.height) return false;
-      const x = box.left + box.width / 2, y = box.top + box.height / 2;
+      const x = box.left + box.width / 2;
+      // The centre of the mini card can contain an independently swipeable advice line.
+      const y = box.top + (el.classList.contains('hi-mini-full') ? 8 : box.height / 2);
       let hit = document.elementFromPoint(x, y);
       while (hit && hit !== el && !el.contains(hit) && hit.shadowRoot) {
         const child = hit.shadowRoot.elementFromPoint(x, y);
@@ -27,8 +29,8 @@ async function tapVisibleCentre(page, opener) {
 }
 
 export async function checkVentilationSafeArea(page, open) {
-  const header = page.locator('hi-ventilation-header-v37');
-  const mini = page.locator('hi-ventilation-mini-v37');
+  const header = page.locator('hi-ventilation-header-v38');
+  const mini = page.locator('hi-ventilation-mini-v38');
   // Desktop WebKit has no camera cutout. Inject the corresponding HA host
   // insets, including an asymmetric landscape where only one edge is obscured.
   const profiles = [
@@ -53,7 +55,7 @@ export async function checkVentilationSafeArea(page, open) {
       }, {top,right,bottom,left});
       const opener = host.locator(trigger);
       try {
-        await tapVisibleCentre(page, opener);
+        await tapVisibleControl(page, opener);
       } catch (error) {
         throw new Error(`${width}×${height} ${layout} ${trigger}: ${error.message}`, {cause:error});
       }
@@ -69,12 +71,17 @@ export async function checkVentilationSafeArea(page, open) {
             if (paint.content === 'none' || Math.abs(box.left+parseFloat(paint.left)-panel.left-1)>1 ||
                 Math.abs(box.right-parseFloat(paint.right)-panel.right+1)>1) throw Error('Title bar fails to meet its panel edges');
           }
-          return {dialog:bounds(el),close:bounds(el.querySelector(buttonId)),overflow:el.scrollWidth - el.clientWidth};
+          const button = el.querySelector(buttonId);
+          const box = bounds(button), mark = bounds(button.querySelector('svg'));
+          const delta = Math.max(Math.abs(box.x + box.width/2 - mark.x - mark.width/2),
+                                 Math.abs(box.y + box.height/2 - mark.y - mark.height/2));
+          return {dialog:bounds(el),close:box,delta,overflow:el.scrollWidth - el.clientWidth};
         }, {buttonId,scroll});
         for (const rect of [boxes.dialog, boxes.close]) {
           assert.ok(rect.x >= left && rect.y >= top && rect.right <= width-right+1 && rect.bottom <= height-bottom+1,
             JSON.stringify({width,height,scroll,buttonId,rect}));
         }
+        assert.ok(boxes.delta <= .5, 'Close mark is centred in its circular button');
         assert.ok(boxes.overflow <= 1, 'No horizontal scroll needed to reach the close control');
         assert.ok(boxes.close.width >= 44 && boxes.close.height >= 44);
         if (scroll) await page.touchscreen.tap(boxes.close.x + boxes.close.width/2, boxes.close.y + boxes.close.height/2);

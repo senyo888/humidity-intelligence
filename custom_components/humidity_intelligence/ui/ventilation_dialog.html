@@ -31,7 +31,7 @@
   .face-lines { container-type:inline-size; }
   :host([data-hi-dashboard]) .face-lines { padding-bottom:8px; }
   .face { margin:.22em 0; overflow-wrap:anywhere; }
-  #caption { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #caption { display:block; }
   .secondary { font-size:.85em; color:var(--secondary-text-color,inherit); }
 
   #thermal { margin:.32em .25em; font-size:.85em; font-weight:500; line-height:1.35; }
@@ -81,7 +81,7 @@
   .hi-window h3 { margin:0; font-size:15px; letter-spacing:-.012em; }
   dialog button, dialog select { color:inherit; font:inherit; cursor:pointer; }
   dialog :focus-visible { outline:2px solid var(--aqua); outline-offset:2px; }
-  #close { flex:none; background:transparent; border:0; border-radius:50%; width:44px; height:44px; font-size:26px; color:var(--sub); }
+  #close { flex:none; }
   .hi-location { margin:4px 0 7px; }
   .hi-location select { max-width:100%; padding:6px; min-height:36px; background:#1b343f; border:1px solid #46636d; border-radius:10px; }
   .hi-airing-callout { margin:0 0 10px; padding:5px 0 9px; border-bottom:1px solid var(--seam); }
@@ -205,8 +205,13 @@
   .hi-quick-content { grid-area:1/1; min-width:0; padding-top:22px; }
   .hi-quick .hi-zoom { display:none; }
   .hi-quick .hi-pair { border-bottom:0; }
-  .hi-close-quick { grid-area:1/1; place-self:start end; position:sticky; top:4px; z-index:1; width:44px; height:44px; background:#192e3a; border:0; color:var(--sub); border-radius:50%; font-size:24px; }
-  #close,.hi-close-quick { display:grid; place-items:center; padding:0; touch-action:manipulation; }
+  .hi-close-quick { grid-area:1/1; place-self:start end; position:sticky; top:4px; z-index:1; }
+  #close,.hi-close-quick {
+    display:grid; place-items:center; box-sizing:border-box; width:44px; height:44px;
+    padding:0; border:1px solid var(--seam); border-radius:50%; background:#192e3a;
+    color:var(--ink); cursor:pointer; touch-action:manipulation;
+  }
+  :is(#close,.hi-close-quick) svg { display:block; pointer-events:none; }
   .hi-trends { border-top:1px solid var(--seam); margin-top:6px; }
   .hi-trends summary { padding:5px 0; font-weight:550; }
   .hi-trends section { margin-top:8px; padding:14px clamp(8px,2vw,16px); background:linear-gradient(153deg,#213e48,#122833 77%); border:1px solid var(--seam); border-radius:15px; }
@@ -239,7 +244,7 @@
     background:var(--hi-window-fill); border-color:#475569;
     box-shadow:inset 0 1px 0 #e0f2fe16;
   }
-  :host([data-hi-dashboard]) :is(.hi-location select,.hi-pause-button,#hi-gauges,.hi-close-quick) {
+  :host([data-hi-dashboard]) :is(.hi-location select,.hi-pause-button,#hi-gauges,#close,.hi-close-quick) {
     background:#1d2d43; border-color:#425571;
   }
   :host([data-hi-dashboard]) .hi-trends section { background:linear-gradient(150deg,#1c3048,#111c2e 78%); }
@@ -273,7 +278,7 @@
 </style>
 <button id="logo" type="button" aria-haspopup="dialog" aria-label="Open indoor and outdoor air" aria-describedby="target"><span class="hi-logo-art" aria-hidden="true"></span><svg class="hi-open-symbol" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 4h15v16H4z M6 4l8-2v20l-8-2z M14 12h5"/></svg></button>
 <div class="face-lines">
-  <p class="face"><strong id="caption"></strong></p><p class="face secondary advice-line" id="source" dir="ltr" role="region" aria-label="Guidance detail" hidden><span></span></p>
+  <p class="face"><strong id="caption" class="advice-line" dir="ltr"><span></span></strong></p><p class="face secondary advice-line" id="source" dir="ltr" role="region" aria-label="Guidance detail" hidden><span></span></p>
   <p class="face advice-line" id="thermal" dir="ltr" role="region" aria-label="Warming and cooling advice" hidden><span></span></p>
   <p class="face secondary" id="target">Target humidity · <span id="target-value"></span></p>
 </div>
@@ -282,8 +287,8 @@
 <dialog id="hi-full" aria-labelledby="heading">
   <div class="hi-window">
     <header><span class="hi-logo-art hi-window-mark" aria-hidden="true"></span><div class="hi-dialog-heading">
-      <small>Ventilation guidance · Live HI readings</small><h2 id="heading">Indoor and outdoor air</h2>
-      <span data-field="houseTone"></span></div><button id="close" type="button" aria-label="Close">×</button></header>
+      <small>Ventilation guidance</small><h2 id="heading">Indoor and outdoor air</h2>
+      <span data-field="houseTone"></span></div><button id="close" type="button" aria-label="Close"><svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20"><path d="m6 6 12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></header>
     <div class="hi-location"><select aria-label="Location"></select></div>
     <section class="hi-airing-callout hi-fold">
       <strong id="hi-guidance-status" class="scope hi-fold-title" data-field="scope" aria-live="polite"></strong>
@@ -361,7 +366,7 @@
   </div>
 </dialog>
 <dialog class="hi-quick" aria-label="Indoor target graph">
-  <div class="hi-window"><button class="hi-close-quick" type="button" aria-label="Close graph">×</button><div class="hi-quick-content"></div></div>
+  <div class="hi-window"><button class="hi-close-quick" type="button" aria-label="Close graph"><svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20"><path d="m6 6 12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button><div class="hi-quick-content"></div></div>
 </dialog>
 <template>
   <div class="hi-eff-measure"><div class="hi-eff-row"><span></span><b></b></div>
