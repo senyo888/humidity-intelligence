@@ -14,11 +14,12 @@ import os
 import re
 import secrets
 import shutil
-import tempfile
+import stat
+from contextlib import ExitStack, contextmanager
 from datetime import datetime, timezone
 from functools import partial
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Iterator
 
 from ..const import DOMAIN
 
@@ -180,87 +181,110 @@ def create_local_backup_sync(
     _ensure_snapshot_path(tmp_root, snapshot_root)
     _ensure_snapshot_path(partial_dir, snapshot_root)
     _ensure_snapshot_path(final_dir, snapshot_root)
-    _ensure_snapshot_dirs(snapshot_root, snapshots_root, tmp_root)
-    cleaned_partials = _cleanup_stale_partials(
-        tmp_root,
-        snapshot_root,
-        now=created_at,
-        stale_after_seconds=stale_partial_seconds,
-    )
-    if final_dir.exists():
-        raise LocalVersionError(
-            "duplicate_snapshot_id",
-            f"Local HI-only snapshot already exists: {snapshot_id}",
-            details={"snapshot_id": snapshot_id},
+    with _snapshot_directories(snapshot_root) as (tmp_fd, snapshots_fd), ExitStack() as staging:
+        cleaned_partials = _cleanup_stale_partials(
+            tmp_fd,
+            now=created_at,
+            stale_after_seconds=stale_partial_seconds,
         )
-    if partial_dir.exists():
-        raise LocalVersionError(
-            "partial_snapshot_exists",
-            f"Partial snapshot path already exists: {partial_dir.name}",
-            details={"partial": partial_dir.name},
-        )
-
-    try:
-        copied_root = partial_dir / DOMAIN
-        _copy_and_verify_source(active_root, copied_root, source_manifest)
-        copied_manifest = _read_manifest(copied_root / "manifest.json")
-        if copied_manifest.get("domain") != DOMAIN or copied_manifest.get("version") != manifest["version"]:
-            raise LocalVersionError(
-                "copied_manifest_mismatch",
-                "Copied manifest no longer matches the active Humidity Intelligence manifest.",
-            )
-        copied_files = _build_file_manifest(copied_root)
-        copied_hash = _tree_hash(copied_files)
-        if copied_hash != source_hash:
-            raise LocalVersionError(
-                "copied_hash_mismatch",
-                "Copied file hash does not match the active integration tree captured before copy.",
-            )
-
-        metadata = {
-            "schema": SNAPSHOT_SCHEMA,
-            "domain": DOMAIN,
-            "created_at_utc": _format_created_at(created_at),
-            "source": f"/config/custom_components/{DOMAIN}",
-            "manifest_version": manifest["version"],
-            "manifest_domain": manifest["domain"],
-            "snapshot_id": snapshot_id,
-            "file_count": len(copied_files),
-            "total_bytes": sum(row["size"] for row in copied_files),
-            "content_hash": f"sha256:{copied_hash}",
-            "home_assistant_version": home_assistant_version or "unknown",
-            "created_by": f"{DOMAIN}.create_local_backup",
-            "running_code_unchanged_until_restart": True,
-        }
-        files_payload = {
-            "schema": SNAPSHOT_SCHEMA,
-            "domain": DOMAIN,
-            "snapshot_id": snapshot_id,
-            "files": copied_files,
-        }
-        _write_json_atomic(partial_dir / "files.json", files_payload)
-        _write_json_atomic(partial_dir / "snapshot.json", metadata)
-        _validate_snapshot_dir(partial_dir, expected_snapshot_id=snapshot_id)
         try:
-            partial_dir.rename(final_dir)
+            os.stat(snapshot_id, dir_fd=snapshots_fd, follow_symlinks=False)
+        except FileNotFoundError:
+            pass
+        else:
+            raise LocalVersionError(
+                "duplicate_snapshot_id",
+                f"Local HI-only snapshot already exists: {snapshot_id}",
+                details={"snapshot_id": snapshot_id},
+            )
+        # Reserve the staging directory itself to check writability and ownership.
+        try:
+            os.mkdir(partial_dir.name, mode=0o700, dir_fd=tmp_fd)
+            partial_fd = staging.enter_context(_directory(partial_dir.name, tmp_fd))
+            partial_identity = os.fstat(partial_fd)
+        except FileExistsError as err:
+            raise LocalVersionError(
+                "partial_snapshot_exists",
+                f"Partial snapshot path already exists: {partial_dir.name}",
+                details={"partial": partial_dir.name},
+            ) from err
         except OSError as err:
             raise _local_version_os_error(
-                err,
-                "snapshot_finalize_failed",
-                "Failed to finalize local HI-only snapshot.",
+                err, "snapshot_root_unwritable", "Unable to create the local HI-only staging directory."
             ) from err
-    except Exception:
-        if partial_dir.exists():
-            _delete_tree_scoped(partial_dir, snapshot_root)
-        raise
 
-    retention = _enforce_retention(
-        snapshots_root,
-        snapshot_root,
-        retain_count=retain_count,
-        max_total_bytes=max_total_bytes,
-        protected_snapshot_id=snapshot_id,
-    )
+        try:
+            os.mkdir(DOMAIN, mode=0o700, dir_fd=partial_fd)
+            with _directory(DOMAIN, partial_fd) as package_fd:
+                _copy_snapshot_files(active_root, package_fd, source_manifest)
+                copied_manifest = _read_manifest(Path("manifest.json"), parent_fd=package_fd)
+                if copied_manifest.get("domain") != DOMAIN or copied_manifest.get("version") != manifest["version"]:
+                    raise LocalVersionError(
+                        "copied_manifest_mismatch",
+                        "Copied manifest no longer matches the active Humidity Intelligence manifest.",
+                    )
+                copied_files = _build_file_manifest(Path("."), parent_fd=package_fd)
+            copied_hash = _tree_hash(copied_files)
+            if copied_hash != source_hash:
+                raise LocalVersionError(
+                    "copied_hash_mismatch",
+                    "Copied file hash does not match the active integration tree captured before copy.",
+                )
+
+            metadata = {
+                "schema": SNAPSHOT_SCHEMA,
+                "domain": DOMAIN,
+                "created_at_utc": _format_created_at(created_at),
+                "source": f"/config/custom_components/{DOMAIN}",
+                "manifest_version": manifest["version"],
+                "manifest_domain": manifest["domain"],
+                "snapshot_id": snapshot_id,
+                "file_count": len(copied_files),
+                "total_bytes": sum(row["size"] for row in copied_files),
+                "content_hash": f"sha256:{copied_hash}",
+                "home_assistant_version": home_assistant_version or "unknown",
+                "created_by": f"{DOMAIN}.create_local_backup",
+                "running_code_unchanged_until_restart": True,
+            }
+            files_payload = {
+                "schema": SNAPSHOT_SCHEMA,
+                "domain": DOMAIN,
+                "snapshot_id": snapshot_id,
+                "files": copied_files,
+            }
+            _write_staged_json(partial_fd, "files.json", files_payload)
+            _write_staged_json(partial_fd, "snapshot.json", metadata)
+            _validate_snapshot_dir(partial_fd, snapshot_id)
+            try:
+                current = os.stat(partial_dir.name, dir_fd=tmp_fd, follow_symlinks=False)
+                if not stat.S_ISDIR(current.st_mode) or not os.path.samestat(current, partial_identity):
+                    raise LocalVersionError("snapshot_finalize_failed", "The staging directory changed before finalization.")
+                if not os.path.samestat(snapshots_root.lstat(), os.fstat(snapshots_fd)):
+                    raise LocalVersionError("snapshot_finalize_failed", "The saved snapshot directory changed before finalization.")
+                os.rename(partial_dir.name, snapshot_id, src_dir_fd=tmp_fd, dst_dir_fd=snapshots_fd)
+                if not os.path.samestat(os.stat(snapshot_id, dir_fd=snapshots_fd, follow_symlinks=False), partial_identity):
+                    raise LocalVersionError("snapshot_finalize_failed", "The finalized snapshot changed before verification.")
+            except OSError as err:
+                raise _local_version_os_error(
+                    err,
+                    "snapshot_finalize_failed",
+                    "Failed to finalize local HI-only snapshot.",
+                ) from err
+        except Exception as error:
+            try:
+                _remove_snapshot_child(tmp_fd, partial_dir.name, partial_identity)
+            except OSError as cleanup_error:
+                if isinstance(error, LocalVersionError):
+                    error.details["cleanup_errno"] = cleanup_error.errno
+                error.add_note("The incomplete local snapshot could not be cleaned up.")
+            raise
+
+        retention = _enforce_retention(
+            snapshots_fd,
+            retain_count=retain_count,
+            max_total_bytes=max_total_bytes,
+            protected_snapshot_id=snapshot_id,
+        )
     return {
         "success": True,
         "operation": "create",
@@ -307,10 +331,14 @@ def list_saved_versions_sync(config_path: Callable[..., str]) -> dict[str, Any]:
 
     if snapshots_root.is_dir():
         for child in sorted(snapshots_root.iterdir(), key=lambda path: path.name):
-            if not child.is_dir():
-                continue
             try:
-                summary = _validate_snapshot_dir(child)
+                with _directory(child) as child_fd:
+                    summary = _validate_snapshot_dir(child_fd, child.name)
+            except OSError as err:
+                if err.errno in {errno.ENOENT, errno.ENOTDIR, errno.ELOOP}:
+                    continue
+                issue = _local_version_os_error(err, "snapshot_metadata_read_failed", "Unable to read this saved snapshot.")
+                invalid.append({"snapshot_id": child.name, "error_category": issue.category, "message": issue.message})
             except LocalVersionError as err:
                 invalid.append(
                     {
@@ -441,7 +469,7 @@ def _active_integration_path(config_path: Callable[..., str]) -> Path:
 
 
 def _snapshot_root(config_path: Callable[..., str]) -> Path:
-    return Path(config_path(SNAPSHOT_ROOT_DIR)).resolve()
+    return Path(config_path(SNAPSHOT_ROOT_DIR))
 
 
 def _ensure_snapshot_path(path: Path, root: Path) -> None:
@@ -455,40 +483,34 @@ def _ensure_snapshot_path(path: Path, root: Path) -> None:
         ) from err
 
 
-def _ensure_snapshot_dirs(snapshot_root: Path, snapshots_root: Path, tmp_root: Path) -> None:
-    try:
-        snapshot_root.mkdir(parents=True, exist_ok=True)
-        snapshots_root.mkdir(parents=True, exist_ok=True)
-        tmp_root.mkdir(parents=True, exist_ok=True)
-    except OSError as err:
-        raise _local_version_os_error(
-            err,
-            "snapshot_root_unwritable",
-            "Local HI-only snapshot root is not writable.",
-        ) from err
+@contextmanager
+def _snapshot_directories(snapshot_root: Path) -> Iterator[tuple[int, int]]:
+    """Open the two disjoint storage directories once, without accepting links."""
+    if not shutil.rmtree.avoids_symlink_attacks or not hasattr(os, "O_NOFOLLOW"):
+        raise LocalVersionError("snapshot_delete_unsupported", "Secure local snapshot cleanup is unavailable.")
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    with ExitStack() as opened:
+        def open_or_create(parent_fd: int, name: str) -> int:
+            try:
+                os.mkdir(name, mode=0o700, dir_fd=parent_fd)
+            except FileExistsError:
+                pass
+            fd = os.open(name, flags, dir_fd=parent_fd)
+            opened.callback(os.close, fd)
+            return fd
 
-    _assert_writable(snapshot_root)
-
-
-def _assert_writable(path: Path) -> None:
-    probe = path / ".hi_snapshot_write_test"
-    try:
-        with open(probe, "w", encoding="utf-8") as handle:
-            handle.write("ok")
-            handle.flush()
-            os.fsync(handle.fileno())
-    except OSError as err:
-        raise _local_version_os_error(
-            err,
-            "snapshot_root_unwritable",
-            "Local HI-only snapshot root is not writable.",
-        ) from err
-    finally:
         try:
-            if probe.exists():
-                probe.unlink()
-        except OSError:
-            pass
+            # HA's configured directory may itself be mounted or linked.
+            config_fd = os.open(snapshot_root.parent, os.O_RDONLY | os.O_DIRECTORY)
+            opened.callback(os.close, config_fd)
+            root_fd = open_or_create(config_fd, snapshot_root.name)
+            snapshots_fd = open_or_create(root_fd, SNAPSHOTS_DIR)
+            tmp_fd = open_or_create(root_fd, TMP_DIR)
+        except OSError as err:
+            raise _local_version_os_error(
+                err, "snapshot_root_unwritable", "Unable to open the local HI-only snapshot directories."
+            ) from err
+        yield tmp_fd, snapshots_fd
 
 
 def _read_active_manifest(active_root: Path) -> dict[str, str]:
@@ -514,15 +536,21 @@ def _read_active_manifest(active_root: Path) -> dict[str, str]:
     return {"domain": str(domain), "version": str(version)}
 
 
-def _read_manifest(path: Path) -> dict[str, Any]:
-    if not path.exists():
-        raise LocalVersionError(
-            "manifest_missing",
-            "Humidity Intelligence manifest.json was not found.",
-        )
+@contextmanager
+def _directory(name: Path | str, parent_fd: int | None = None) -> Iterator[int]:
+    fd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent_fd)
     try:
-        with open(path, "r", encoding="utf-8") as handle:
+        yield fd
+    finally:
+        os.close(fd)
+
+
+def _read_manifest(path: Path, *, parent_fd: int | None = None) -> dict[str, Any]:
+    try:
+        with os.fdopen(_regular_file(path, parent_fd), "r", encoding="utf-8") as handle:
             data = json.load(handle)
+    except FileNotFoundError as err:
+        raise LocalVersionError("manifest_missing", "Humidity Intelligence manifest.json was not found.") from err
     except json.JSONDecodeError as err:
         raise LocalVersionError(
             "manifest_corrupt",
@@ -542,71 +570,72 @@ def _read_manifest(path: Path) -> dict[str, Any]:
     return data
 
 
-def _build_file_manifest(root: Path) -> list[dict[str, Any]]:
+def _regular_file(name: Path | str, parent_fd: int | None) -> int:
+    fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent_fd)
+    if not stat.S_ISREG(os.fstat(fd).st_mode):
+        os.close(fd)
+        raise LocalVersionError("source_file_read_failed", "Expected a regular local snapshot file.")
+    return fd
+
+
+def _build_file_manifest(root: Path, *, parent_fd: int | None = None) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
-    for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = sorted(name for name in dirnames if name not in _EXCLUDED_DIRS)
-        for filename in sorted(filenames):
-            if filename in _EXCLUDED_FILES:
+    for directory, subdirs, files, directory_fd in os.fwalk(root, dir_fd=parent_fd):
+        subdirs[:] = sorted(name for name in subdirs if name not in _EXCLUDED_DIRS)
+        for name in sorted(files):
+            if name in _EXCLUDED_FILES:
                 continue
-            path = Path(dirpath) / filename
-            if path.is_symlink():
-                raise LocalVersionError(
-                    "source_symlink_unsupported",
-                    "Local HI-only snapshots do not follow symlinked integration files.",
-                    details={"path": path.relative_to(root).as_posix()},
-                )
+            relative = (Path(directory) / name).relative_to(root).as_posix()
             try:
-                stat = path.stat()
+                with os.fdopen(_regular_file(name, directory_fd), "rb") as source:
+                    info = os.fstat(source.fileno())
+                    digest = hashlib.file_digest(source, "sha256").hexdigest()
             except OSError as err:
-                raise _local_version_os_error(
-                    err,
-                    "source_file_read_failed",
-                    "Failed to stat active Humidity Intelligence integration files.",
-                ) from err
-            rows.append(
-                {
-                    "path": path.relative_to(root).as_posix(),
-                    "size": int(stat.st_size),
-                    "mtime_ns": int(stat.st_mtime_ns),
-                    "sha256": _file_hash(path),
-                }
-            )
+                if err.errno == errno.ELOOP:
+                    raise LocalVersionError("source_symlink_unsupported", "Local snapshots require regular files.",
+                                            details={"path": relative}) from err
+                raise _local_version_os_error(err, "source_file_read_failed", "Unable to read snapshot content.") from err
+            rows.append({"path": relative, "size": info.st_size, "mtime_ns": info.st_mtime_ns, "sha256": digest})
     rows.sort(key=lambda row: row["path"])
     return rows
 
 
-def _copy_and_verify_source(source_root: Path, copied_root: Path, expected_files: list[dict[str, Any]]) -> None:
-    copied_root.mkdir(parents=True, exist_ok=False)
-    for row in expected_files:
-        source = source_root / row["path"]
-        dest = copied_root / row["path"]
-        dest.parent.mkdir(parents=True, exist_ok=True)
+def _copy_snapshot_files(source_root: Path, package_fd: int, expected: list[dict[str, Any]]) -> None:
+    for row in expected:
+        relative = Path(row["path"])
         try:
-            shutil.copy2(source, dest)
+            with ExitStack() as opened:
+                parent_fd = package_fd
+                for component in relative.parts[:-1]:
+                    try:
+                        os.mkdir(component, mode=0o700, dir_fd=parent_fd)
+                    except FileExistsError:
+                        pass
+                    parent_fd = opened.enter_context(_directory(component, parent_fd))
+                flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+                fd = os.open(relative.name, flags, 0o600, dir_fd=parent_fd)
+                with os.fdopen(fd, "wb") as target, open(
+                    source_root / relative, "rb", opener=lambda path, _: _regular_file(path, None),
+                ) as source:
+                    shutil.copyfileobj(source, target)
+                    target.flush()
+                    info = os.fstat(source.fileno())
+                    if hasattr(info, "st_flags") and os.chflags not in os.supports_fd:
+                        # On BSD the stdlib cannot apply chflags via a descriptor.
+                        os.fchmod(fd, stat.S_IMODE(info.st_mode))
+                        os.utime(fd, ns=(info.st_atime_ns, info.st_mtime_ns))
+                    else:
+                        shutil.copystat(source.fileno(), fd)
         except OSError as err:
-            raise _local_version_os_error(
-                err,
-                "snapshot_copy_failed",
-                "Failed to copy active Humidity Intelligence integration files.",
-            ) from err
-        if not dest.exists() or _file_hash(dest) != row["sha256"]:
-            raise LocalVersionError(
-                "copied_hash_mismatch",
-                "Copied file content does not match the pre-copy source manifest.",
-                details={"path": row["path"]},
-            )
+            raise _local_version_os_error(err, "snapshot_copy_failed", "Failed to copy local snapshot content.") from err
 
 
-def _validate_snapshot_dir(snapshot_dir: Path, *, expected_snapshot_id: str | None = None) -> dict[str, Any]:
-    metadata_path = snapshot_dir / "snapshot.json"
-    if not metadata_path.exists():
-        raise LocalVersionError(
-            "snapshot_metadata_missing",
-            "Finalized snapshot is missing snapshot.json.",
-        )
+def _validate_snapshot_dir(snapshot_fd: int, expected_id: str) -> dict[str, Any]:
     try:
-        metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+        with os.fdopen(_regular_file("snapshot.json", snapshot_fd), "r", encoding="utf-8") as handle:
+            metadata = json.load(handle)
+    except FileNotFoundError as err:
+        raise LocalVersionError("snapshot_metadata_missing", "Finalized snapshot is missing snapshot.json.") from err
     except json.JSONDecodeError as err:
         raise LocalVersionError(
             "snapshot_metadata_corrupt",
@@ -619,7 +648,7 @@ def _validate_snapshot_dir(snapshot_dir: Path, *, expected_snapshot_id: str | No
             "Finalized snapshot metadata could not be read.",
         ) from err
 
-    if metadata.get("schema") != SNAPSHOT_SCHEMA:
+    if not isinstance(metadata, dict) or metadata.get("schema") != SNAPSHOT_SCHEMA:
         raise LocalVersionError(
             "snapshot_schema_mismatch",
             "Finalized snapshot metadata schema is not supported.",
@@ -629,32 +658,23 @@ def _validate_snapshot_dir(snapshot_dir: Path, *, expected_snapshot_id: str | No
             "snapshot_domain_mismatch",
             "Finalized snapshot metadata is not for Humidity Intelligence.",
         )
-    expected_id = expected_snapshot_id or snapshot_dir.name
     if metadata.get("snapshot_id") != expected_id:
         raise LocalVersionError(
             "snapshot_id_mismatch",
             "Finalized snapshot folder name does not match snapshot metadata.",
         )
 
-    copied_root = snapshot_dir / DOMAIN
-    if not copied_root.is_dir():
-        raise LocalVersionError(
-            "snapshot_package_missing",
-            "Finalized snapshot is missing the copied Humidity Intelligence package.",
-        )
-    manifest = _read_manifest(copied_root / "manifest.json")
+    try:
+        with _directory(DOMAIN, snapshot_fd) as package_fd:
+            manifest = _read_manifest(Path("manifest.json"), parent_fd=package_fd)
+            files = _build_file_manifest(Path("."), parent_fd=package_fd)
+    except (FileNotFoundError, NotADirectoryError) as err:
+        raise LocalVersionError("snapshot_package_missing", "Finalized snapshot is missing the copied package.") from err
     if manifest.get("domain") != DOMAIN:
-        raise LocalVersionError(
-            "snapshot_manifest_domain_mismatch",
-            "Finalized snapshot package manifest is not for Humidity Intelligence.",
-        )
+        raise LocalVersionError("snapshot_manifest_domain_mismatch", "Finalized snapshot package has a different domain.")
     if str(manifest.get("version") or "") != str(metadata.get("manifest_version") or ""):
-        raise LocalVersionError(
-            "snapshot_manifest_version_mismatch",
-            "Finalized snapshot package manifest version does not match snapshot metadata.",
-        )
+        raise LocalVersionError("snapshot_manifest_version_mismatch", "Finalized snapshot package version differs from its metadata.")
 
-    files = _build_file_manifest(copied_root)
     copied_hash = _tree_hash(files)
     if metadata.get("content_hash") != f"sha256:{copied_hash}":
         raise LocalVersionError(
@@ -687,22 +707,25 @@ def _validate_snapshot_dir(snapshot_dir: Path, *, expected_snapshot_id: str | No
 
 
 def _enforce_retention(
-    snapshots_root: Path,
-    snapshot_root: Path,
+    snapshots_fd: int,
     *,
     retain_count: int,
     max_total_bytes: int,
     protected_snapshot_id: str,
 ) -> dict[str, list[str]]:
     snapshots: list[dict[str, Any]] = []
-    for child in sorted(snapshots_root.iterdir(), key=lambda path: path.name):
-        if not child.is_dir():
-            continue
+    for name in sorted(os.listdir(snapshots_fd)):
         try:
-            summary = _validate_snapshot_dir(child)
+            with _directory(name, snapshots_fd) as child_fd:
+                identity = os.fstat(child_fd)
+                summary = _validate_snapshot_dir(child_fd, name)
         except LocalVersionError:
             continue
-        summary["path"] = child
+        except OSError as err:
+            if err.errno in {errno.ENOENT, errno.ENOTDIR, errno.ELOOP}:
+                continue
+            raise _local_version_os_error(err, "snapshot_delete_failed", "Unable to assess snapshot retention.") from err
+        summary["identity"] = identity
         snapshots.append(summary)
 
     snapshots.sort(key=lambda item: (str(item.get("created_at_utc") or ""), str(item.get("snapshot_id") or "")))
@@ -716,7 +739,7 @@ def _enforce_retention(
         if index is None:
             break
         item = snapshots.pop(index)
-        _delete_tree_scoped(item["path"], snapshot_root)
+        _remove_retained_snapshot(snapshots_fd, item)
         deleted.append(item["snapshot_id"])
 
     while current_total() > max_total_bytes and len(snapshots) > MIN_RETAIN_COUNT:
@@ -724,7 +747,7 @@ def _enforce_retention(
         if index is None:
             break
         item = snapshots.pop(index)
-        _delete_tree_scoped(item["path"], snapshot_root)
+        _remove_retained_snapshot(snapshots_fd, item)
         deleted.append(item["snapshot_id"])
 
     return {
@@ -746,88 +769,81 @@ def _oldest_deletable_index(snapshots: list[dict[str, Any]], protected_snapshot_
 
 
 def _cleanup_stale_partials(
-    tmp_root: Path,
-    snapshot_root: Path,
+    parent_fd: int,
     *,
     now: datetime,
     stale_after_seconds: int,
 ) -> list[str]:
     cleaned: list[str] = []
-    if not tmp_root.is_dir():
-        return cleaned
-    now_ts = now.timestamp()
-    for child in sorted(tmp_root.iterdir(), key=lambda path: path.name):
-        if not child.is_dir() or not child.name.endswith(".partial"):
-            continue
-        try:
-            age = now_ts - child.stat().st_mtime
-        except OSError:
-            continue
-        if age < stale_after_seconds:
-            continue
-        _delete_tree_scoped(child, snapshot_root)
-        cleaned.append(child.name)
+    cutoff = now.timestamp() - stale_after_seconds
+    try:
+        for name in sorted(os.listdir(parent_fd)):
+            if not name.endswith(".partial"):
+                continue
+            try:
+                entry = os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
+            except FileNotFoundError:
+                continue
+            if not stat.S_ISDIR(entry.st_mode) or entry.st_mtime > cutoff:
+                continue
+            if _remove_snapshot_child(parent_fd, name, entry, stale_before=cutoff):
+                cleaned.append(name)
+    except OSError as err:
+        raise _local_version_os_error(err, "snapshot_delete_failed", "Failed to clean up incomplete snapshots.") from err
     return cleaned
 
 
-def _delete_tree_scoped(path: Path, snapshot_root: Path) -> None:
+def _remove_snapshot_child(
+    parent_fd: int, name: str, expected: os.stat_result, *, stale_before: float | None = None,
+) -> bool:
+    """Remove the selected directory by identity, without following a replacement."""
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
     try:
-        resolved = path.resolve()
-        root = snapshot_root.resolve()
-        resolved.relative_to(root)
-        if resolved == root:
-            raise ValueError("refusing to delete snapshot root")
-        shutil.rmtree(resolved)
-    except ValueError as err:
-        raise LocalVersionError(
-            "snapshot_delete_outside_root",
-            "Refusing to delete outside the local HI-only snapshot root.",
-            details={"path": path.name},
-        ) from err
+        child_fd = os.open(name, flags, dir_fd=parent_fd)
     except OSError as err:
-        raise _local_version_os_error(
-            err,
-            "snapshot_delete_failed",
-            "Failed to delete a local HI-only snapshot path.",
-        ) from err
-
-
-def _write_json_atomic(path: Path, payload: dict[str, Any]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp_path = tempfile.mkstemp(prefix=".hi_snapshot_", suffix=".json", dir=str(path.parent))
+        if err.errno in {errno.ENOENT, errno.ENOTDIR, errno.ELOOP}:
+            return False
+        raise
     try:
+        opened = os.fstat(child_fd)
+        if not os.path.samestat(expected, opened) or (stale_before is not None and opened.st_mtime > stale_before):
+            return False
+        with os.scandir(child_fd) as children:
+            for child in children:
+                if child.is_dir(follow_symlinks=False):
+                    shutil.rmtree(child.name, dir_fd=child_fd)
+                else:
+                    os.unlink(child.name, dir_fd=child_fd)
+        try:
+            current = os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
+            if not os.path.samestat(current, expected):
+                return False
+            os.rmdir(name, dir_fd=parent_fd)
+        except FileNotFoundError:
+            return False
+        return True
+    finally:
+        os.close(child_fd)
+
+
+def _remove_retained_snapshot(parent_fd: int, item: dict[str, Any]) -> None:
+    try:
+        if not _remove_snapshot_child(parent_fd, item["snapshot_id"], item["identity"]):
+            raise LocalVersionError("snapshot_delete_failed", "The selected snapshot changed during retention.")
+    except OSError as err:
+        raise _local_version_os_error(err, "snapshot_delete_failed", "Failed to remove a saved snapshot.") from err
+
+
+def _write_staged_json(parent_fd: int, name: str, payload: dict[str, Any]) -> None:
+    # Only the directory rename publishes these files to readers.
+    try:
+        fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=parent_fd)
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
             json.dump(payload, handle, indent=2, sort_keys=True)
             handle.flush()
             os.fsync(handle.fileno())
-        os.replace(tmp_path, path)
     except OSError as err:
-        raise _local_version_os_error(
-            err,
-            "snapshot_metadata_write_failed",
-            "Failed to write local HI-only snapshot metadata.",
-        ) from err
-    finally:
-        try:
-            if os.path.exists(tmp_path):
-                os.remove(tmp_path)
-        except OSError:
-            pass
-
-
-def _file_hash(path: Path) -> str:
-    digest = hashlib.sha256()
-    try:
-        with open(path, "rb") as handle:
-            for chunk in iter(lambda: handle.read(1024 * 1024), b""):
-                digest.update(chunk)
-    except OSError as err:
-        raise _local_version_os_error(
-            err,
-            "source_file_read_failed",
-            "Failed to hash Humidity Intelligence integration files.",
-        ) from err
-    return digest.hexdigest()
+        raise _local_version_os_error(err, "snapshot_metadata_write_failed", "Unable to write snapshot metadata.") from err
 
 
 def _tree_hash(files: list[dict[str, Any]]) -> str:

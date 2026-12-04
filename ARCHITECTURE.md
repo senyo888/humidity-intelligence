@@ -273,6 +273,11 @@ entry or all entries. The read-only `list_saved_versions` service is also admin-
 because it exposes package-local snapshot inventory through a persistent
 notification. An `entry_id` narrows a target only; it is not an authorization bypass.
 
+Local backup creation reserves a private staging directory for each attempt. Cleanup
+checks the identity and age of incomplete backups inside the temporary directory.
+Finalized backups have a separate storage directory and retention policy. Both
+storage directories must be real directories.
+
 Contextless background automation/script calls are intentionally rejected. The
 administrative actions above require an authenticated admin UI or API session.
 The resident-facing `set_airing_advice_paused` action accepts a signed-in user
