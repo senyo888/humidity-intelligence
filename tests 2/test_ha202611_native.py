@@ -1122,17 +1122,19 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
         window = {"name":"Side window", "kind":"window", "position":"closed"}
         door = {"name":"Patio door", "kind":"door", "position":"closed"}
         for contacts, phrase in [
-            ([door, window], "Advice · Open Side window briefly"),
-            ([door], "Advice · Open Patio door briefly"),
-            ([dict(door, position="open_confirmed"), window], "Patio door open"),
-            ([dict(door, position="unavailable"), window], "Advice · Check openings"),
-            ([dict(door, position="no_sensor")], "Advice · Check openings"),
+            ([door, window], "Advice · Open Side window briefly · a"),
+            ([door], "Advice · Open Patio door briefly · a"),
+            ([dict(door, position="open_confirmed"), window], "Patio door open · a · Recheck humidity before closing it"),
+            ([dict(window, name="A window", position="open_confirmed")], "A window open · Recheck humidity before closing it"),
+            ([dict(o, position="open_confirmed") for o in (window, door)],
+             "Openings in use in a · Recheck humidity before closing them"),
+            ([dict(door, position="unavailable"), window], "Advice · Check openings in a"),
+            ([dict(door, position="no_sensor")], "Advice · Check openings in a"),
             ([], "Advice · Vent a briefly"),
         ]:
             with self.subTest(phrase=phrase):
                 correction, logo = read(contacts)
-                self.assertTrue(logo["logo_detail"].startswith(phrase), logo)
-                self.assertTrue(logo["logo_detail"].endswith("a humidity 70%"))
+                self.assertEqual(logo["logo_detail"], phrase)
                 self.assertEqual(logo["logo_tone"], "red")
                 if contacts == [door]:
                     self.assertIn("opening Patio door", correction["text"])
@@ -1141,7 +1143,7 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
         contacts = {r["key"]: same_name for r in shared()[0]["rooms"]}
         data, _ = shared(authority="alert", alert_sources=[("humidity_danger", "sensor.example_Den_humidity", "Den")],
                          room_openings=contacts)
-        self.assertEqual(data["alert_airing"]["detail"], "Advice · Open Garden window briefly · Den humidity 70%")
+        self.assertEqual(data["alert_airing"]["detail"], "Advice · Open Garden window briefly · Den")
         states["sensor.example_a_humidity"].attributes["sampled_at"] = 1
         correction, logo = read([door])
         self.assertIsNone(correction)

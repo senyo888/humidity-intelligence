@@ -8,7 +8,7 @@ This project follows a practical changelog format for Home Assistant and HACS us
 
 ## v2.2.0-beta.6 — V2.2 Beta 6 (unpublished candidate)
 
-- Revision 63 puts the opening action first beneath an active moisture alert. Swipe the second line for the room humidity. An open contact changes the advice to a humidity recheck.
+- Revision 63 puts the opening action first beneath an active moisture alert. An open window or exterior door shows a reminder to recheck humidity before closing it. The reason field carries the humidity reading.
 - Revision 62 marks the room with a confirmed moisture alert in the ventilation panel. Other rooms keep their own window advice and temperature limits. The red logo keeps the alert in view.
 - Revision 61 lets you swipe the warming or cooling estimate at your own pace on Mobile, Tablet and the mini-card. A tap on the mini-card estimate opens the full guidance.
 - Revision 60 keeps warming and cooling estimates on one line. A long estimate scrolls automatically, pausing at each end. The full sentence is also available in the Whole house details.

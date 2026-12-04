@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -324,12 +325,21 @@ def _room_scope(rows):
 
 def _alert_opening_action(room, openings, open_here):
     """Name only a verified opening in the room where brief venting can help."""
+    def room_suffix(name):
+        # A contact can already name its room. "Garden" alone does not identify "Den".
+        return "" if re.search(rf"(?<!\w){re.escape(room)}(?!\w)", name, re.IGNORECASE) else f" · {room}"
+
     reported_open = [o for o in openings if o["position"] == "open_confirmed"]
     if open_here:
         if len(reported_open) == 1:
             name = reported_open[0]["name"]
-            return f"{name} open · Recheck humidity", f"{name} is open. Brief venting may help lower humidity"
-        return f"Opening in use in {room} · Recheck humidity", "An opening is already in use. Brief venting may help lower humidity"
+            return (f"{name} open{room_suffix(name)} · Recheck humidity before closing it",
+                    f"{name} is open. Brief venting may help lower humidity")
+        if reported_open:
+            return (f"Openings in use in {room} · Recheck humidity before closing them",
+                    "Openings are already in use. Brief venting may help lower humidity")
+        return (f"Opening in use in {room} · Recheck humidity before closing it",
+                "An opening is already in use. Brief venting may help lower humidity")
     if not openings:
         return f"Advice · Vent {room} briefly", "Brief venting may help lower humidity"
     if any(o["position"] != "closed" for o in openings):
@@ -338,7 +348,7 @@ def _alert_opening_action(room, openings, open_here):
     # option for brief corrective venting when there is no window to choose.
     opening = min(openings, key=lambda o: (o["kind"] != "window", o["name"].casefold()))
     name = opening["name"]
-    return f"Advice · Open {name} briefly", f"Briefly opening {name} may help lower humidity"
+    return f"Advice · Open {name} briefly{room_suffix(name)}", f"Briefly opening {name} may help lower humidity"
 
 
 def _opening_opportunity(rows):
@@ -1041,16 +1051,11 @@ def evaluate(
         summary = (corrective[0]["text"] if len(corrective) == 1 else
                    f"Venting briefly may help {len(corrective)} affected rooms. Choose a room for details. "
                    "Check outdoor air quality and opening conditions first.")
-        first = corrective[0]
-        action = first["action"]
-        room_label = display_names[first["key"]]
-        if len(corrective) == 1:
-            row = next(row for row in results if row["key"] == first["key"])
-            detail = f"{action} · {room_label} humidity {displayed_rh(row['indoor'][1]):g}%"
-        elif len(corrective) == 2:
-            detail = f"{action} · {room_label} · Also check {display_names[corrective[1]['key']]}"
-        else:
-            detail = f"{action} · {room_label} · Also check {len(corrective) - 1} other rooms"
+        detail = corrective[0]["action"]
+        if len(corrective) == 2:
+            detail += f" · Also check {display_names[corrective[1]['key']]}"
+        elif len(corrective) > 2:
+            detail += f" · Also check {len(corrective) - 1} other rooms"
         alert_airing = {"rooms": corrective, "text": summary, "detail": detail}
     if timing_basis == "ha_report":
         reason += " HI checks verified measurement reports when a physical sample time is missing."
