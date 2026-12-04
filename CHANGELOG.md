@@ -6,7 +6,13 @@ All notable changes to Humidity Intelligence will be documented in this file.
 
 This project follows a practical changelog format for Home Assistant and HACS users. Add new entries under a fresh `Unreleased` section before publishing a future release.
 
-## v2.2.0-beta.6 — V2.2 Beta 6 (unpublished candidate)
+## v2.2.0-rc.1 (unpublished release candidate)
+
+- Combined rooms now accept a complete mean when a template reports its sensor count as text. An incomplete helper or a mismatched count still withholds the full-room average.
+- RC1 retains the final Beta 6 contact handling and local package backup fixes. The controller packager and admin release check now recognise the RC1 version.
+- Mobile and Tablet retain revision 65, with stamp schema 1 and generator contract 1. Final Beta 6 card exports, including HI Ventilation Guidance, remain compatible. [Updating and rollback](docs/releases/v2.2.0-rc.1.md#updating-and-rollback)
+
+## v2.2.0-beta.6 — V2.2 Beta 6 (earlier unpublished candidate)
 
 - Revision 65 keeps badge names, guidance and control labels readable on the dark HI card in both Home Assistant themes.
 - The four top-row summaries show the active humidity target, explain the condensation and mould estimates, and express seven-day drift in percentage points. The full and graph-only guidance panels have centred close icons.

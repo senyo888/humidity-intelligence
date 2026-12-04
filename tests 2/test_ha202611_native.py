@@ -534,6 +534,27 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
         registry.async_update_entity("sensor.example_mean_temperature", new_unique_id="replacement")
         self.assertFalse(evaluate()["whole_house_qualified"])
 
+    async def test_combined_template_counts_accept_complete_numeric_text(self):
+        states, evaluate = self.combined_guidance_fixture()
+        temperature = states["sensor.example_mean_temperature"].attributes
+        humidity = states["sensor.example_mean_humidity"].attributes
+        temperature.update(source_count=2, expected_sources="2")
+        humidity.update(source_count="2", expected_sources=2)
+
+        room = evaluate()["rooms"][0]
+        self.assertEqual(room["indoor"], [22, 70])
+        self.assertNotIn("unavailable", room["airing_note"].lower())
+        for field, value in (("source_count", "1"), ("expected_sources", "3"),
+                             ("source_count", "unknown"), ("expected_sources", None),
+                             ("coverage", "partial")):
+            with self.subTest(field=field, value=value):
+                previous = humidity[field]
+                humidity[field] = value
+                room = evaluate()["rooms"][0]
+                self.assertIsNone(room["direction"])
+                self.assertIn("waiting for all its sensors", room["evidence"])
+                humidity[field] = previous
+
     async def test_combined_room_value_changes_can_qualify_one_side_and_reset_the_window_trend(self):
         reports = importlib.import_module(PACKAGE + ".outdoor.reports")
         response = importlib.import_module(PACKAGE + ".outdoor.response").WindowResponse()

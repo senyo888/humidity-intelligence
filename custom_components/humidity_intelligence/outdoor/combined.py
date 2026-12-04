@@ -143,6 +143,8 @@ def combined_read(room, lookup, read_room, station_for, now):
 
     keys = tuple(sorted(selected))
     readings = []
+    # Template helpers can expose their source counts as either numbers or text.
+    expected_counts = (len(keys), str(len(keys)))
     for role in ROLES:
         parts = tuple(getattr(members[k].pair, role) for k in keys)
         exact = sum(c.exact_celsius if role == "temperature" else Fraction(str(c.value)) for c in parts) / len(parts)
@@ -154,8 +156,9 @@ def combined_read(room, lookup, read_room, station_for, now):
                 gaps.append(SourceGap("select an available room average with the matching source list", "mapping", role))
                 continue
             attrs = state.attributes
-            if (attrs.get("coverage", "complete") != "complete" or attrs.get("source_count", len(keys)) != len(keys)
-                    or attrs.get("expected_sources", len(keys)) != len(keys)):
+            if (attrs.get("coverage", "complete") != "complete"
+                    or attrs.get("source_count", len(keys)) not in expected_counts
+                    or attrs.get("expected_sources", len(keys)) not in expected_counts):
                 gaps.append(SourceGap("the room average is waiting for all its sensors", "unavailable", role))
                 continue
             if abs(helper.value - mean.value) > 0.0050001:

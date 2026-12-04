@@ -45,11 +45,11 @@ class ControllerPackageTests(unittest.TestCase):
             self.assertEqual("hi-package-public-v21-conventional-1", BUILDER._contract_for_version(version))
         for version in ("2.1.2-beta.1", "2.1.2-rc.1", "2.1.2", "2.1.3-beta.1", "2.1.3-rc.1", "2.1.3"):
             self.assertEqual("hi-package-public-v21-conventional-1", BUILDER._contract_for_version(version))
-        for version in ("2.2.0-beta.1", "2.2.0-beta.2", "2.2.0-beta.3", "2.2.0-beta.4", "2.2.0-beta.5", "2.2.0-beta.6"):
+        for version in ("2.2.0-beta.1", "2.2.0-beta.2", "2.2.0-beta.3", "2.2.0-beta.4", "2.2.0-beta.5", "2.2.0-beta.6", "2.2.0-rc.1"):
             self.assertEqual("hi-package-public-v22-conventional-1", BUILDER._contract_for_version(version))
         for version in (
             "2.1.3-beta.01", "2.1.3-beta.1+build", "2.1.3-beta.2", "2.1.3-rc.2", "2.1.3-rc.01", "2.1.4",
-            "2.2.0-beta.01", "2.2.0-beta.7", "2.2.0-rc.1", "2.2.0", "3.0.0", "2.1.0-beta.0", "2.1.0-alpha.1", "2.1.0-beta.01",
+            "2.2.0-beta.01", "2.2.0-beta.7", "2.2.0-rc.2", "2.2.0-rc.01", "2.2.0", "3.0.0", "2.1.0-beta.0", "2.1.0-alpha.1", "2.1.0-beta.01",
         ):
             with self.subTest(version=version), self.assertRaises(BUILDER.PackageBuildError):
                 BUILDER._contract_for_version(version)
@@ -139,6 +139,7 @@ class ControllerPackageTests(unittest.TestCase):
             ("2.2.0-beta.4", BUILDER.V22_BETA2_GUIDANCE_FILES, "Required guidance file is missing: outdoor/reports.py"),
             ("2.2.0-beta.5", guidance_paths - {"outdoor/openings.py"}, "Required guidance file is missing: outdoor/openings.py"),
             ("2.2.0-beta.6", guidance_paths - {BUILDER.V22_RESPONSE_FILE}, "Required guidance file is missing: outdoor/response.py"),
+            ("2.2.0-rc.1", guidance_paths - {BUILDER.V22_RESPONSE_FILE}, "Required guidance file is missing: outdoor/response.py"),
             ("2.1.3", {"ui/ventilation_header.js"}, "Guidance files require the V2.2"),
         ):
             manifest = json.dumps({"domain": BUILDER.DOMAIN, "version": version}).encode()

@@ -217,7 +217,7 @@ def _write_new_file(path: Path, content: bytes) -> None:
 
 def _contract_for_version(version: str) -> str:
     """Select the public package contract for an admitted manifest version."""
-    if version in {"2.2.0-beta.1", "2.2.0-beta.2", "2.2.0-beta.3", "2.2.0-beta.4", "2.2.0-beta.5", "2.2.0-beta.6"}:
+    if version in {"2.2.0-beta.1", "2.2.0-beta.2", "2.2.0-beta.3", "2.2.0-beta.4", "2.2.0-beta.5", "2.2.0-beta.6", "2.2.0-rc.1"}:
         return V22_CONTRACT_ID
     if SEMANTIC_VERSION.fullmatch(version) and version.startswith("2.0."):
         return CONTRACT_ID
@@ -318,11 +318,11 @@ def build_package(repository: Path, commitish: str, output: Path) -> dict[str, o
             observer = package_root / "outdoor/sensor.py"
             if manifest_version in {"2.2.0-beta.3", "2.2.0-beta.4", "2.2.0-beta.5"} or (observer.is_file() and b"from .reports import" in observer.read_bytes()):
                 required = required | {V22_REPORT_FILE}
-            if manifest_version in {"2.2.0-beta.5", "2.2.0-beta.6"}:
+            if manifest_version in {"2.2.0-beta.5", "2.2.0-beta.6", "2.2.0-rc.1"}:
                 required = required | V22_OPENING_FILES
             if observer.is_file() and b"from .combined import" in observer.read_bytes():
                 required = required | {V22_COMBINED_FILE}
-            if manifest_version == "2.2.0-beta.6":
+            if manifest_version in {"2.2.0-beta.6", "2.2.0-rc.1"}:
                 required |= {V22_RESPONSE_FILE, V22_COMBINED_FILE, V22_REPORT_FILE}
             missing = sorted(required - selected_paths)
             if missing:
