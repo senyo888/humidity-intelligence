@@ -322,6 +322,25 @@ def _room_scope(rows):
     return f"{len(rows)} rooms"
 
 
+def _alert_opening_action(room, openings, open_here):
+    """Name only a verified opening in the room where brief venting can help."""
+    reported_open = [o for o in openings if o["position"] == "open_confirmed"]
+    if open_here:
+        if len(reported_open) == 1:
+            name = reported_open[0]["name"]
+            return f"{name} open · Recheck humidity", f"{name} is open. Brief venting may help lower humidity"
+        return f"Opening in use in {room} · Recheck humidity", "An opening is already in use. Brief venting may help lower humidity"
+    if not openings:
+        return f"Advice · Vent {room} briefly", "Brief venting may help lower humidity"
+    if any(o["position"] != "closed" for o in openings):
+        return f"Advice · Check openings in {room}", "Check which openings are already in use. Brief venting may help lower humidity"
+    # A closed window is the first choice. A mapped exterior door is also an
+    # option for brief corrective venting when there is no window to choose.
+    opening = min(openings, key=lambda o: (o["kind"] != "window", o["name"].casefold()))
+    name = opening["name"]
+    return f"Advice · Open {name} briefly", f"Briefly opening {name} may help lower humidity"
+
+
 def _opening_opportunity(rows):
     """Keep a minority room's opening advice visible on the compact face."""
     if all(row.get("window_action") == "open_another" for row in rows):
@@ -391,6 +410,8 @@ def logo_presentation(result):
     thermal = ""
     if status == "co" or result["cause"] == "alert":
         tone = "red"
+        if status != "co" and result.get("alert_airing"):
+            detail = result["alert_airing"].get("detail", detail)
     elif result["cause"] == "user_paused":
         tone = "purple"
     elif status not in {"priority", "manual", "unknown"}:
@@ -623,6 +644,7 @@ def evaluate(
     corrective_members=None,
     response_samples=None,
     open_locations=None,
+    room_openings=None,
     decision_pending=False,
 ):
     """Produce one bounded-by-configuration snapshot and the next physical expiry."""
@@ -767,7 +789,8 @@ def evaluate(
         temperature_risk = None
         temperature_hold = False
         held_side = None
-        open_here = key in (open_locations or ())
+        openings = (room_openings or {}).get(key, ())
+        open_here = key in (open_locations or ()) or any(o["position"] == "open_confirmed" for o in openings)
         if direction:
             need, impact, equivalent = humidity_path(pair, outdoor, rh_band, direction)
             status = {"toward": "conditional", "past": "conditional", "away": "adverse",
@@ -820,10 +843,9 @@ def evaluate(
             elif near_limit:
                 caution += " This could cool the room." if temperature_risk == "cold" else " This could warm the room above target."
             recheck = "temperature and humidity" if near_limit else "humidity"
-            instruction = ("An opening is already in use. Brief venting may help lower humidity"
-                           if open_here else "Briefly opening a window may help lower humidity")
+            action, instruction = _alert_opening_action(display_names[key], openings, open_here)
             check = "Check outdoor conditions." if open_here else "Check outdoor air quality and opening conditions first."
-            corrective.append({"key": key, "room": room.label,
+            corrective.append({"key": key, "room": room.label, "action": action,
                                "text": f"{instruction} in {room.label} during this alert. "
                                        f"{check}{caution} Recheck {recheck} after venting."})
         if (response_samples is not None and direction and status == "conditional"
@@ -1019,7 +1041,17 @@ def evaluate(
         summary = (corrective[0]["text"] if len(corrective) == 1 else
                    f"Venting briefly may help {len(corrective)} affected rooms. Choose a room for details. "
                    "Check outdoor air quality and opening conditions first.")
-        alert_airing = {"rooms": corrective, "text": summary}
+        first = corrective[0]
+        action = first["action"]
+        room_label = display_names[first["key"]]
+        if len(corrective) == 1:
+            row = next(row for row in results if row["key"] == first["key"])
+            detail = f"{action} · {room_label} humidity {displayed_rh(row['indoor'][1]):g}%"
+        elif len(corrective) == 2:
+            detail = f"{action} · {room_label} · Also check {display_names[corrective[1]['key']]}"
+        else:
+            detail = f"{action} · {room_label} · Also check {len(corrective) - 1} other rooms"
+        alert_airing = {"rooms": corrective, "text": summary, "detail": detail}
     if timing_basis == "ha_report":
         reason += " HI checks verified measurement reports when a physical sample time is missing."
     elif timing_basis == "value_change":

@@ -1,8 +1,8 @@
 # Humidity Intelligence V2 UI
 
-V2.2 Beta 6 exports Mobile and Tablet at revision **62**, with stamp schema
+V2.2 Beta 6 exports Mobile and Tablet at revision **63**, with stamp schema
 **1** and generator contract **1**. The logo shows **Target humidity** with the profile and percentage range. The second logo line appears when there is a useful detail to show. The logo reflects active alerts
-and the majority response across included rooms. A confirmed opening that needs closing takes precedence. An optional single line shows where warming or cooling could help during a temperature hold. Swipe sideways to read long estimates, and the Whole house details show the complete sentence. To update saved cards at revision 61 or earlier,
+and the majority response across included rooms. A confirmed opening that needs closing takes precedence. An optional single line shows where warming or cooling could help during a temperature hold. Swipe sideways to read long estimates, and the Whole house details show the complete sentence. To update saved cards at revision 62 or earlier,
 refresh the mappings, export each layout and replace the complete saved card.
 When guidance is enabled, the `ventilation_mini` export shares the same pause
 and alert messages. Its logo opens the compact graph and its body opens full guidance.

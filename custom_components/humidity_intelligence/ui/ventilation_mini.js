@@ -1,9 +1,9 @@
 // The compact card shares the guidance observer, gestures and dialogs with both V2 layouts.
-const miniTag = 'hi-ventilation-mini-v36';
+const miniTag = 'hi-ventilation-mini-v37';
 if (!customElements.get(miniTag)) {
   customElements.define(miniTag, class extends customElements.get(tag) {
     static view(hass, feed, mode) {
-      return html`<hi-ventilation-mini-v36 .connection=${hass.connection} .frame=${{hass,feed,mode}}></hi-ventilation-mini-v36>`;
+      return html`<hi-ventilation-mini-v37 .connection=${hass.connection} .frame=${{hass,feed,mode}}></hi-ventilation-mini-v37>`;
     }
     get effortView() { return 'mini'; }
     get logoActionLabel() { return 'Open whole-house indoor target graph'; }
@@ -29,7 +29,8 @@ if (!customElements.get(miniTag)) {
         .face { margin:0; }
         #caption { color:var(--ink); font-size:clamp(15px,2.5vw,18px); font-weight:600; letter-spacing:-.025em; line-height:1.25; }
         #source { color:var(--sub); font-size:13px; line-height:1.35; }
-        #thermal { margin:.28em 0 0; padding:0; font-size:13px; cursor:pointer; }
+        .advice-line { cursor:pointer; }
+        #thermal { margin:.28em 0 0; padding:0; font-size:13px; }
         .face-lines #target { display:none; }
         .hi-mini-readings { grid-column:2; display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,130px),1fr));
           gap:5px 14px; margin-top:5px; padding-top:7px; border-top:1px solid var(--seam); }
@@ -45,7 +46,7 @@ if (!customElements.get(miniTag)) {
       openFull.setAttribute('aria-label','Open full ventilation guidance');
       openFull.setAttribute('aria-haspopup','dialog');
       openFull.addEventListener('click', () => this.openFull(openFull));
-      this.thermalLine.addEventListener('click', () => this.openFull(openFull));
+      for (const line of this.adviceLines) line.addEventListener('click', () => this.openFull(openFull));
       root.append(openFull);
       this.miniReadings = document.createElement('div');
       this.miniReadings.className = 'hi-mini-readings';

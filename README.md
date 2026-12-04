@@ -512,7 +512,7 @@ must be reviewable from tracked repository files.
 verified AQ averages visible when Diagnostics is unavailable.
 [Stable release and upgrade guidance](docs/releases/v2.1.3.md)
 
-Beta 6 exports **revision 62**, superseding 1–61. The logo shows the advice shared by most included rooms and highlights a confirmed opening that needs closing. When cold or heat limits venting in most rooms, the header can also show where warming or cooling could improve humidity within the temperature target. Swipe sideways to read a long estimate. When updating an older card,
+Beta 6 exports **revision 63**, superseding 1–62. The logo shows the advice shared by most included rooms and highlights a confirmed opening that needs closing. When cold or heat limits venting in most rooms, the header can also show where warming or cooling could improve humidity within the temperature target. Swipe sideways to read a long estimate. When updating an older card,
 run `refresh_ui`, export with `view_cards` or `dump_cards`, and replace the
 saved YAML for each layout.
 

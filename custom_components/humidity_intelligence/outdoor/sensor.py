@@ -389,10 +389,8 @@ class VentilationGuidance(SensorEntity):
                 if affected and affected <= confirmed:
                     corrective_members[key] = affected
         response_samples = {}
-        open_locations = {key for key, openings in self._openings.rooms.items()
-                          if any(item["position"] == "open_confirmed" for item in openings)}
         result, deadline = evaluate(rooms, skipped, *inputs, **evaluation, corrective_members=corrective_members,
-                                    response_samples=response_samples, open_locations=open_locations,
+                                    response_samples=response_samples, room_openings=self._openings.rooms,
                                     decision_pending=decision_pending)
         if result["whole_house_qualified"] and None in indoor:
             missing = "humidity" if indoor[1] is None else "temperature"

@@ -1,12 +1,12 @@
 /* Embedded in the enabled V2 layout. The sensor owns every advisory decision. */
-const tag = 'hi-ventilation-header-v36';
+const tag = 'hi-ventilation-header-v37';
 if (!customElements.get(tag)) {
   __HI_HISTORY__
   customElements.define(tag, class extends HTMLElement {
     // button-card recompiles the outer expression on each update. Keep the Lit
     // template site stable so a live observation preserves the open room dialog.
     static view(hass, feed, mode) {
-      return html`<hi-ventilation-header-v36 data-hi-dashboard .connection=${hass.connection} .frame=${{hass,feed,mode}}></hi-ventilation-header-v36>`;
+      return html`<hi-ventilation-header-v37 data-hi-dashboard .connection=${hass.connection} .frame=${{hass,feed,mode}}></hi-ventilation-header-v37>`;
     }
     get effortView() { return "full"; }
     get targetRangeLabel() {
@@ -44,14 +44,22 @@ if (!customElements.get(tag)) {
         this.observation = null;
       };
       this.logo = root.querySelector('#logo');
+      this.adviceLines = [...root.querySelectorAll('.advice-line')];
+      this.sourceLine = root.querySelector('#source');
       this.thermalLine = root.querySelector('#thermal');
-      this.thermalText = this.thermalLine.firstElementChild;
-      this.thermalLine.addEventListener('keydown', event => {
-        if (!['ArrowLeft','ArrowRight'].includes(event.key) || event.altKey || event.metaKey || event.ctrlKey) return;
-        event.preventDefault();
-        this.thermalLine.scrollBy({left:event.key === 'ArrowRight' ? 64 : -64});
+      this.adviceResize = new ResizeObserver(() => {
+        for (const line of this.adviceLines) {
+          if (line.clientWidth && line.scrollWidth > line.clientWidth) line.tabIndex = 0;
+          else line.removeAttribute('tabindex');
+        }
       });
-      this.thermalResize = new ResizeObserver(() => this.sizeThermalLine());
+      for (const line of this.adviceLines) {
+        line.addEventListener('keydown', event => {
+          if (!['ArrowLeft','ArrowRight'].includes(event.key) || event.altKey || event.metaKey || event.ctrlKey) return;
+          event.preventDefault();
+          line.scrollBy({left:event.key === 'ArrowRight' ? 64 : -64});
+        });
+      }
       // WebKit may retain :focus-visible after a touch-opened modal restores focus.
       this.clearPointerFocus = () => this.logo.removeAttribute('data-pointer-focus');
       root.addEventListener('pointerdown', () => this.logo.setAttribute('data-pointer-focus', ''));
@@ -238,8 +246,10 @@ if (!customElements.get(tag)) {
     }
     connectedCallback() {
       this.history.resize.observe(this.history.chart);
-      this.thermalResize.observe(this.thermalLine);
-      this.thermalResize.observe(this.thermalText);
+      for (const line of this.adviceLines) {
+        this.adviceResize.observe(line);
+        this.adviceResize.observe(line.firstElementChild);
+      }
       window.addEventListener('keydown', this.clearPointerFocus, true);
       this.owner = this.getRootNode();
       this.owner.addEventListener('pointerdown', this.beginPress, true);
@@ -256,7 +266,7 @@ if (!customElements.get(tag)) {
     disconnectedCallback() {
       window.removeEventListener('keydown', this.clearPointerFocus, true);
       this.history.resize.disconnect();
-      this.thermalResize.disconnect();
+      this.adviceResize.disconnect();
       this.connection = null;
       this.endPress();
       clearTimeout(this.noticeTimer);
@@ -273,10 +283,14 @@ if (!customElements.get(tag)) {
       if (this.quick.open) this.quick.close();
       if (this.dialog.open) this.dialog.close();
     }
-    sizeThermalLine() {
-      const line = this.thermalLine;
-      if (line.clientWidth && line.scrollWidth > line.clientWidth) line.tabIndex = 0;
-      else line.removeAttribute('tabindex');
+    setAdviceLine(line, text, key = text) {
+      const sameAdvice = line.dataset.scrollKey === key;
+      if (sameAdvice && line.firstElementChild.textContent === text) return;
+      const position = sameAdvice ? line.scrollLeft : 0;
+      line.firstElementChild.textContent = text;
+      line.hidden = !text;
+      line.dataset.scrollKey = key;
+      line.scrollLeft = position;
     }
     chipFrom(event) {
       return event.composedPath().find(el => el.matches?.(this.chipSelector) && el.getRootNode() === this.owner);
@@ -330,7 +344,7 @@ if (!customElements.get(tag)) {
       let headline = value?.logo_headline || value?.face_headline, detail = value?.logo_detail ?? value?.face_detail;
       if (coEmergency) [headline,detail] = ['CO emergency active','Follow the CO alert'];
       else if (alert || value?.cause === 'alert') [headline,detail] = ['HI alert active',
-        this.paused ? 'Ventilation advice paused' : value?.alert_airing ? this.alertWindowDetail(value) : ''];
+        this.paused ? 'Ventilation advice paused' : value?.alert_airing?.detail || (value?.alert_airing ? this.alertWindowDetail(value) : '')];
       else if (this.paused) [headline,detail] = ['Ventilation advice paused','Hold logo to resume'];
       if (!headline || detail == null) {
         // Saved exports can outlive a backend downgrade or a disconnected feed.
@@ -346,15 +360,11 @@ if (!customElements.get(tag)) {
       this.syncPauseButton();
       const caption = this.shadowRoot.querySelector('#caption');
       caption.textContent = headline;
-      const source = this.shadowRoot.querySelector('#source');
-      source.textContent = detail;
-      source.title = detail;
-      source.hidden = !detail;
-      if (this.thermalText.textContent !== thermalDetail) {
-        this.thermalText.textContent = thermalDetail;
-        this.thermalLine.hidden = !thermalDetail;
-        this.thermalLine.scrollLeft = 0;
-      }
+      const action = value?.alert_airing;
+      const sourceKey = detail === action?.detail ? JSON.stringify(action.rooms?.map(row => [row.key, row.action]) || detail) : detail;
+      this.setAdviceLine(this.sourceLine, detail, sourceKey);
+      this.sourceLine.title = detail;
+      this.setAdviceLine(this.thermalLine, thermalDetail);
       this.shadowRoot.querySelector('#target-value').textContent = this.targetRangeLabel || 'Unavailable';
       const rows = value?.rooms || [];
       const selected = this.location.value;
@@ -372,9 +382,9 @@ if (!customElements.get(tag)) {
       if (rooms.length === 1) {
         const row = value.rooms?.find(room => room.key === rooms[0].key);
         const name = row?.display_name || row?.room || rooms[0].room;
-        if (name) return 'Window advice · ' + name;
+        if (name) return 'Advice · ' + name;
       }
-      return rooms.length > 1 ? 'Window advice · ' + rooms.length + ' rooms' : 'Window advice available';
+      return rooms.length > 1 ? 'Advice · Check ' + rooms.length + ' rooms' : 'Check ventilation guidance';
     }
     renderDialog() {
       const data = this.data;
@@ -394,7 +404,7 @@ if (!customElements.get(tag)) {
       f.scope.textContent = name + ' · ' + (affectedRoom ? 'Moisture alert' : caption);
       f.reason.textContent = (!room && data?.house_note) || scope?.reason || (this.alertMode ? nativeReason :
         'The ventilation guidance sensor is unavailable. Check its connection to Home Assistant.');
-      f.thermalAdvice.textContent = room ? '' : this.thermalText.textContent;
+      f.thermalAdvice.textContent = room ? '' : this.thermalLine.textContent;
       f.thermalAdvice.hidden = !f.thermalAdvice.textContent;
       const otherRoom = moistureAdvice && room?.alert_scope === 'other_room';
       const corrective = moistureAdvice ? data.alert_airing : null;

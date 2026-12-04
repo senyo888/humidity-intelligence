@@ -41,7 +41,7 @@ An unknown, unavailable, restored or assumed position withholds the suggestion. 
 ## Reading the dashboard
 
 Use a fresh V2 Mobile or Tablet Manual-card export to see the centred logo,
-ventilation advice and the **Target humidity** line, such as **Target humidity · Winter · 49–60%**. A second line appears when HI has a detail to add, such as the room name beside **Window advice** when brief venting could help during a moisture alert. Tap the logo for
+ventilation advice and the **Target humidity** line, such as **Target humidity · Winter · 49–60%**. The second line shows the action first. For example, **Advice · Open Side window briefly** changes to **Side window open · Recheck humidity** when the contact reports open. A mapped exterior door can also be named. If no opening is known to be open and a position is unconfirmed, HI asks you to check the openings. Swipe sideways to read longer details, such as the affected room’s humidity. This line stays still until you scroll it. Tap the logo for
 **Whole house**, then choose a room. On narrow screens, the guidance headline
 stays above the round graph. Tap it to read the explanation. Below **Calculation
 and sample evidence**, expand **Compare room options** or **System effort** to

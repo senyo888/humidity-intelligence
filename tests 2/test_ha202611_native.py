@@ -453,13 +453,13 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
 
         def compare(now=1001, authority=None, representative=True, excluded=(), alert_sources=(),
                     report_clock=None, registry_devices=None, unassigned=(), temperature_band=(18, 25), open_locations=(),
-                    response_samples=None):
+                    response_samples=None, room_openings=None):
             return model.evaluate(model.inventory(rows), set(excluded),
                                   ["sensor.example_outside_temperature", "sensor.example_outside_humidity"],
                                   representative, states.get, now, profile=profile, gate=authority,
                                   temperature_band=temperature_band, alert_sources=alert_sources, report_clock=report_clock,
                                   registry_devices=registry_devices, unassigned=unassigned, open_locations=open_locations,
-                                  response_samples=response_samples)
+                                  response_samples=response_samples, room_openings=room_openings)
 
         return rows, states, compare
 
@@ -1110,6 +1110,42 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
         multi = both(authority="alert", alert_sources=witnesses)[0]["alert_airing"]
         self.assertEqual([row["room"] for row in multi["rooms"]], ["a", "b"])
         self.assertIn("2 affected rooms", multi["text"])
+
+    async def test_alert_logo_names_the_reported_opening_and_reflects_contact_changes(self):
+        model = importlib.import_module(PACKAGE + ".outdoor.model")
+        _, states, compare = self.guidance_fixture()
+        source = ("humidity_danger", "sensor.example_a_humidity", "a")
+        key = compare()[0]["rooms"][0]["key"]
+        def read(openings, **kwargs):
+            result, _ = compare(authority="alert", alert_sources=[source], room_openings={key: openings}, **kwargs)
+            return result["alert_airing"], model.logo_presentation(result)
+        window = {"name":"Side window", "kind":"window", "position":"closed"}
+        door = {"name":"Patio door", "kind":"door", "position":"closed"}
+        for contacts, phrase in [
+            ([door, window], "Advice · Open Side window briefly"),
+            ([door], "Advice · Open Patio door briefly"),
+            ([dict(door, position="open_confirmed"), window], "Patio door open"),
+            ([dict(door, position="unavailable"), window], "Advice · Check openings"),
+            ([dict(door, position="no_sensor")], "Advice · Check openings"),
+            ([], "Advice · Vent a briefly"),
+        ]:
+            with self.subTest(phrase=phrase):
+                correction, logo = read(contacts)
+                self.assertTrue(logo["logo_detail"].startswith(phrase), logo)
+                self.assertTrue(logo["logo_detail"].endswith("a humidity 70%"))
+                self.assertEqual(logo["logo_tone"], "red")
+                if contacts == [door]:
+                    self.assertIn("opening Patio door", correction["text"])
+        _, _, shared = self.guidance_fixture((("Den", 21, 70), ("Family", 21, 55)))
+        same_name = [dict(window, name="Garden window")]
+        contacts = {r["key"]: same_name for r in shared()[0]["rooms"]}
+        data, _ = shared(authority="alert", alert_sources=[("humidity_danger", "sensor.example_Den_humidity", "Den")],
+                         room_openings=contacts)
+        self.assertEqual(data["alert_airing"]["detail"], "Advice · Open Garden window briefly · Den humidity 70%")
+        states["sensor.example_a_humidity"].attributes["sampled_at"] = 1
+        correction, logo = read([door])
+        self.assertIsNone(correction)
+        self.assertNotIn("Open Patio door", logo["logo_detail"])
 
     async def test_moisture_alert_keeps_other_rooms_ordinary_and_never_borrows_their_benefit(self):
         _, states, compare = self.guidance_fixture(
