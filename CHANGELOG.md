@@ -8,6 +8,7 @@ This project follows a practical changelog format for Home Assistant and HACS us
 
 ## v2.2.0-beta.6 — V2.2 Beta 6 (unpublished candidate)
 
+- Revision 60 keeps warming and cooling estimates on one line. A long estimate scrolls automatically, pausing at each end. The full sentence is also available in the Whole house details.
 - Revision 59 shows where warming or cooling within the comfort band could improve humidity when cold or heat limits venting. The logo considers warming within 0.4 °C of the lower temperature target and cooling within 0.3 °C of the upper target. The supporting lines wrap on narrow screens.
 - Revision 58 shows the majority room response on Mobile, Tablet and the ventilation mini-card. A confirmed opening that needs closing takes precedence. Rooms with a different opening opportunity keep their own advice.
 - Revision 56 acknowledges reported open windows and exterior doors. Qualified room observations can suggest one additional closed window after 30 minutes with the same openings.

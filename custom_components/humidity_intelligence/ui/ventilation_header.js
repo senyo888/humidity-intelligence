@@ -1,12 +1,12 @@
 /* Embedded in the enabled V2 layout. The sensor owns every advisory decision. */
-const tag = 'hi-ventilation-header-v33';
+const tag = 'hi-ventilation-header-v34';
 if (!customElements.get(tag)) {
   __HI_HISTORY__
   customElements.define(tag, class extends HTMLElement {
     // button-card recompiles the outer expression on each update. Keep the Lit
     // template site stable so a live observation preserves the open room dialog.
     static view(hass, feed, mode) {
-      return html`<hi-ventilation-header-v33 data-hi-dashboard .connection=${hass.connection} .frame=${{hass,feed,mode}}></hi-ventilation-header-v33>`;
+      return html`<hi-ventilation-header-v34 data-hi-dashboard .connection=${hass.connection} .frame=${{hass,feed,mode}}></hi-ventilation-header-v34>`;
     }
     get effortView() { return "full"; }
     get targetRangeLabel() {
@@ -44,6 +44,9 @@ if (!customElements.get(tag)) {
         this.observation = null;
       };
       this.logo = root.querySelector('#logo');
+      this.thermalLine = root.querySelector('#thermal');
+      this.thermalText = this.thermalLine.firstElementChild;
+      this.thermalResize = new ResizeObserver(() => this.sizeThermalLine());
       // WebKit may retain :focus-visible after a touch-opened modal restores focus.
       this.clearPointerFocus = () => this.logo.removeAttribute('data-pointer-focus');
       root.addEventListener('pointerdown', () => this.logo.setAttribute('data-pointer-focus', ''));
@@ -230,6 +233,8 @@ if (!customElements.get(tag)) {
     }
     connectedCallback() {
       this.history.resize.observe(this.history.chart);
+      this.thermalResize.observe(this.thermalLine);
+      this.thermalResize.observe(this.thermalText);
       window.addEventListener('keydown', this.clearPointerFocus, true);
       this.owner = this.getRootNode();
       this.owner.addEventListener('pointerdown', this.beginPress, true);
@@ -246,6 +251,7 @@ if (!customElements.get(tag)) {
     disconnectedCallback() {
       window.removeEventListener('keydown', this.clearPointerFocus, true);
       this.history.resize.disconnect();
+      this.thermalResize.disconnect();
       this.connection = null;
       this.endPress();
       clearTimeout(this.noticeTimer);
@@ -261,6 +267,15 @@ if (!customElements.get(tag)) {
       this.observer.disconnect();
       if (this.quick.open) this.quick.close();
       if (this.dialog.open) this.dialog.close();
+    }
+    sizeThermalLine() {
+      const width = this.thermalLine.clientWidth;
+      const overflow = this.thermalText.offsetWidth - width;
+      this.thermalLine.toggleAttribute('data-scroll', width > 0 && overflow > 0);
+      if (width > 0 && overflow > 0) {
+        this.thermalLine.style.setProperty('--hi-thermal-end', -overflow + 'px');
+        this.thermalLine.style.setProperty('--hi-thermal-time', Math.max(5, overflow / 24) + 's');
+      }
     }
     chipFrom(event) {
       return event.composedPath().find(el => el.matches?.(this.chipSelector) && el.getRootNode() === this.owner);
@@ -334,9 +349,12 @@ if (!customElements.get(tag)) {
       source.textContent = detail;
       source.title = detail;
       source.hidden = !detail;
-      const thermal = this.shadowRoot.querySelector('#thermal');
-      thermal.textContent = thermalDetail;
-      thermal.hidden = !thermalDetail;
+      if (this.thermalText.textContent !== thermalDetail) {
+        this.thermalText.textContent = thermalDetail;
+        this.thermalLine.hidden = !thermalDetail;
+        this.sizeThermalLine();
+        for (const animation of this.thermalText.getAnimations()) animation.currentTime = 0;
+      }
       this.shadowRoot.querySelector('#target-value').textContent = this.targetRangeLabel || 'Unavailable';
       const rows = value?.rooms || [];
       const selected = this.location.value;
@@ -373,6 +391,8 @@ if (!customElements.get(tag)) {
       f.scope.textContent = name + ' · ' + caption;
       f.reason.textContent = (!room && data?.house_note) || scope?.reason || (this.alertMode ? nativeReason :
         'The ventilation guidance sensor is unavailable. Check its connection to Home Assistant.');
+      f.thermalAdvice.textContent = room ? '' : this.thermalText.textContent;
+      f.thermalAdvice.hidden = !f.thermalAdvice.textContent;
       const co = this.alertMode === 'co_emergency' || data?.status === 'co';
       const moistureAdvice = !co && this.paused === false && data?.status === 'priority' && data.cause === 'alert';
       const corrective = moistureAdvice ? data.alert_airing : null;
