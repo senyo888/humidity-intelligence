@@ -45,15 +45,26 @@ async function checkRoomAdviceScope(page, cards) {
       }
       await full.getByRole('button',{name:'Close',exact:true}).tap();
       await page.setViewportSize({width:320,height:viewport.height});
+      const estimate = 'Warming could bring humidity into range in 7 rooms and closer in 1 more';
       await publish('incomplete', {rooms, whole_house_qualified:false, logo_tone:'rust',
-        logo_headline:'Cold limits venting',logo_detail:'8 of 9 rooms above target'});
+        logo_headline:'Cold limits venting',logo_detail:'8 of 9 rooms above target',logo_thermal_detail:estimate});
       const faceDetail = card.locator('#source');
       await faceDetail.getByText('8 of 9 rooms above target',{exact:true}).waitFor();
       assert.ok(await faceDetail.evaluate(el => el.scrollWidth <= el.clientWidth + 1), 'majority count fits at 320px');
+      const thermal = card.locator('#thermal');
+      await thermal.getByText(estimate,{exact:true}).waitFor();
+      assert.ok(await thermal.evaluate(el => {
+        const range = document.createRange(); range.selectNodeContents(el);
+        const primary = el.getRootNode().querySelector('#caption');
+        return range.getClientRects().length > 1 && el.scrollWidth <= el.clientWidth + 1
+          && primary.scrollWidth <= primary.clientWidth + 1 && getComputedStyle(el).animationName === 'none';
+      }), 'the thermal estimate wraps under a fully visible primary headline');
+      assert.ok((await card.locator('#logo').getAttribute('aria-label')).includes(estimate));
       await publish('mixed', {rooms, whole_house_qualified:true, logo_tone:'rust',
         logo_headline:'Cold limits venting',logo_detail:'Venting may help ' + roomName});
       await faceDetail.getByText('Venting may help ' + roomName,{exact:true}).waitFor();
-      assert.equal(await faceDetail.evaluate(el => getComputedStyle(el).textOverflow),'ellipsis');
+      await thermal.waitFor({state:'hidden'});
+      assert.ok(await faceDetail.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
       assert.ok((await card.locator('#logo').getAttribute('aria-label')).includes(roomName));
       await open.tap();
       await correction.getByText('Choose a room to see its window advice.',{exact:true}).waitFor();
@@ -61,7 +72,7 @@ async function checkRoomAdviceScope(page, cards) {
       await correction.getByText(prompt,{exact:true}).waitFor();
       await full.getByRole('button',{name:'Close',exact:true}).tap();
       const text = 'Briefly opening a window may help lower humidity in ' + roomName + '.';
-      await publish('priority', {cause:'alert',logo_tone:'red',rooms,
+      await publish('priority', {cause:'alert',logo_tone:'red',rooms,logo_thermal_detail:estimate,
         alert_airing:{text,rooms:[{key:'one',room:roomName,text}]}});
       const source = card.locator('#source').filter({hasText:roomName});
       await source.waitFor();
@@ -71,9 +82,10 @@ async function checkRoomAdviceScope(page, cards) {
         return {lines:new Set(Array.from(range.getClientRects(), rect => rect.top)).size,
           width:el.clientWidth, textWidth:el.scrollWidth, overflow:getComputedStyle(el).textOverflow};
       });
-      assert.ok(size.textWidth > size.width && size.lines === 1,
-        'long alert scope stays on one line: ' + JSON.stringify(size));
-      assert.equal(size.overflow, 'ellipsis');
+      assert.ok(size.textWidth <= size.width + 1 && size.lines > 1,
+        'long alert scope wraps within the supporting line: ' + JSON.stringify(size));
+      await thermal.waitFor({state:'hidden'});
+      assert.ok(!(await card.locator('#logo').getAttribute('aria-label')).includes(estimate));
       assert.ok((await card.locator('#logo').getAttribute('aria-label')).includes(roomName));
       await open.tap();
       await correction.getByText(text,{exact:true}).waitFor();
@@ -86,7 +98,7 @@ async function checkRoomAdviceScope(page, cards) {
 }
 
 export async function checkVentilationMini(page, engine, layout, touchGesture) {
-  const mini = page.locator('hi-ventilation-mini-v32');
+  const mini = page.locator('hi-ventilation-mini-v33');
   const logo = mini.getByRole('button', {name:/^Open whole-house indoor target graph/});
   const body = mini.getByRole('button', {name:'Open full ventilation guidance'});
   async function holdLogo() {
@@ -142,7 +154,7 @@ export async function checkVentilationMini(page, engine, layout, touchGesture) {
   assert.deepEqual(await page.evaluate(() => fixture.events.services), []);
 
   await page.evaluate(layout => fixture.duplicate(layout + '_guidance'), layout);
-  const main = page.locator('hi-ventilation-header-v32');
+  const main = page.locator('hi-ventilation-header-v33');
   const mainDialog = main.getByRole('dialog',{name:'Indoor and outdoor air'});
   await checkRoomAdviceScope(page, [[mini, body], [main, main.locator('#logo')]]);
   // A verified alert can coexist with Manual before the native mode becomes alert.

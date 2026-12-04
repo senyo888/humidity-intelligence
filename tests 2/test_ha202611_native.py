@@ -1,6 +1,7 @@
 """Run separately in pinned HA environments; no live instance or device I/O."""
 import asyncio
 import copy
+from decimal import Decimal
 import gc
 import importlib
 import json
@@ -1355,6 +1356,7 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(data["status"], "incomplete")
         self.assertEqual(face(data), ("rust", "Cold limits venting", "8 of 9 rooms above target"))
         self.assertEqual({r.get("temperature_hold") for r in data["rooms"]}, {"cold", None})
+        self.assertNotIn("logo_thermal_detail", model.logo_presentation(data))  # Venting is held at 0.5 °C.
         data["rooms"].reverse()
         self.assertEqual(face(data), ("rust", "Cold limits venting", "8 of 9 rooms above target"))
 
@@ -1368,6 +1370,7 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
         ]
         response.update(data, {}, 1001)
         self.assertEqual(face(data), ("rust", "Consider closing", "Garden door · room0"))
+        self.assertNotIn("logo_thermal_detail", model.logo_presentation(data))
         self.assertEqual(row["window_action"], "consider_closing")
         for gate, expected in (("alert", "red"), ("co", "red"), ("user_paused", "purple"), ("unknown", "grey")):
             gated = snapshot(authority=gate)
@@ -1389,12 +1392,75 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
             states[f"sensor.example_room{i}_humidity"].state = "65"
         states["sensor.example_outside_temperature"].state = "26"
         states["sensor.example_outside_humidity"].state = "40"
-        self.assertEqual(face(snapshot())[1], "Heat limits venting")
+        data = snapshot()
+        self.assertEqual(face(data)[1], "Heat limits venting")
+        self.assertNotIn("logo_thermal_detail", model.logo_presentation(data))  # Cooling would increase high RH.
+
+    async def test_thermal_logo_scopes_in_band_fit_partial_and_unqualified_rooms(self):
+        model = importlib.import_module(PACKAGE + ".outdoor.model")
+        for temp, humid_fit, humid_closer, outside, side, action in (
+                (20.4, 65, 67, (16, 70), "cold", "Warming"),
+                (22, 46, 40, (25.5, 46), "hot", "Cooling")):
+            with self.subTest(side=side):
+                rooms = (("first", temp, humid_fit), ("second", temp, humid_closer), ("third", 21, 55))
+                _, states, compare = self.guidance_fixture(rooms, outside=outside)
+
+                def read(**kwargs):
+                    result, _ = compare(temperature_band=(20, 22), representative=False, **kwargs)
+                    return model.logo_presentation(result), result["rooms"]
+
+                logo, rows = read()
+                self.assertEqual([r.get("thermal_outcome") for r in rows], ["fit", "closer", None])
+                self.assertEqual(logo["logo_thermal_detail"], f"{action} could bring humidity into range in 1 room and closer in 1 more")
+                states["sensor.example_first_humidity"].state = str(humid_closer)
+                self.assertEqual(read()[0]["logo_thermal_detail"], f"{action} could bring humidity closer to target in 2 rooms")
+                for gate in ("co", "alert", "user_paused", "priority", "unknown"):
+                    self.assertNotIn("logo_thermal_detail", read(authority=gate)[0])
+                states["sensor.example_second_humidity"].attributes["sampled_at"] = 1
+                self.assertNotIn("logo_thermal_detail", read()[0])  # One hold among three included rooms.
+                states["sensor.example_outside_humidity"].attributes["sampled_at"] = 1
+                logo, rows = read()
+                self.assertTrue(rows[0]["options"]["warming"])
+                self.assertFalse(any("thermal_outcome" in row for row in rows))
+                self.assertNotIn("logo_thermal_detail", logo)
+
+    async def test_thermal_logo_requires_proximity_to_the_relevant_comfort_limit(self):
+        model = importlib.import_module(PACKAGE + ".outdoor.model")
+        for side, humidity, outside, option, readings in (
+                ("cold", 65, (16, 70), "warming", [
+                    ("19.6999", False), ("19.7", True), ("20.1", True), ("20.5", True), ("20.5001", False)]),
+                ("hot", 46, (26, 46), "cooling", [
+                    ("21.7999", False), ("21.8", True), ("22.1", True), ("22.4", True), ("22.4001", False)])):
+            _, states, compare = self.guidance_fixture((("one", 21, humidity),), outside=outside)
+            sensor = states["sensor.example_one_temperature"]
+            for celsius, eligible in readings:
+                for unit in ("°C", "°F"):
+                    with self.subTest(celsius=celsius, unit=unit):
+                        sensor.state = celsius if unit == "°C" else str(Decimal(celsius) * Decimal("1.8") + 32)
+                        sensor.attributes["unit_of_measurement"] = unit
+                        result, _ = compare(temperature_band=(20.1, 22.1))
+                        room, = result["rooms"]
+                        self.assertEqual(room["temperature_hold"], side)
+                        self.assertIn(option.capitalize(), room["option_summary"])
+                        self.assertEqual("logo_thermal_detail" in model.logo_presentation(result), eligible)
+
+    async def test_thermal_logo_omits_unchanged_or_subprecision_humidity(self):
+        model = importlib.import_module(PACKAGE + ".outdoor.model")
+        rooms = (("east", 22, 46), ("west", 22, 0), ("south", 22, 0.1))
+        _, _, compare = self.guidance_fixture(rooms, outside=(25.5, 46))
+        result, _ = compare(temperature_band=(20, 22))
+        logo = model.logo_presentation(result)
+        self.assertEqual(logo["logo_headline"], "Heat limits venting")
+        self.assertEqual(logo["logo_thermal_detail"], "Cooling could bring humidity into range in east")
+        for row in result["rooms"][1:]:
+            self.assertEqual(row["temperature_hold"], "hot")
+            self.assertNotIn("thermal_outcome", row)
+            self.assertIn("no change at this precision", row["options"]["cooling"])
 
     async def test_logo_scopes_minority_escalations_and_majority_openings(self):
         model = importlib.import_module(PACKAGE + ".outdoor.model")
         response = importlib.import_module(PACKAGE + ".outdoor.response")
-        rooms = (("east", 20.5, 65), ("west", 20.5, 65), ("study", 21, 65))
+        rooms = (("east", 20.4, 65), ("west", 20.4, 65), ("study", 21, 65))
         _, states, compare = self.guidance_fixture(rooms, outside=(16, 70))
         for kind, detail in (("window", "Another window · study"), ("door", "Window advised · study")):
             observer = response.WindowResponse()
@@ -1409,7 +1475,8 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
                 observer.update(data, samples, now)
             self.assertEqual(row["window_action"], "open_another")
             self.assertEqual(model.logo_presentation(data), {
-                "logo_tone": "rust", "logo_headline": "Cold limits venting", "logo_detail": detail})
+                "logo_tone": "rust", "logo_headline": "Cold limits venting", "logo_detail": detail,
+                "logo_thermal_detail": "Warming could bring humidity into range in 2 rooms"})
 
         for name in ("east", "west"):
             states[f"sensor.example_{name}_temperature"].state = "21"

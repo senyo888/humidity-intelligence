@@ -1,12 +1,12 @@
 /* Embedded in the enabled V2 layout. The sensor owns every advisory decision. */
-const tag = 'hi-ventilation-header-v32';
+const tag = 'hi-ventilation-header-v33';
 if (!customElements.get(tag)) {
   __HI_HISTORY__
   customElements.define(tag, class extends HTMLElement {
     // button-card recompiles the outer expression on each update. Keep the Lit
     // template site stable so a live observation preserves the open room dialog.
     static view(hass, feed, mode) {
-      return html`<hi-ventilation-header-v32 data-hi-dashboard .connection=${hass.connection} .frame=${{hass,feed,mode}}></hi-ventilation-header-v32>`;
+      return html`<hi-ventilation-header-v33 data-hi-dashboard .connection=${hass.connection} .frame=${{hass,feed,mode}}></hi-ventilation-header-v33>`;
     }
     get effortView() { return "full"; }
     get targetRangeLabel() {
@@ -324,7 +324,8 @@ if (!customElements.get(tag)) {
       }
       // The native reason already appears on the panel. Older feeds also supply this generic prompt.
       if (detail === 'Check Current Air Control') detail = '';
-      this.logo.setAttribute('aria-label',[this.logoActionLabel, headline, detail].filter(Boolean).join('. '));
+      const thermalDetail = tone === 'rust' ? value?.logo_thermal_detail || '' : '';
+      this.logo.setAttribute('aria-label',[this.logoActionLabel, headline, detail, thermalDetail].filter(Boolean).join('. '));
       this.logo.title = this.pauseFeed ? 'Tap for details. Hold to ' + (this.paused ? 'resume' : 'pause') + ' ventilation advice.' : 'Open ventilation guidance';
       this.syncPauseButton();
       const caption = this.shadowRoot.querySelector('#caption');
@@ -332,8 +333,10 @@ if (!customElements.get(tag)) {
       const source = this.shadowRoot.querySelector('#source');
       source.textContent = detail;
       source.title = detail;
-      source.toggleAttribute('data-room-scope', !!value?.logo_detail || (tone === 'red' && !!value?.alert_airing));
       source.hidden = !detail;
+      const thermal = this.shadowRoot.querySelector('#thermal');
+      thermal.textContent = thermalDetail;
+      thermal.hidden = !thermalDetail;
       this.shadowRoot.querySelector('#target-value').textContent = this.targetRangeLabel || 'Unavailable';
       const rows = value?.rooms || [];
       const selected = this.location.value;

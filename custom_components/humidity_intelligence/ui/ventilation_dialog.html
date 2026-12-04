@@ -30,10 +30,11 @@
   @media (forced-colors:active) { #logo:not([data-pointer-focus]):focus-visible { outline:2px solid Highlight; } }
   .face-lines { container-type:inline-size; }
   :host([data-hi-dashboard]) .face-lines { padding-bottom:8px; }
-  :host(:is([tone="gold"],[tone="blue"],[tone="teal"],[tone="rust"])) #source, #source[data-room-scope] { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .face { margin:.22em 0; overflow-wrap:anywhere; }
   #caption { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .secondary { font-size:.85em; color:var(--secondary-text-color,inherit); }
+  #source, #thermal { white-space:normal; text-wrap:pretty; }
+  #thermal { margin-block:.32em; padding-inline:.25em; font-size:.85em; font-weight:500; line-height:1.35; text-wrap:balance; }
   #target { font-size:clamp(.73em,4.5cqi,.85em); }
   @container (max-width:19.5rem) {
     #caption { margin-inline:-8px; font-size:.84em; letter-spacing:-.015em; }
@@ -265,6 +266,7 @@
 <button id="logo" type="button" aria-haspopup="dialog" aria-label="Open indoor and outdoor air" aria-describedby="target"><span class="hi-logo-art" aria-hidden="true"></span><svg class="hi-open-symbol" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 4h15v16H4z M6 4l8-2v20l-8-2z M14 12h5"/></svg></button>
 <div class="face-lines">
   <p class="face"><strong id="caption"></strong></p><p class="face secondary" id="source"></p>
+  <p class="face" id="thermal" hidden></p>
   <p class="face secondary" id="target">Target humidity · <span id="target-value"></span></p>
 </div>
 <div class="hi-pause-notice" role="status" aria-live="polite" popover="manual"></div>

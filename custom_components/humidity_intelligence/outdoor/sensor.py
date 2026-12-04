@@ -179,7 +179,7 @@ class VentilationGuidance(SensorEntity):
     _attr_should_poll = False
     _unrecorded_attributes = frozenset({EFFORT_VIEWS, "effort", "pm25", "rooms", "outdoor", "indoor", "reason", "house_note", "house_caption", "entry", "target", "caption",
                                        "observed_outdoor", "outdoor_evidence", "comparison", "source", "face_headline", "face_detail",
-                                       "logo_tone", "logo_headline", "logo_detail", "alert_airing", "history_sources"})
+                                       "logo_tone", "logo_headline", "logo_detail", "logo_thermal_detail", "alert_airing", "history_sources"})
 
     def __init__(self, entry, unique, section):
         self._entry = entry

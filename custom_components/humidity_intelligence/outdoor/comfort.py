@@ -126,14 +126,19 @@ def airing_effect(need, impact):
     return "The reported moisture levels are similar."
 
 
-def _projection_effect(need, warmer, projected, rh_band):
+def _projection_effect(need, warmer, current, projected, rh_band):
     if projected >= 100:
         return "saturation"
+    if projected == current:
+        return "unchanged"
     if (need == "high" and not warmer) or (need == "low" and warmer):
         return "worse"
     if rh_band[0] <= projected <= rh_band[1]:
         return "fit"
-    if (need == "high" and projected >= rh_band[0]) or (need == "low" and projected <= rh_band[1]):
+    if (need == "high" and rh_band[1] < projected < current
+            or need == "low" and current < projected < rh_band[0]):
+        if displayed_rh(projected) == displayed_rh(current):
+            return "unchanged"
         return "closer"
     return "worse"
 
@@ -141,19 +146,19 @@ def _projection_effect(need, warmer, projected, rh_band):
 def room_options(room, rh_band, temp_band, airing, gate):
     """Estimate warming or cooling without adding or removing water vapour."""
     if gate:
-        return dict.fromkeys(("airing", "warming", "cooling", "waiting"), gate), gate
+        return dict.fromkeys(("airing", "warming", "cooling", "waiting"), gate), gate, {}
     unknown = "The estimate needs a qualified indoor pair and both target bands."
     options = {"airing": airing, "warming": unknown, "cooling": unknown,
                "waiting": "A later qualified room reading can show whether conditions have changed."}
     if not room or not temp_band:
-        return options, "Indoor temperature estimate unavailable."
+        return options, "Indoor temperature estimate unavailable.", {}
     t, h = room.temperature, room.humidity
     need = band_position(h.value, rh_band)
     tl, th = temp_band
     in_comfort = tl <= t.value <= th
     if need == "in" and in_comfort:
         options["waiting"] = "Both readings are within target. The next room reading can show whether they stay there."
-    rank = {"fit": 0, "closer": 1, "worse": 2, "saturation": 3}
+    rank = {"fit": 0, "closer": 1, "unchanged": 2, "worse": 3, "saturation": 4}
     chosen = {}
     for tick in range(math.ceil(10 * tl), math.floor(10 * th) + 1):
         dest = tick / 10
@@ -162,12 +167,13 @@ def room_options(room, rh_band, temp_band, airing, gate):
             continue
         key = "warming" if delta > 0 else "cooling"
         projected = rh_at_temperature(room, dest)
-        outcome = _projection_effect(need, delta > 0, projected, rh_band)
+        outcome = _projection_effect(need, delta > 0, h.value, projected, rh_band)
         shortfall = max(0, rh_band[0] - projected, projected - rh_band[1]) if outcome == "closer" else 0
         order = (rank[outcome], shortfall, abs(delta))
         if key not in chosen or order < chosen[key][0]:
             chosen[key] = order, dest, projected, outcome
     outcomes = {"fit": "The estimate fits both targets.", "closer": "Humidity moves closer to target.",
+                "unchanged": "Humidity shows no change at this precision.",
                 "worse": "Humidity would move away from target."}
     for key, direction in (("warming", "warmer"), ("cooling", "cooler")):
         if key not in chosen:
@@ -188,7 +194,7 @@ def room_options(room, rh_band, temp_band, airing, gate):
             if matches:
                 summary = " or ".join(matches) + " " + wording + "."
                 break
-    return options, summary
+    return options, summary, {key: choice[-1] for key, choice in chosen.items()}
 
 
 def valid_temperature_band(band):
