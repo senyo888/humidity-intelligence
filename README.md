@@ -512,7 +512,7 @@ must be reviewable from tracked repository files.
 verified AQ averages visible when Diagnostics is unavailable.
 [Stable release and upgrade guidance](docs/releases/v2.1.3.md)
 
-Beta 6 exports **revision 64**, superseding 1–63. The logo shows the advice shared by most included rooms. When an open window or exterior door needs closing, the headline names it and the next line explains why. When cold or heat limits venting in most rooms, the header can also show where warming or cooling could improve humidity within the temperature target. Swipe sideways to read a long estimate. When updating an older card,
+Beta 6 exports **revision 65**, superseding 1–64. Dashboard text stays legible when Home Assistant uses a light theme. The logo shows the advice shared by most included rooms. When an open window or exterior door needs closing, the headline names it and the next line explains why. When cold or heat limits venting in most rooms, the header can also show where warming or cooling could improve humidity within the temperature target. Swipe sideways to read a long estimate. When updating an older card,
 run `refresh_ui`, export with `view_cards` or `dump_cards`, and replace the
 saved YAML for each layout.
 

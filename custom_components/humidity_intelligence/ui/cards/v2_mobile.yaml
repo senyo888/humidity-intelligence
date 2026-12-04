@@ -26,13 +26,16 @@ card_mod:
   style: |
     ha-card {
       -webkit-tap-highlight-color: transparent;
+      --primary-text-color: #f1f5f9;
+      --secondary-text-color: #cbd5e1;
+      color: var(--primary-text-color);
       --cv-scale: 1; /* 0.9 / 1 / 1.05 */
       transform: scale(var(--cv-scale));
       transform-origin: top center;
 
       background: radial-gradient(1200px 600px at 20% 0%, rgba(56,189,248,0.16), transparent 55%),
                   radial-gradient(1000px 600px at 80% 0%, rgba(250,204,21,0.08), transparent 55%),
-                  rgba(15,23,42,0.62);
+                  rgba(15,23,42,0.92);
       border-radius: 24px;
       border: 1px solid rgba(148,163,184,0.22);
       box-shadow: 0 5px 14px rgba(0,0,0,0.24), inset 0 1px 0 rgba(255,255,255,0.05), 0 0 26px rgba(56,189,248,0.16);

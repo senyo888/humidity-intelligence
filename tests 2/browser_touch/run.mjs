@@ -462,6 +462,25 @@ for(const engine of (process.env.BROWSERS||'chromium,webkit').split(',')){
     await page.keyboard.press('Escape');
     assert.ok(await chip.evaluate(el => el.matches(':focus')));
   }, page);
+  await check(prefix+'/dashboard-theme-contrast', async () => {
+    await open(page, layout + '_guidance');
+    const header = page.locator('hi-ventilation-header-v38');
+    for (const theme of [['#141414','#5e5e5e'], ['#e1e1e1','#9b9b9b']]) {
+      await page.evaluate(([primary, secondary]) => {
+        const style = document.documentElement.style;
+        style.setProperty('--primary-text-color', primary);
+        style.setProperty('--secondary-text-color', secondary);
+      }, theme);
+      const colors = await header.evaluate(el => ['#caption','#source','#target'].map(
+        selector => getComputedStyle(el.shadowRoot.querySelector(selector)).color));
+      assert.deepEqual(colors, ['rgb(241, 245, 249)','rgb(203, 213, 225)','rgb(203, 213, 225)']);
+      for (const name of ['Humidity','Condensation','Mould','7 Day Drift','System','Manual']) {
+        const label = page.locator('button-card[data-hi-name="'+name+'"] #name').first();
+        assert.equal(await label.evaluate(el => getComputedStyle(el).color), 'rgb(241, 245, 249)', name);
+      }
+      assert.equal(await page.evaluate(() => document.documentElement.style.getPropertyValue('--primary-text-color')), theme[0]);
+    }
+  }, page);
   await check(prefix+'/chip-touch-and-keyboard-focus', async () => {
     await open(page, layout + '_guidance');
     await page.evaluate(() => {
