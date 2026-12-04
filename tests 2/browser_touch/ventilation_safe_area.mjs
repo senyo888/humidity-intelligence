@@ -27,8 +27,8 @@ async function tapVisibleCentre(page, opener) {
 }
 
 export async function checkVentilationSafeArea(page, open) {
-  const header = page.locator('hi-ventilation-header-v34');
-  const mini = page.locator('hi-ventilation-mini-v34');
+  const header = page.locator('hi-ventilation-header-v35');
+  const mini = page.locator('hi-ventilation-mini-v35');
   // Desktop WebKit has no camera cutout. Inject the corresponding HA host
   // insets, including an asymmetric landscape where only one edge is obscured.
   const profiles = [

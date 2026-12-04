@@ -1,12 +1,12 @@
 /* Embedded in the enabled V2 layout. The sensor owns every advisory decision. */
-const tag = 'hi-ventilation-header-v34';
+const tag = 'hi-ventilation-header-v35';
 if (!customElements.get(tag)) {
   __HI_HISTORY__
   customElements.define(tag, class extends HTMLElement {
     // button-card recompiles the outer expression on each update. Keep the Lit
     // template site stable so a live observation preserves the open room dialog.
     static view(hass, feed, mode) {
-      return html`<hi-ventilation-header-v34 data-hi-dashboard .connection=${hass.connection} .frame=${{hass,feed,mode}}></hi-ventilation-header-v34>`;
+      return html`<hi-ventilation-header-v35 data-hi-dashboard .connection=${hass.connection} .frame=${{hass,feed,mode}}></hi-ventilation-header-v35>`;
     }
     get effortView() { return "full"; }
     get targetRangeLabel() {
@@ -46,6 +46,11 @@ if (!customElements.get(tag)) {
       this.logo = root.querySelector('#logo');
       this.thermalLine = root.querySelector('#thermal');
       this.thermalText = this.thermalLine.firstElementChild;
+      this.thermalLine.addEventListener('keydown', event => {
+        if (!['ArrowLeft','ArrowRight'].includes(event.key) || event.altKey || event.metaKey || event.ctrlKey) return;
+        event.preventDefault();
+        this.thermalLine.scrollBy({left:event.key === 'ArrowRight' ? 64 : -64});
+      });
       this.thermalResize = new ResizeObserver(() => this.sizeThermalLine());
       // WebKit may retain :focus-visible after a touch-opened modal restores focus.
       this.clearPointerFocus = () => this.logo.removeAttribute('data-pointer-focus');
@@ -269,13 +274,9 @@ if (!customElements.get(tag)) {
       if (this.dialog.open) this.dialog.close();
     }
     sizeThermalLine() {
-      const width = this.thermalLine.clientWidth;
-      const overflow = this.thermalText.offsetWidth - width;
-      this.thermalLine.toggleAttribute('data-scroll', width > 0 && overflow > 0);
-      if (width > 0 && overflow > 0) {
-        this.thermalLine.style.setProperty('--hi-thermal-end', -overflow + 'px');
-        this.thermalLine.style.setProperty('--hi-thermal-time', Math.max(5, overflow / 24) + 's');
-      }
+      const line = this.thermalLine;
+      if (line.clientWidth && line.scrollWidth > line.clientWidth) line.tabIndex = 0;
+      else line.removeAttribute('tabindex');
     }
     chipFrom(event) {
       return event.composedPath().find(el => el.matches?.(this.chipSelector) && el.getRootNode() === this.owner);
@@ -352,8 +353,7 @@ if (!customElements.get(tag)) {
       if (this.thermalText.textContent !== thermalDetail) {
         this.thermalText.textContent = thermalDetail;
         this.thermalLine.hidden = !thermalDetail;
-        this.sizeThermalLine();
-        for (const animation of this.thermalText.getAnimations()) animation.currentTime = 0;
+        this.thermalLine.scrollLeft = 0;
       }
       this.shadowRoot.querySelector('#target-value').textContent = this.targetRangeLabel || 'Unavailable';
       const rows = value?.rooms || [];

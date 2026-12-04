@@ -1,9 +1,9 @@
 // The compact card shares the guidance observer, gestures and dialogs with both V2 layouts.
-const miniTag = 'hi-ventilation-mini-v34';
+const miniTag = 'hi-ventilation-mini-v35';
 if (!customElements.get(miniTag)) {
   customElements.define(miniTag, class extends customElements.get(tag) {
     static view(hass, feed, mode) {
-      return html`<hi-ventilation-mini-v34 .connection=${hass.connection} .frame=${{hass,feed,mode}}></hi-ventilation-mini-v34>`;
+      return html`<hi-ventilation-mini-v35 .connection=${hass.connection} .frame=${{hass,feed,mode}}></hi-ventilation-mini-v35>`;
     }
     get effortView() { return 'mini'; }
     get logoActionLabel() { return 'Open whole-house indoor target graph'; }
@@ -25,14 +25,11 @@ if (!customElements.get(miniTag)) {
           cursor:pointer; touch-action:pan-y; -webkit-tap-highlight-color:transparent; }
         .hi-mini-full:focus-visible { outline:2px solid #b0cbd4; outline-offset:-3px; }
         #logo { position:relative; z-index:1; grid-column:1; grid-row:1 / span 2; width:100%; height:auto; aspect-ratio:1; }
-        .face-lines { grid-column:2; min-width:0; }
+        .face-lines { grid-column:2; min-width:0; z-index:1; pointer-events:none; }
         .face { margin:0; }
         #caption { color:var(--ink); font-size:clamp(15px,2.5vw,18px); font-weight:600; letter-spacing:-.025em; line-height:1.25; }
         #source { color:var(--sub); font-size:13px; line-height:1.35; }
-        #thermal { margin:.28em 0 0; padding:0; font-size:13px; }
-        @media (hover:hover) {
-          :host(:hover) #thermal[data-scroll] span { animation-play-state:paused; }
-        }
+        #thermal { margin:.28em 0 0; padding:0; font-size:13px; cursor:pointer; }
         .face-lines #target { display:none; }
         .hi-mini-readings { grid-column:2; display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,130px),1fr));
           gap:5px 14px; margin-top:5px; padding-top:7px; border-top:1px solid var(--seam); }
@@ -48,6 +45,7 @@ if (!customElements.get(miniTag)) {
       openFull.setAttribute('aria-label','Open full ventilation guidance');
       openFull.setAttribute('aria-haspopup','dialog');
       openFull.addEventListener('click', () => this.openFull(openFull));
+      this.thermalLine.addEventListener('click', () => this.openFull(openFull));
       root.append(openFull);
       this.miniReadings = document.createElement('div');
       this.miniReadings.className = 'hi-mini-readings';

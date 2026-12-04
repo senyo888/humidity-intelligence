@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {swipeAdvice} from './advice_scroll.mjs';
 import {checkOutdoorMarker} from './outdoor_marker.mjs';
 
 async function checkRoomAdviceScope(page, cards) {
@@ -54,36 +55,57 @@ async function checkRoomAdviceScope(page, cards) {
       const thermal = card.locator('#thermal');
       await thermal.getByText(estimate,{exact:true}).waitFor();
       const track = thermal.locator('span');
-      await card.locator('#thermal[data-scroll]').waitFor();
-      const geometry = await track.evaluate(async el => {
-        const animation = el.getAnimations()[0];
-        await animation.ready;
-        const range = document.createRange(); range.selectNodeContents(el);
-        const line = el.parentElement.getBoundingClientRect();
-        const duration = animation.effect.getTiming().duration;
-        animation.currentTime = duration / 2;
-        const middle = el.getBoundingClientRect().left;
-        const deadline = performance.now() + 1200;
-        while (el.getBoundingClientRect().left >= middle && performance.now() < deadline) {
-          await new Promise(resolve => requestAnimationFrame(resolve));
+      await card.locator('#thermal[tabindex="0"]').waitFor();
+      const chromium = page.context().browser().browserType().name() === 'chromium';
+      const offset = () => thermal.evaluate(el => el.scrollLeft);
+      const end = await thermal.evaluate(el => el.scrollWidth - el.clientWidth);
+      assert.ok(end > 1);
+      assert.equal(await offset(), 0);
+      assert.equal(await track.evaluate(el => el.getAnimations().length), 0);
+      assert.equal(await track.evaluate(el => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        return range.getClientRects().length;
+      }), 1);
+      async function scrollToEdge(forward) {
+        for (let i = 0; i < 12 && Math.abs(await offset() - (forward ? end : 0)) > 1; i++) {
+          if (chromium) await swipeAdvice(page, thermal, forward ? 'forward' : 'back');
+          else await thermal.press(forward ? 'ArrowRight' : 'ArrowLeft');
+          await page.waitForTimeout(200);
         }
-        const advanced = el.getBoundingClientRect().left < middle;
-        animation.currentTime = duration * .95;
-        const end = el.getBoundingClientRect().right;
-        return {single:range.getClientRects().length === 1, advanced, aligned:Math.abs(line.right - end) < 1.5};
-      });
-      assert.deepEqual(geometry, {single:true, advanced:true, aligned:true});
-      const running = await track.evaluateHandle(el => el.getAnimations()[0]);
+        assert.ok(Math.abs(await offset() - (forward ? end : 0)) <= 1, 'manual scroll reaches the edge');
+        assert.equal(await card.locator('dialog[open]').count(), 0);
+      }
+      await scrollToEdge(true);
       await publish('incomplete', {rooms, logo_tone:'rust', logo_headline:'Cold limits venting',
         logo_detail:'Room readings updated', logo_thermal_detail:estimate});
       await faceDetail.getByText('Room readings updated',{exact:true}).waitFor();
-      assert.ok(await track.evaluate((el, previous) => el.getAnimations()[0] === previous
-        && previous.currentTime >= previous.effect.getTiming().duration * .9, running), 'a feed refresh preserves scroll progress');
-      await running.dispose();
+      assert.ok(Math.abs(await offset() - end) <= 1, 'an unchanged estimate keeps its position');
+      await scrollToEdge(false);
+      if (chromium) {
+        // Give the fixture the vertical scroll range of a dashboard with cards below it.
+        const spacer = await page.evaluateHandle(() => {
+          const el = document.createElement('div');
+          el.style.height = '100vh';
+          document.body.append(el);
+          return el;
+        });
+        try {
+          await thermal.evaluate(el => el.scrollIntoView({block:'center'}));
+          const before = await page.evaluate(() => scrollY);
+          await swipeAdvice(page, thermal, 'vertical');
+          await page.waitForFunction(y => scrollY > y, before);
+          assert.equal(await card.locator('dialog[open]').count(), 0);
+        } finally {
+          await spacer.evaluate(el => el.remove());
+          await spacer.dispose();
+        }
+      }
       assert.ok((await card.locator('#logo').getAttribute('aria-label')).includes(estimate));
       await page.emulateMedia({reducedMotion:'reduce'});
       assert.equal(await track.evaluate(el => el.getAnimations().length), 0);
-      await open.tap();
+      if (await card.evaluate(el => el.localName.includes('mini'))) await thermal.tap();
+      else await open.tap();
       const why = full.locator('[aria-controls="hi-guidance-reason"]');
       if (await why.getAttribute('aria-expanded') === 'false') await why.tap();
       await full.locator('[data-field=thermalAdvice]').getByText(estimate,{exact:true}).waitFor();
@@ -92,13 +114,18 @@ async function checkRoomAdviceScope(page, cards) {
       await location.selectOption('');
       await full.getByRole('button',{name:'Close',exact:true}).tap();
       await page.emulateMedia({reducedMotion:'no-preference'});
+      await scrollToEdge(true);
+      const changed = estimate.replace('Warming', 'Cooling');
+      await publish('incomplete', {rooms,logo_tone:'rust',logo_thermal_detail:changed});
+      await thermal.getByText(changed,{exact:true}).waitFor();
+      assert.equal(await offset(), 0, 'new advice starts at the beginning');
       await publish('incomplete', {rooms,logo_tone:'rust',logo_thermal_detail:'Warming may help'});
       await thermal.getByText('Warming may help',{exact:true}).waitFor();
       assert.equal(await track.evaluate(el => el.getAnimations().length), 0, 'a short estimate stays still');
       await thermal.evaluate(el => { el.style.maxWidth = '65px'; });
-      await card.locator('#thermal[data-scroll]').waitFor();
+      await card.locator('#thermal[tabindex="0"]').waitFor();
       await thermal.evaluate(el => el.style.removeProperty('max-width'));
-      await card.locator('#thermal:not([data-scroll])').waitFor();
+      await card.locator('#thermal:not([tabindex])').waitFor();
       await publish('mixed', {rooms, whole_house_qualified:true, logo_tone:'rust',
         logo_headline:'Cold limits venting',logo_detail:'Venting may help ' + roomName});
       await faceDetail.getByText('Venting may help ' + roomName,{exact:true}).waitFor();
@@ -137,7 +164,7 @@ async function checkRoomAdviceScope(page, cards) {
 }
 
 export async function checkVentilationMini(page, engine, layout, touchGesture) {
-  const mini = page.locator('hi-ventilation-mini-v34');
+  const mini = page.locator('hi-ventilation-mini-v35');
   const logo = mini.getByRole('button', {name:/^Open whole-house indoor target graph/});
   const body = mini.getByRole('button', {name:'Open full ventilation guidance'});
   async function holdLogo() {
@@ -193,7 +220,7 @@ export async function checkVentilationMini(page, engine, layout, touchGesture) {
   assert.deepEqual(await page.evaluate(() => fixture.events.services), []);
 
   await page.evaluate(layout => fixture.duplicate(layout + '_guidance'), layout);
-  const main = page.locator('hi-ventilation-header-v34');
+  const main = page.locator('hi-ventilation-header-v35');
   const mainDialog = main.getByRole('dialog',{name:'Indoor and outdoor air'});
   await checkRoomAdviceScope(page, [[mini, body], [main, main.locator('#logo')]]);
   // A verified alert can coexist with Manual before the native mode becomes alert.
