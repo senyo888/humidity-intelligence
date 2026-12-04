@@ -151,9 +151,23 @@ async function checkRoomAdviceScope(page, cards) {
         const range = document.createRange(); range.selectNodeContents(el);
         return range.getClientRects().length;
       }), 1);
-      if (chromium) await swipeAdvice(page, source, 'forward');
-      else await source.press('ArrowRight');
-      await page.waitForTimeout(200);
+      if (chromium) {
+        // A tap during inertial scrolling stops the scroll. Exercise the subsequent deliberate tap.
+        const gesture = await source.evaluateHandle(el => {
+          const state = {ended:false};
+          el.addEventListener('scrollend', () => { state.ended = true; }, {once:true});
+          return state;
+        });
+        try {
+          await swipeAdvice(page, source, 'forward');
+          await page.waitForFunction(state => state.ended, gesture);
+        } finally {
+          await gesture.dispose();
+        }
+      } else {
+        await source.press('ArrowRight');
+        await page.waitForTimeout(200);
+      }
       const moved = await source.evaluate(el => el.scrollLeft);
       assert.ok(moved > 0 && await card.locator('dialog[open]').count() === 0);
       await alertReading(69);
@@ -164,6 +178,7 @@ async function checkRoomAdviceScope(page, cards) {
       assert.ok((await card.locator('#logo').getAttribute('aria-label')).includes(roomName));
       if (await card.evaluate(el => el.localName.includes('mini'))) await source.tap();
       else await open.tap();
+      await full.waitFor({state:'visible'});
       await correction.getByText(text,{exact:true}).waitFor();
       const affected = {...rooms[0], alert_scope:'affected_room',status:'priority',caption:'HI alert active'};
       const other = {...rooms[1], alert_scope:'other_room',status:'conditional', window_action:'open_first',
