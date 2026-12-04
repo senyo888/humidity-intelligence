@@ -512,7 +512,7 @@ must be reviewable from tracked repository files.
 verified AQ averages visible when Diagnostics is unavailable.
 [Stable release and upgrade guidance](docs/releases/v2.1.3.md)
 
-Beta 6 exports **revision 57**, superseding 1–56. When updating an older card,
+Beta 6 exports **revision 58**, superseding 1–57. The logo shows the advice shared by most included rooms and highlights a confirmed opening that needs closing. When updating an older card,
 run `refresh_ui`, export with `view_cards` or `dump_cards`, and replace the
 saved YAML for each layout.
 

@@ -1,12 +1,12 @@
 /* Embedded in the enabled V2 layout. The sensor owns every advisory decision. */
-const tag = 'hi-ventilation-header-v31';
+const tag = 'hi-ventilation-header-v32';
 if (!customElements.get(tag)) {
   __HI_HISTORY__
   customElements.define(tag, class extends HTMLElement {
     // button-card recompiles the outer expression on each update. Keep the Lit
     // template site stable so a live observation preserves the open room dialog.
     static view(hass, feed, mode) {
-      return html`<hi-ventilation-header-v31 data-hi-dashboard .connection=${hass.connection} .frame=${{hass,feed,mode}}></hi-ventilation-header-v31>`;
+      return html`<hi-ventilation-header-v32 data-hi-dashboard .connection=${hass.connection} .frame=${{hass,feed,mode}}></hi-ventilation-header-v32>`;
     }
     get effortView() { return "full"; }
     get targetRangeLabel() {
@@ -332,7 +332,7 @@ if (!customElements.get(tag)) {
       const source = this.shadowRoot.querySelector('#source');
       source.textContent = detail;
       source.title = detail;
-      source.toggleAttribute('data-room-scope', tone === 'red' && !coEmergency && !this.paused && !!value?.alert_airing);
+      source.toggleAttribute('data-room-scope', !!value?.logo_detail || (tone === 'red' && !!value?.alert_airing));
       source.hidden = !detail;
       this.shadowRoot.querySelector('#target-value').textContent = this.targetRangeLabel || 'Unavailable';
       const rows = value?.rooms || [];
@@ -377,10 +377,11 @@ if (!customElements.get(tag)) {
       let correction = advice || '';
       const needsOpening = row => row.status === 'conditional' &&
         !['watching','improving'].includes(row.window_action);
-      if (room?.window_message && !this.alertMode && !this.paused) {
+      const routine = data && !this.alertMode && !this.paused && !['priority','unknown','manual','co'].includes(data.status);
+      if (routine && room?.window_message) {
         correction = room.window_message;
         if (needsOpening(room)) correction += ' Check outdoor air quality and rain first.';
-      } else if (!this.alertMode && this.getAttribute('tone') === 'gold') {
+      } else if (routine) {
         if (scope?.status === 'conditional' && (room ? needsOpening(room) : data.whole_house_qualified === true && data.rooms.every(needsOpening))) {
           correction = 'Before opening windows, check the room temperature, outdoor air quality and rain.';
         } else if (!room && data?.rooms.some(needsOpening)) {

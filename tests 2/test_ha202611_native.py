@@ -443,12 +443,14 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
                     rows.append({"room": name, "sensor_type": role, "entity_id": source})
 
         def compare(now=1001, authority=None, representative=True, excluded=(), alert_sources=(),
-                    report_clock=None, registry_devices=None, unassigned=(), temperature_band=(18, 25), open_locations=()):
+                    report_clock=None, registry_devices=None, unassigned=(), temperature_band=(18, 25), open_locations=(),
+                    response_samples=None):
             return model.evaluate(model.inventory(rows), set(excluded),
                                   ["sensor.example_outside_temperature", "sensor.example_outside_humidity"],
                                   representative, states.get, now, profile=profile, gate=authority,
                                   temperature_band=temperature_band, alert_sources=alert_sources, report_clock=report_clock,
-                                  registry_devices=registry_devices, unassigned=unassigned, open_locations=open_locations)
+                                  registry_devices=registry_devices, unassigned=unassigned, open_locations=open_locations,
+                                  response_samples=response_samples)
 
         return rows, states, compare
 
@@ -1296,22 +1298,22 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
                     "code":"alert.degraded_candidate_not_selected", "truth":"unmapped", "text":"Active alert."}]}
                 self.assertEqual(module.current_gate({**native, "reason": state("Alert", display_reason=degraded)}), "alert")
 
-    async def test_logo_prioritises_qualified_rooms_and_preserves_house_conclusion(self):
+    async def test_logo_compares_included_rooms_and_preserves_house_conclusion(self):
         logo = importlib.import_module(PACKAGE + ".outdoor.model").logo_presentation
         _, states, compare = self.guidance_fixture((("a", 21, 70), ("b", 14, 50), ("c", 21, 35)))
         mixed, _ = compare()
         self.assertEqual(mixed["status"], "mixed")
         self.assertEqual((logo(mixed)["logo_tone"], logo(mixed)["logo_headline"], logo(mixed)["logo_detail"]),
-                         ("gold", "Window ventilation advised", "a"))
+                         ("grey", "Advice varies by room", "Venting may help a"))
         excluded = [mixed["rooms"][0]["key"]]
         partial, _ = compare(excluded=excluded)
         self.assertEqual((partial["status"], logo(partial)["logo_tone"], logo(partial)["logo_detail"]),
-                         ("incomplete", "blue", "b"))
+                         ("incomplete", "grey", "Hold off · c"))
         states["sensor.example_a_humidity"].state = "35"
         states["sensor.example_b_humidity"].attributes["sampled_at"] = 1
         partial, _ = compare()
         self.assertEqual((partial["cause"], logo(partial)["logo_tone"], logo(partial)["logo_detail"]),
-                         ("stale", "rust", "a, c"))
+                         ("stale", "rust", "2 rooms"))
         stale = next(row for row in partial["rooms"] if row["display_name"] == "b")
         self.assertEqual(stale["airing_note"], "Humidity out of date")
         self.assertIsNone(stale["indoor"])
@@ -1322,10 +1324,10 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
         all_rust, _ = compare()
         self.assertEqual((all_rust["status"], logo(all_rust)["logo_tone"]), ("adverse", "rust"))
         self.assertEqual((logo(all_rust)["logo_headline"], logo(all_rust)["logo_detail"]),
-                         ("Hold off on venting", "a, b, c"))
+                         ("Hold off on venting", "3 rooms"))
         self.assertEqual(all_rust["rooms"][0]["airing_note"], "Could get even drier")
         missing_house = {**all_rust, "whole_house_qualified": False, "status": "incomplete", "cause":"unavailable"}
-        self.assertEqual(logo(missing_house)["logo_detail"], "a, b, c")
+        self.assertEqual(logo(missing_house)["logo_detail"], "3 rooms")
         states["sensor.example_outside_humidity"].attributes["sampled_at"] = 1
         for gate, tone in ((None, "grey"), ("priority", "grey"), ("unknown", "grey"), ("alert", "red"), ("co", "red")):
             result, _ = compare(authority=gate)
@@ -1333,6 +1335,124 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
             if gate == "alert":
                 self.assertEqual((result["status"], result["cause"]), ("priority", "alert"))
                 self.assertTrue(all(row["status"] == "priority" for row in result["rooms"]))
+
+    async def test_dominant_room_logo_scopes_temperature_holds_and_open_contacts(self):
+        model = importlib.import_module(PACKAGE + ".outdoor.model")
+        response = importlib.import_module(PACKAGE + ".outdoor.response").WindowResponse()
+        rooms = tuple((f"room{i}", 20.5, 65) for i in range(8)) + (("study", 21, 55),)
+        _, states, compare = self.guidance_fixture(rooms, outside=(16, 70))
+
+        def snapshot(**options):
+            data, _ = compare(temperature_band=(20, 22), representative=False, **options)
+            self.assertFalse(data["whole_house_qualified"])
+            return data
+
+        def face(data):
+            logo = model.logo_presentation(data)
+            return logo["logo_tone"], logo["logo_headline"], logo["logo_detail"]
+
+        data = snapshot()
+        self.assertEqual(data["status"], "incomplete")
+        self.assertEqual(face(data), ("rust", "Cold limits venting", "8 of 9 rooms above target"))
+        self.assertEqual({r.get("temperature_hold") for r in data["rooms"]}, {"cold", None})
+        data["rooms"].reverse()
+        self.assertEqual(face(data), ("rust", "Cold limits venting", "8 of 9 rooms above target"))
+
+        states["sensor.example_study_humidity"].state = "65"
+        data = snapshot()
+        self.assertEqual(face(data), ("rust", "Cold limits venting", "Venting may help study"))
+        row = data["rooms"][0]
+        row["openings"] = [
+            {"name": "Garden door", "kind": "door", "position": "open_confirmed"},
+            {"name": "Side window", "kind": "window", "position": "unavailable"},
+        ]
+        response.update(data, {}, 1001)
+        self.assertEqual(face(data), ("rust", "Consider closing", "Garden door · room0"))
+        self.assertEqual(row["window_action"], "consider_closing")
+        for gate, expected in (("alert", "red"), ("co", "red"), ("user_paused", "purple"), ("unknown", "grey")):
+            gated = snapshot(authority=gate)
+            self.assertEqual(face(gated)[0], expected)
+
+        # The same held count can have several causes. Name a thermal cause only
+        # when that specific hold covers an absolute majority of the included rooms.
+        states["sensor.example_study_humidity"].state = "55"
+        for i in range(3):
+            states[f"sensor.example_room{i}_temperature"].state = "23"
+            states[f"sensor.example_room{i}_humidity"].state = "50"
+        self.assertEqual(face(snapshot()), ("rust", "Cold limits venting", "5 of 9 rooms"))
+        states["sensor.example_room3_temperature"].state = "23"
+        states["sensor.example_room3_humidity"].state = "50"
+        states["sensor.example_study_humidity"].state = "65"
+        self.assertEqual(face(snapshot()), ("rust", "Hold off on venting", "Venting may help study"))
+        for i in range(8):
+            states[f"sensor.example_room{i}_temperature"].state = "22"
+            states[f"sensor.example_room{i}_humidity"].state = "65"
+        states["sensor.example_outside_temperature"].state = "26"
+        states["sensor.example_outside_humidity"].state = "40"
+        self.assertEqual(face(snapshot())[1], "Heat limits venting")
+
+    async def test_logo_scopes_minority_escalations_and_majority_openings(self):
+        model = importlib.import_module(PACKAGE + ".outdoor.model")
+        response = importlib.import_module(PACKAGE + ".outdoor.response")
+        rooms = (("east", 20.5, 65), ("west", 20.5, 65), ("study", 21, 65))
+        _, states, compare = self.guidance_fixture(rooms, outside=(16, 70))
+        for kind, detail in (("window", "Another window · study"), ("door", "Window advised · study")):
+            observer = response.WindowResponse()
+            for now in (1000, 1600, 2200, 2800):
+                for state in states.values():
+                    state.attributes["sampled_at"] = now
+                samples = {}
+                data, _ = compare(now, temperature_band=(20, 22), response_samples=samples)
+                row = data["rooms"][-1]
+                row["openings"] = [{"name": "First", "kind": kind, "position": "open_confirmed"},
+                                   {"name": "Second", "kind": "window", "position": "closed"}]
+                observer.update(data, samples, now)
+            self.assertEqual(row["window_action"], "open_another")
+            self.assertEqual(model.logo_presentation(data), {
+                "logo_tone": "rust", "logo_headline": "Cold limits venting", "logo_detail": detail})
+
+        for name in ("east", "west"):
+            states[f"sensor.example_{name}_temperature"].state = "21"
+        data, _ = compare(2800, temperature_band=(20, 22))
+        for row in data["rooms"][:2]:
+            row["openings"] = [{"name": "Window", "kind": "window", "position": "open_confirmed"}]
+        response.WindowResponse().update(data, {}, 2800)
+        self.assertEqual(model.logo_presentation(data), {
+            "logo_tone": "teal", "logo_headline": "Windows open", "logo_detail": "Venting may help study"})
+
+    async def test_uncertain_majority_and_missing_temperature_target_retain_their_causes(self):
+        model = importlib.import_module(PACKAGE + ".outdoor.model")
+        rooms = tuple((f"room{i}", 21, 65) for i in range(8)) + (("study", 21, 72),)
+        _, states, compare = self.guidance_fixture(rooms, outside=(21, 65))
+        for stamp in (1000, 1):
+            states["sensor.example_room0_humidity"].attributes["sampled_at"] = stamp
+            data, _ = compare()
+            self.assertEqual(data["qualified_rooms"], 9 if stamp == 1000 else 8)
+            self.assertEqual(model.logo_presentation(data), {
+                "logo_tone": "grey", "logo_headline": "No clear venting benefit",
+                "logo_detail": "Venting may help study"})
+        states["sensor.example_outside_temperature"].state = "16"
+        states["sensor.example_outside_humidity"].state = "70"
+        states["sensor.example_study_temperature"].state = "17"
+        data, _ = compare(temperature_band=None)
+        self.assertEqual(sum(row.get("temperature_target_needed") is True for row in data["rooms"]), 7)
+        self.assertEqual(model.logo_presentation(data), {
+            "logo_tone": "grey", "logo_headline": "Check temperature target",
+            "logo_detail": "Venting may help study"})
+
+    async def test_uncounted_rooms_keep_the_majority_denominator_and_specific_missing_reason(self):
+        model = importlib.import_module(PACKAGE + ".outdoor.model")
+        rooms = (("one", 21, 65), ("two", 21, 65), ("three", 21, 65), ("four", 21, 65))
+        _, states, compare = self.guidance_fixture(rooms, outside=(21, 55))
+        for name in ("three", "four"):
+            states[f"sensor.example_{name}_humidity"].attributes["sampled_at"] = 1
+        data, _ = compare()
+        self.assertEqual(model.logo_presentation(data), {
+            "logo_tone": "grey", "logo_headline": "Limited room coverage", "logo_detail": "Venting may help 2 rooms"})
+        states["sensor.example_outside_humidity"].attributes["sampled_at"] = 1
+        data, _ = compare()
+        self.assertEqual(data["qualified_rooms"], 0)
+        self.assertEqual(model.logo_presentation(data)["logo_headline"], "Waiting for fresh readings")
 
     async def test_window_advice_waits_for_the_engine_to_cover_each_changed_input(self):
         engine_type = importlib.import_module(PACKAGE + ".automations.engine").HIAutomationEngine
@@ -1461,7 +1581,7 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
                          (2, "mixed", "adverse", "conditional"))
         self.assertEqual((cool["direction"], cool["airing_note"]), ("lower", "Outdoor air is too cold"))
         self.assertIn("3 °C colder", cool["options"]["airing"])
-        self.assertEqual(model.logo_presentation(mixed)["logo_detail"], "warm")
+        self.assertEqual(model.logo_presentation(mixed)["logo_detail"], "Venting may help warm")
         alert = snapshot(authority="alert", alert_sources=sources)
         self.assertEqual([r["room"] for r in alert["alert_airing"]["rooms"]], ["cool", "warm"])
         self.assertEqual(alert["rooms"][0]["airing_note"], "Venting briefly may help")
@@ -1472,7 +1592,7 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
 
         states["sensor.example_warm_temperature"].state = "15"
         same_as_outdoors = snapshot()
-        self.assertEqual(model.logo_presentation(same_as_outdoors)["logo_detail"], "warm")
+        self.assertEqual(model.logo_presentation(same_as_outdoors)["logo_detail"], "Venting may help warm")
         states["sensor.example_warm_temperature"].state = "19"
         held = snapshot()
         self.assertTrue(held["whole_house_qualified"])

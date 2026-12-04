@@ -316,8 +316,58 @@ TEXT = {
 }
 
 
+def _room_scope(rows):
+    if len(rows) == 1:
+        return rows[0].get("display_name") or rows[0]["room"]
+    return f"{len(rows)} rooms"
+
+
+def _opening_opportunity(rows):
+    """Keep a minority room's opening advice visible on the compact face."""
+    if all(row.get("window_action") == "open_another" for row in rows):
+        another = all(any(o["position"] == "open_confirmed" and o["kind"] == "window" for o in row["openings"])
+                      for row in rows)
+        return ("Another window · " if another else "Window advised · ") + _room_scope(rows)
+    return "Venting may help " + _room_scope(rows)
+
+
+def _majority_logo(verdict, matches, result):
+    total = len(result["rooms"])
+    n = len(matches)
+    if verdict == "temperature_target":
+        return "grey", "Check temperature target", "Indoor comfort range needed"
+    if verdict == "uncertain":
+        detail = FACE_LINES["uncertain"][1] if n == total else _room_scope(matches)
+        return "grey", FACE_LINES["uncertain"][0], detail
+    tone = {"conditional": "gold", "adverse": "rust", "steady": "blue", "watching": "teal"}[verdict]
+    headline = FACE_LINES[verdict][0] if verdict != "watching" else shared_opening_headline(matches)
+    detail = _room_scope(matches)
+    if verdict == "adverse":
+        holds = Counter(row.get("temperature_hold") for row in matches)
+        shared = next((side for side in ("cold", "hot") if holds[side] * 2 > total), None)
+        if shared:
+            headline = "Cold limits venting" if shared == "cold" else "Heat limits venting"
+        if shared and holds[shared] < n:
+            detail = f"{holds[shared]} of {total} rooms"
+        elif n > 1 and all(row.get("humidity_position") == "high" for row in matches):
+            # Other rooms can also be above target. Only report a complete count
+            # when each included room actually supplied a qualified comparison.
+            high = sum(row.get("humidity_position") == "high" for row in result["rooms"])
+            detail = (f"{high} of {total} rooms above target" if result["qualified_rooms"] == total
+                      else f"{high} rooms above target")
+    elif verdict == "steady":
+        if n == total and result["whole_house_qualified"]:
+            detail = FACE_LINES["steady"][1]
+        elif n > 1:
+            headline = "Most rooms on target" if n != total else "Rooms on target"
+            detail = f"{n} of {total} rooms on target"
+    elif verdict == "conditional" and all(row.get("window_action") == "open_another" for row in matches):
+        headline = shared_opening_headline(matches)
+    return tone, headline, detail
+
+
 def logo_presentation(result):
-    """Choose the logo after room qualification and the native house-average check."""
+    """Summarize included guidance rooms while preserving the separate house verdict."""
     status = result["status"]
     headline, detail = result["face_headline"], result["face_detail"]
     tone = "grey"
@@ -326,30 +376,41 @@ def logo_presentation(result):
     elif result["cause"] == "user_paused":
         tone = "purple"
     elif status not in {"priority", "manual", "unknown"}:
-        # A fulfilled opening request yields to outstanding actions elsewhere.
-        rows = [row for row in result["rooms"] if row["direction"] is not None]
-        watching = {"watching", "improving"}
-        for verdict, colour in (("conditional", "gold"), ("consider_closing", "rust"),
-                                ("watching", "teal"), ("steady", "blue"), ("adverse", "rust")):
-            if verdict == "watching":
-                matches = [row for row in rows if row.get("window_action") in watching]
-            elif verdict == "consider_closing":
-                matches = [row for row in rows if row.get("window_action") == verdict]
+        rooms = result["rooms"]
+        qualified = [row for row in rooms if row["direction"] is not None]
+        closing = [(row, opening) for row in qualified if row.get("window_action") == "consider_closing"
+                   for opening in row["openings"] if opening["position"] == "open_confirmed"]
+        if closing:
+            tone, headline = "rust", "Consider closing"
+            if len(closing) == 1:
+                row, opening = closing[0]
+                detail = f"{opening['name']} · {_room_scope([row])}"
             else:
-                matches = [row for row in rows if row["status"] == verdict and row.get("window_action") not in watching]
-            if not matches:
-                continue
-            tone = colour
-            if verdict == "watching" or (verdict == "conditional" and
-                    all(row.get("window_action") == "open_another" for row in matches)):
-                headline = shared_opening_headline(matches)
-            elif verdict == "consider_closing":
-                headline = "Consider closing"
-            else:
-                headline = FACE_LINES[verdict][0]
-            if verdict != "steady" or not result["whole_house_qualified"] or status != verdict:
-                detail = ", ".join(row.get("display_name") or row["room"] for row in matches)
-            break
+                count = len({row["key"] for row, _ in closing})
+                scope = _room_scope([closing[0][0]]) if count == 1 else f"{count} rooms"
+                detail = f"{len(closing)} openings · {scope}"
+        elif qualified:
+            groups = {}
+            for row in qualified:
+                verdict = row["status"]
+                if row.get("window_action") in ("watching", "improving"):
+                    verdict = "watching"
+                elif verdict == "uncertain" and row.get("temperature_target_needed"):
+                    verdict = "temperature_target"
+                if verdict in ("conditional", "adverse", "steady", "watching", "uncertain", "temperature_target"):
+                    groups.setdefault(verdict, []).append(row)
+            majority = next((key for key, matches in groups.items() if len(matches) * 2 > len(rooms)), None)
+            if majority:
+                tone, headline, detail = _majority_logo(majority, groups[majority], result)
+            elif len(qualified) < len(rooms):
+                headline = "Limited room coverage"
+                detail = f"{len(qualified)} of {len(rooms)} rooms ready"
+            elif groups:
+                headline, detail = FACE_LINES["mixed"]
+            if majority != "conditional" and groups.get("conditional"):
+                detail = _opening_opportunity(groups["conditional"])
+            elif majority != "adverse" and groups.get("adverse"):
+                detail = "Hold off · " + _room_scope(groups["adverse"])
     return {"logo_tone": tone, "logo_headline": headline, "logo_detail": detail}
 
 
@@ -677,6 +738,7 @@ def evaluate(
         airing_note = None
         temperature_risk = None
         temperature_hold = False
+        held_side = None
         open_here = key in (open_locations or ())
         if direction:
             need, impact, equivalent = humidity_path(pair, outdoor, rh_band, direction)
@@ -704,6 +766,7 @@ def evaluate(
                                            opening_in_use=open_here and temperature_band is not None)
                 if abs(pair.temperature.exact_celsius - outdoor.temperature.exact_celsius) > gap:
                     temperature_holds[temperature_risk, gap] += 1
+                    held_side = temperature_risk if temperature_band else None
                     status = "adverse" if temperature_band else "uncertain"
                     airing_note = f"Outdoor air is too {temperature_risk}" if temperature_band else "Temperature target unavailable"
                     airing = temperature_hold_text(temperature_risk, temperature_band, gap)
@@ -786,6 +849,9 @@ def evaluate(
             "display_name": display_names[key],
             **({"reading_source": reading_source} if reading_source else {}),
             "airing_note": airing_note,
+            **({"humidity_position": need} if direction else {}),
+            **({"temperature_hold": held_side} if held_side else {}),
+            **({"temperature_target_needed": True} if temperature_hold and not temperature_band else {}),
             **({"timing_details": clock_notes} if clock_notes else {}),
             "status": "priority" if gate in ("alert", "user_paused") else gate or status, "cause": gate or cause,
             "caption": caption, "source": source,

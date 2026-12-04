@@ -8,6 +8,7 @@ This project follows a practical changelog format for Home Assistant and HACS us
 
 ## v2.2.0-beta.6 — V2.2 Beta 6 (unpublished candidate)
 
+- Revision 58 shows the majority room response on Mobile, Tablet and the ventilation mini-card. A confirmed opening that needs closing takes precedence. Rooms with a different opening opportunity keep their own advice.
 - Revision 56 acknowledges reported open windows and exterior doors. Qualified room observations can suggest one additional closed window after 30 minutes with the same openings.
 - Routine changes in room humidity count towards the trend as HI updates its air control decision. Window advice resumes once HI confirms the decision.
 - When an open window or exterior door can help dry a room near or below its minimum temperature, HI allows a larger outdoor temperature difference before suggesting closure. The closing threshold is more than 4 °C colder, rising to more than 8 °C colder when room humidity is more than 2.5 percentage points above its upper target.

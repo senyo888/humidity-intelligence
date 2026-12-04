@@ -55,18 +55,19 @@ rooms if a different room loses its readings.
 
 The Mobile and Tablet panels use the slate-blue HI dashboard palette. The target graph uses a solid blue indoor marker and a grey or amber outdoor ring. The mini-card and its dialogs keep their teal palette.
 
-An active HI alert turns the logo the same red as the alert chips, dashboard badges and alert history. Otherwise, the first applicable colour
-in the table wins. Gold and rust name the rooms that share the highlighted advice. In **Whole house**, each row shows a room’s temperature, relative humidity and what opening a window could do. A **Last reported** label identifies room values that still need fresh evidence. Tap the room name to open its **Calculation and sample evidence**. The Venting column flags when outdoor air could make a room near its minimum too cold or a room near its maximum too hot. **Compare room options** leads with the conclusion and gives warming and cooling estimates within the active comfort band.
+An active HI alert keeps the logo red. When ordinary guidance is available, a confirmed open window or exterior door with adverse room advice takes precedence. **Consider closing** identifies the opening or gives a count when several are open.
+
+Otherwise, the logo shows the response shared by more than half the included guidance rooms. A combined space counts once. A room waiting for fresh or aligned readings remains in the total. For example, if eight of nine rooms are too cool to vent and their humidity is high, the logo can show **Cold limits venting** and **8 of 9 rooms above target**. If the remaining room can benefit from opening a window, the second line shows its window advice.
 
 | Colour | What the qualified readings say |
 | --- | --- |
-| Teal | **Window open** or **Exterior door open** identifies the reported opening. **Openings in use** can cover a mix. **Humidity improving** means the room is on course to reach target. |
-| Gold | **Window ventilation advised** means opening windows could move humidity towards target. Check outdoor conditions. |
-| Blue | **Humidity on target**. For a qualified, on-target house, the second line says **No need to vent**. Otherwise it names the on-target rooms. |
-| Rust | **Hold off on venting** means outdoor air could move humidity away from target, cool the room too much, or make it too hot. |
-| Frosted grey | HI is waiting for a clear comparison or a current control decision. |
+| Rust | **Cold limits venting** or **Heat limits venting** means most rooms meet that temperature hold. The count beside a temperature limit includes only the rooms meeting that limit. **Hold off on venting** covers an adverse majority with no common cause shared by most rooms. **Consider closing** applies to openings that HA currently reports open. |
+| Gold | **Window ventilation advised** means outdoor air could move room humidity towards target. Check outdoor conditions before opening a window. |
+| Teal | **Window open**, **Exterior door open** or **Openings in use** acknowledges the reported positions. **Humidity improving** means the measured room trend is on course to reach target. |
+| Blue | Most included rooms are on target. **No need to vent** applies when the whole-house comparison qualifies and all rooms agree. |
+| Frosted grey | **No clear venting benefit** means comparable moisture readings give most rooms no clear benefit. **Check temperature target** identifies a missing temperature band that prevents advice in most rooms. **Advice varies by room** means the rooms have no majority response. **Limited room coverage** means unresolved readings prevent a majority. When every comparison is unavailable, HI shows the measurement or setup detail it needs. |
 
-When room advice differs or house coverage is incomplete, a gold logo directs you to the room breakdown. Select a room to see its window advice. The Whole house window-opening reminder appears when the readings support ventilation throughout the house.
+The Whole house panel keeps its own coverage assessment. Its room table shows temperature, relative humidity and the effect of opening a window. A **Last reported** label identifies readings still awaiting qualification. Select a room for its **Calculation and sample evidence** and warming or cooling estimates within the comfort band. A favourable room keeps its opening reminder even when the logo shows a different majority response. The whole-house opening reminder requires qualified, favourable advice throughout the house. Replace the saved Mobile, Tablet and mini cards with revision 58 exports to see the selected room’s opening reminder under any logo colour.
 
 Press and hold the logo on Mobile, Tablet or the mini-card, then release to
 pause ventilation advice for this HI installation. Repeat to resume. The same action is available as a

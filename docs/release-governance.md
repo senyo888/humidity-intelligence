@@ -34,7 +34,7 @@ House review must assess these authority boundaries as well as internal consiste
 
 ## Canonical Version Model
 
-- `2.2.0-beta.6` is the current source candidate. **UI revision advanced** to 57 on Mobile and Tablet for combined-room reading labels, following revision 56 for staged window advice. Both layouts supersede 1–56. Stamp schema and generator contract remain 1. Re-export the mini-card for the updated panel.
+- `2.2.0-beta.6` is the current source candidate. **UI revision advanced** to 58 on Mobile and Tablet for majority room guidance and room-specific opening reminders. Revision 57 added combined-room reading labels. Both layouts supersede 1–57. Stamp schema and generator contract remain 1. Re-export the mini-card for the updated panel.
 - `2.2.0-beta.5` is an earlier source candidate. **UI revision advanced** to 55 on Mobile and Tablet for per-opening room details. Both layouts supersede 1–54. Stamp schema and generator contract remain 1. Re-export the mini-card for the shared panel. [Beta 5 compatibility and upgrade](releases/v2.2.0-beta.5.md)
 - `2.2.0-beta.4` is an earlier source candidate. **UI revision advanced** from Beta 3 revision 48. Revision 49 introduced room readings and names. Revision 50 adds temperature cautions, direct room evidence, timing details and an option summary. Revision 51 updates the window ventilation wording. Revision 52 shows room venting guidance during moisture alerts. Revision 53 clarifies window advice and equipment reasons. Revision 54 gives narrow-phone headlines more space. Both layouts supersede 1–53. Stamp schema and generator contract remain 1. [Beta 4 compatibility and upgrade](releases/v2.2.0-beta.4.md)
 
