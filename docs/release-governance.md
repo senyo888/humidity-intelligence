@@ -13,7 +13,7 @@ write-ups below established content; README release artwork belongs in `Release 
 Do not change test baselines merely to make an unapproved redesign pass. The approved website
 placement retains the HI logo/name hero over `assets/first-interaction-welcome.png`,
 the same image used by the issue welcome message.
-The V2.1 artwork, LEDs and pause control belong in section 02 (Stability Score).
+Feature the v2.2 Ventilation Guidance release artwork below the product hero. The homepage links to the Stability Score guide, which preserves the v2.1 artwork, LEDs and pause control.
 
 Use `.github/pull_request_template.md` when preparing or updating a PR. Preserve its
 `Maintainer notes` section and any existing human-authored content verbatim. That

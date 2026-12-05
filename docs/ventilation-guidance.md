@@ -1,4 +1,4 @@
-# Ventilation guidance
+# Ventilation Guidance in v2.2
 
 Ventilation guidance shows when opening a window or exterior door could bring room humidity closer to target. The cards call this venting. Enable it in **Settings → Sensors → Ventilation guidance**, or choose
 the same optional item during first setup. Select temperature and relative
@@ -15,6 +15,12 @@ sensor if needed, then continue the setup wizard. If you open **Add sensor**
 by mistake, **Back to Sensors without adding** keeps earlier edits in the
 session. The guidance form's Back action discards that form's edits. To turn
 guidance off, choose **Turn off ventilation guidance**, then **Save changes**.
+
+## The logo at a glance
+
+![Eight illustrated examples of the logo, from window ventilation advised to a named door closure, an alert and paused advice.](../assets/ui/v2.2/logo-guide.png)
+
+The first line gives the verdict. The next tells you where it applies or why. The active target sits below both so you can read the advice against your season or custom profile. The equipment status and reason still have their own space beneath the logo. [Colour meanings and priorities](#reading-the-dashboard)
 
 ## Open-plan rooms
 
@@ -71,6 +77,8 @@ When **Cold limits venting** leads, the logo can suggest warming a humid room wi
 
 The extra line counts only rooms with that hold and a useful estimate inside the comfort band. It distinguishes reaching the humidity range from moving closer. The logo shows the estimate on one line. Swipe sideways to read a long estimate at your own pace. It stays where you leave it until the advice changes. You can also read the full sentence in the Whole house explanation. The estimate assumes the amount of water vapour stays the same. Select a room to see its projected temperature and humidity even outside the logo windows. The logo leaves the space free when there is no qualifying alternative or a closing prompt, pause or alert takes priority.
 
+![Expanded Whole house view with eight of nine rooms ready, the indoor target graph and system effort.](../assets/ui/v2.2/whole-house.png)
+
 The Whole house panel keeps its own coverage assessment. Its room table shows temperature, relative humidity and the effect of opening a window. A **Last reported** label identifies readings still awaiting qualification. Select a room for its **Calculation and sample evidence** and warming or cooling estimates within the comfort band. A favourable room keeps its opening reminder even when the logo shows a different majority response. The whole-house opening reminder requires qualified, favourable advice throughout the house. Replace the saved Mobile, Tablet and mini cards with the current exports to see the selected room’s opening reminder under any logo colour.
 
 Press and hold the logo on Mobile, Tablet or the mini-card, then release to
@@ -79,6 +87,18 @@ button in the full panel. The pause is shared across dashboards and survives
 a restart. Readings and history remain available. A paused logo is pink-purple.
 If you pause during an alert, the card explains that the logo stays red until
 the alert clears.
+
+### Indoor target graph and standalone card
+
+![Indoor target graph with a filled indoor marker and an outlined amber outdoor marker.](../assets/ui/v2.2/indoor-target.png)
+
+Read the graph from left to right for relative humidity and from bottom to top for temperature. The middle ring marks the edges of your indoor comfort bands. The numbers below give the actual readings. Two markers close together on this view tell you about temperature and relative humidity. The moisture comparison further down explains what incoming air could do as it reaches the room’s temperature.
+
+<img src="../assets/ui/v2.2/on-target.png" width="360" alt="The filled indoor dot lies inside the lit target ring. Above it, Whole house reports House coverage incomplete.">
+
+**An average can be on target while house coverage is incomplete.** In this example, the indoor dot sits inside the lit ring. The measured house average is 20.4 °C and 56.2% humidity, within both active ranges. HI still needs confirmation that the outdoor sensor represents incoming air across the house before it can give a whole-house recommendation. You can still check individual rooms.
+
+![HI Ventilation Guidance card showing most rooms on target and two rooms where HI advises holding off.](../assets/ui/v2.2/standalone.png)
 
 Tap the round graph to open the indoor target and its key on their own. Closing
 this view returns to the same room on the full page. On the compact **HI Ventilation Guidance** card,
@@ -132,6 +152,13 @@ alert. Stale readings withhold the affected comparison. Status and measurement c
 the native HI snapshot, recorded reason and history. Holding a chip opens Home
 Assistant more-info. System, Manual and Outputs retain their existing actions.
 V1 retains its native layout and reports indoor humidity relative to target.
+
+<details>
+<summary>See the outdoor marker while HI waits for fresh readings</summary>
+
+<img src="../assets/ui/v2.2/last-reported.png" width="370" alt="The dim outdoor ring and Last reported label keep the previous reading visible while the comparison waits for fresh samples.">
+
+</details>
 
 ## What qualifies a measurement
 

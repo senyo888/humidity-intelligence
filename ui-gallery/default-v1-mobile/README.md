@@ -1,6 +1,6 @@
 # Default V1 Mobile (Deprecated)
 
-- Status: deprecated for new dashboards; still exportable in the v2.1 candidate
+- The older layout is still available to export in v2.2 RC1. Choose V2 Mobile for a new dashboard.
 - Replacement: V2 Mobile
   (`custom_components/humidity_intelligence/ui/cards/v2_mobile.yaml`)
 - Style: legacy-compatible mobile layout with comfort band and humidity constellation

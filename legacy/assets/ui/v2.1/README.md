@@ -1,6 +1,6 @@
 # v2.1 dashboard examples
 
-Selected captures for the README, website and configuration guides. Neutral example
+Historical captures from the v2.1 README, website and configuration guides. Neutral example
 names replace private room and device labels. The captured readings, states and
 controls are retained; identifying metadata is removed.
 
@@ -19,8 +19,8 @@ The score-92 desktop capture retains its full status and Outputs context with
 metadata removal only. It does not certify the installed package or prove complete
 output monitoring. The other captures illustrate earlier candidate operating states,
 including the previous Autumn 47–58% band and earlier badge layouts. They predate
-the revised score details and history view; the [score contract](../../../docs/stability-score-accepted-baseline.md)
-and [testing guide](../../../docs/stability-testing.md) describe that presentation.
+the revised score details and history view; the [score contract](../../../../docs/stability-score-accepted-baseline.md)
+and [testing guide](../../../../docs/stability-testing.md) describe that presentation.
 The three old explanation views and other alternate captures remain private.
 Configuration screenshots retain their earlier-layout caveat beside current guidance.
 

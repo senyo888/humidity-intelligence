@@ -14,9 +14,13 @@
 [![Sponsor](https://img.shields.io/badge/Sponsor-GitHub%20Sponsors-ea4aaa?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/senyo888)
 [![Star Humidity Intelligence](https://img.shields.io/badge/Star%20%2F%20Support-Humidity%20Intelligence-2ea44f?logo=github&logoColor=white)](https://github.com/senyo888/humidity-intelligence)
 
+**Coming in v2.2 · Ventilation Guidance.** Would opening a window help a humid room, or just make it colder? HI compares the air on both sides and explains what could help. The release candidate is v2.2.0-rc.1. The published Stable package is v2.1.3. [What changes on the dashboard](#ventilation-guidance)
+
 ## Contents
 
 - [TL;DR](#tldr)
+- [Ventilation Guidance](#ventilation-guidance)
+- [Standalone HI Ventilation Guidance card](#standalone-hi-ventilation-guidance-card)
 - [Stability Score](#stability-score)
 - [Project Site and Search Discovery](#project-site-and-search-discovery)
 - [Wiki and Support Manual](#wiki-and-support-manual)
@@ -51,7 +55,7 @@ It reads humidity, temperature, air quality, condensation, mould-risk, carbon mo
 
 It gives you:
 
-- season-aware humidity targets
+- seasonal humidity targets and optional, room-by-room window or exterior-door advice in v2.2
 - deterministic lane priority
 - safe degraded behavior when inputs are missing
 - exported Lovelace Manual-card YAML backed by runtime truth
@@ -72,50 +76,27 @@ tests, review, CI, version governance and maintainer decisions govern release.
 
 ---
 
+## Ventilation Guidance
+
+After a shower, the extractor may already be running. The new logo can tell you whether opening a window would also help. HI compares the moisture in the room with the air outdoors and checks how venting could affect the room’s comfort. You decide whether to open the window. The reason panel below still explains what HI is doing with your equipment.
+
+On Mobile and Tablet, enabling guidance replaces the old **Current Air Control** icon and heading with a centred HI logo. Read its headline for the advice, the line beneath for the room, opening or reason, and **Target humidity** for the active profile. Longer advice scrolls with your finger. When local conditions support it, an extra line explains how warming or cooling could help.
+
+<p align="center"><a href="assets/ui/v2.2/logo-guide.png"><img src="assets/ui/v2.2/logo-guide.png" width="620" alt="Eight examples of the HI logo, including opening a window, watching an open contact, holding off, closing an exterior door, reaching target, uncertainty, an alert and paused advice."></a></p>
+
+Gold suggests opening a window. Teal acknowledges an opening in use. Rust advises holding off or considering a named opening for closure. Blue means humidity is on target in all or most included rooms. Grey asks you to check the readings or individual rooms. An alert takes the logo red. Hold the logo to pause advice across the cards, shown in pink-purple once any active alert clears. [How HI chooses the headline](docs/ventilation-guidance.md#reading-the-dashboard)
+
+## Standalone HI Ventilation Guidance card
+
+<p align="center"><img src="assets/ui/v2.2/standalone.png" width="460" alt="The standalone card shows a blue logo, the house verdict, a room that could benefit from venting, and indoor and outdoor readings."></p>
+
+Add this compact card where you usually check the weather or room temperatures. Tap its **logo** for the indoor target graph and readings. Tap the **rest of the card** for the whole-house panel, room comparison and 24-hour graphs. On Mobile or Tablet, the main logo opens the full panel directly. [Setup, gestures and sensor requirements](docs/ventilation-guidance.md)
+
 <a id="v21--stability-score"></a>
 
 ## Stability Score
 
-**Stability Score shows how consistently your home has stayed near its environmental
-targets over the past 72 hours.** It brings together humidity, steadiness, room
-balance, moisture risk, configured air quality and recovery. It observes conditions
-without changing HI’s control decisions.
-
-<p align="center">
-  <a href="assets/ui/v2.1/stability-score-92.png"><img src="assets/ui/v2.1/stability-score-92.png" width="740" alt="Stability Score 92 Excellent, with System Armed, Manual Auto and Outputs 1/4 on; output monitoring is incomplete."></a>
-</p>
-
-*Earlier V2.1 dashboard capture: Stability Score 92, classified Excellent. Output
-monitoring remains incomplete, as shown separately below the score. Use current
-exports for the installed version’s card layout.*
-
-Tap the badge for contributions, individual deductions, their total and the
-calculation: **100 − total deductions = calculated score**. The displayed score
-also reflects backend rounding and safety ceilings: 64.91 rounds to 65; a ceiling
-of 91 does not raise it. Missing evidence can limit or prevent a score.
-
-Hold the existing badge, or Space while focused, to show **Disabled** with a distinct
-violet/indigo glow and LEDs; repeat to restore it. Your choice follows your account
-and HI entry across sessions. Tap details, calculation, evidence, history and
-control continue; no extra switch is needed.
-
-The 72-hour score, recent movement and recorded history describe different things.
-The arc compares the current displayed score with an actual reference from within
-60 minutes; its colour shows the latest
-update. Score history retains ten-minute points and genuine gaps. Restart/reload
-starts collection again. The [Stability guide](https://github.com/senyo888/humidity-intelligence/wiki/Stability-Score)
-explains coverage, deductions and ceilings; the [calculation contract](docs/stability-score-accepted-baseline.md)
-records the exact rules.
-
-V2.1.1 includes opt-in [output observation](docs/output-observation.md), adding read-only diagnostic context and an optional adaptive Outputs view.
-The adaptive Outputs panel uses an HVAC icon and a compact attention summary; full evidence and existing native controls are available on demand.
-
-**V2.1.2 — Home Assistant 2026.11 Harmonization** builds on these features with
-smaller Marketplace downloads, consistent air-quality units and clearer update
-status. The component-only ZIP addresses the installation failure reported in
-[#145](https://github.com/senyo888/humidity-intelligence/issues/145); Marketplace
-and legacy HACS observations remain separate from loaded code and card compatibility.
-See the [v2.1.2 release record](docs/releases/v2.1.2.md).
+Ventilation Guidance helps you decide what to do now. Stability Score shows how consistently the home has stayed near its targets over 72 hours, including room balance, moisture risk and recovery. Tap the badge to see what contributed, where evidence is missing and how the score has changed. A restart starts baseline collection again. [Stability guide](https://github.com/senyo888/humidity-intelligence/wiki/Stability-Score) · [The original v2.1 dashboard examples](legacy/assets/ui/v2.1/README.md)
 
 ---
 
@@ -135,6 +116,8 @@ dashboards, and user-safe release checks. It exists early here so users do not h
 dig through the README before finding the longer guides.
 
 Useful Wiki pages:
+
+- [v2.2 Ventilation Guidance and logo guide](https://github.com/senyo888/humidity-intelligence/wiki/Ventilation-Guidance)
 
 - [Home](https://github.com/senyo888/humidity-intelligence/wiki)
 - [Configuration Walkthrough](https://github.com/senyo888/humidity-intelligence/wiki/Configuration-Walkthrough)
@@ -188,37 +171,21 @@ Seasonal context, comfort targets, alerts and backend reasons stay visible in th
 
 ## V2 UI Example
 
-See the selected response, environmental conditions and reason together in
-Current Air Control.
+The main cards keep window advice, the equipment response and Stability Score together. These Mobile and Tablet screenshots show how to read them in context. Select either picture to see it at full size.
 
-<p align="center">
-  <img src="assets/ui/v2.1/normal-monitoring.png" width="360" alt="Normal monitoring with environmental readings and Stability score">
-  <img src="assets/ui/v2.1/air-quality-response.png" width="360" alt="Air-quality response with the selected lane and reason">
-</p>
+| Mobile · Everyday monitoring | Tablet · Window and equipment advice |
+| --- | --- |
+| <a href="assets/ui/v2.2/mobile-dashboard.jpg"><img src="assets/ui/v2.2/mobile-dashboard.jpg" width="350" alt="Mobile dashboard with round badges, a blue guidance logo and the equipment reason."></a> | <a href="assets/ui/v2.2/tablet-dashboard.png"><img src="assets/ui/v2.2/tablet-dashboard.png" width="300" alt="Tablet dashboard with rust window advice and a purple air-quality response."></a> |
 
-<p align="center"><em>Earlier candidate captures: normal monitoring · air-quality response. The pictured Autumn 47–58% band and earlier badge layout predate the current 50–60% profile.</em></p>
+### Inside Ventilation Guidance
+
+<p align="center"><a href="assets/ui/v2.2/whole-house.png"><img src="assets/ui/v2.2/whole-house.png" width="680" alt="Expanded Ventilation Guidance panel showing whole-house coverage, the indoor target graph and system effort."></a></p>
+
+Here, eight of nine rooms have usable comparisons. Expand the Whole house headline for the room table or select a room to see its own evidence. The **indoor target graph** places temperature vertically and relative humidity horizontally. Its centre ring lights up when the indoor reading meets both targets. The outdoor ring shows where the outside air sits today. HI estimates separately what that air’s humidity would be at room temperature. [See an on-target house average when whole-house coverage is incomplete.](assets/ui/v2.2/on-target.png)
 
 ### Conditions and response
 
-The reason panel explains the observed condition, selected response and any
-operating gate, so you can see why HI is acting or waiting.
-
-<p align="center">
-  <img src="assets/ui/v2.1/humidity-alert-zone-2.png" width="360" alt="Humidity alert resolved to Zone 2">
-  <img src="assets/ui/v2.1/time-gate-active.png" width="360" alt="Automatic control waiting for the operating time gate">
-</p>
-
-<p align="center"><em>Earlier candidate captures: humidity alert · operating time gate. Captured readings and controls are retained; current targets and card layout may differ.</em></p>
-
-<details>
-<summary><strong>More UI Examples</strong></summary>
-
-Browse more operating states and choose a layout in the UI Gallery.
-
-- [Browse the UI Gallery](https://github.com/senyo888/humidity-intelligence/wiki/UI-Gallery)
-- [Open the canonical gallery source](ui-gallery/README.md)
-
-</details>
+An active alert owns the logo. A named window or exterior door can still appear underneath if brief venting could help the affected room recover. Tap the status chip for the equipment response and its history. [Browse the UI Gallery](ui-gallery/README.md)
 
 ---
 
@@ -466,7 +433,7 @@ This keeps control ownership explicit and prevents lower-priority comfort respon
 
 This layer explains what HI is doing:
 
-- the selected ventilation response
+- the recommended window action in v2.2, alongside the selected automated equipment response
 - any gate, pause, or override limiting control
 - the reason for the decision
 - humidifier demand and the output state Home Assistant can observe
@@ -525,6 +492,8 @@ This includes cards saved from the final release candidate. [Upgrade and rollbac
 ---
 
 ## Installation
+
+For the v2.2 release candidate, use the [RC1 upgrade steps](docs/releases/v2.2.0-rc.1.md#updating-and-rollback). Mobile and Tablet use revision 66. After restarting, refresh the mappings, re-export each layout in use and replace its complete saved YAML. Include your standalone Ventilation Guidance card if you use it.
 
 ### Option A - Marketplace or HACS (Recommended)
 
@@ -679,6 +648,7 @@ Key setup guidance:
 - optionally set Level 1 / Level 2 display labels from Zones before Zone 1 / Zone 2 setup; labels are display-only and fall back to `Level 1` / `Level 2`
 - keep zone labels and output mappings clear enough for reason text and diagnostics
 - use recommended thresholds first, then tune from options after observing behavior
+- in v2.2, open **Sensors → Ventilation guidance** and select temperature and humidity from the same outdoor instrument. HI includes your mapped rooms by default. Confirm whole-house coverage only if that outdoor exposure represents them. [Guided setup](https://github.com/senyo888/humidity-intelligence/wiki/Configuration-Walkthrough#add-window-and-exterior-door-advice-in-v22) · [Room exclusions, shared rooms and contacts](docs/ventilation-guidance.md#open-plan-rooms)
 - keep AQ and CO telemetry grounded in configured Home Assistant entities
 - use zone boost levels for alert escalation where alerts resolve to a mapped zone
 - use the generated dashboard export after setup or option changes
@@ -701,7 +671,7 @@ Detailed manual:
 
 ## UI Gallery
 
-The browseable UI Gallery lives in the Wiki:
+The standalone **HI Ventilation Guidance** card uses the same advice as Mobile and Tablet. Export it for your own HI entry once guidance is enabled. The Wiki gallery also indexes the other layouts:
 
 - [UI Gallery](https://github.com/senyo888/humidity-intelligence/wiki/UI-Gallery)
 
@@ -730,6 +700,7 @@ When modifying options:
 2. choose **Save changes** on the main settings menu to persist the staged changes
 3. run `humidity_intelligence.refresh_ui` or export cards where the current release guidance calls for it
 4. verify Current Air Control mode, gate chips, reason text, and output behavior
+5. if you enabled guidance, open the logo and select a room to check the reported indoor and outdoor pairs. Re-export the standalone card too if you use it.
 
 Sensor **Keep sensor changes** and monitoring-rule confirmation stage edits only.
 **Keep editing** on the close confirmation returns to the originating sensor form
@@ -787,6 +758,8 @@ for support checks.
 
 ## Support, Diagnostics, and Issue Triage
 
+If the outdoor marker is grey and labelled **Last reported**, open **Calculation and sample evidence** in the affected room. HI names the measurements it is waiting for. [Timing and readiness](docs/ventilation-guidance.md#what-qualifies-a-measurement)
+
 For bugs or configuration help, include your HI and Home Assistant versions, the
 symptom and what you tried. Native Home Assistant diagnostics are the preferred
 attachment: **Settings -> Devices & services -> Humidity Intelligence -> Download
@@ -827,6 +800,8 @@ CO emergency pressure. Details are in
 ## Release Notes
 
 ### v2.2.0-rc.1 (Unpublished release candidate)
+
+![Humidity Intelligence v2.2 Ventilation Guidance release illustration](assets/release_banner/v2.2_ventilation-guidance.jpg)
 
 The optional **HI Ventilation Guidance** card shows room and outdoor conditions at a glance. Tap its logo for the humidity target graph or its body for room details and history. RC1 includes the local HI backup fixes from the final beta. [RC1 notes and card compatibility](docs/releases/v2.2.0-rc.1.md)
 
