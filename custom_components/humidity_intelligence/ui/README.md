@@ -195,11 +195,21 @@ score payload needs valid evidence.
 
 ### Current Air Control
 
-The card brings the active response, environmental readings and backend reason
-together. These examples show normal monitoring and an air-quality response.
+When Ventilation Guidance is enabled in v2.2, tap the centred HI logo on Mobile or Tablet to compare the whole house or an individual room. Below it, the status chip and reason explain the equipment response.
 
-<img src="../../../assets/ui/v2.1/normal-monitoring.png" width="320" alt="Normal monitoring with environmental readings and Stability score">
-<img src="../../../assets/ui/v2.1/air-quality-response.png" width="320" alt="Air-quality response with the selected lane and reason">
+| Mobile · Everyday monitoring | Tablet · Window and equipment advice |
+| --- | --- |
+| <a href="../../../assets/ui/v2.2/mobile-dashboard.jpg"><img src="../../../assets/ui/v2.2/mobile-dashboard.jpg" width="320" alt="Mobile dashboard showing most rooms on target and the Ready monitoring state."></a> | <a href="../../../assets/ui/v2.2/tablet-dashboard.png"><img src="../../../assets/ui/v2.2/tablet-dashboard.png" width="270" alt="Tablet dashboard advising that the bathroom window could be closed while air-quality control is active."></a> |
+
+An alert turns the logo red. When a contact reports an open window, the advice line can remind you to recheck humidity before closing it. [See the full humidity-alert dashboard](../../../assets/ui/v2.2/alert-dashboard.jpg)
+
+### HI Ventilation Guidance
+
+On the standalone card, tap the logo for the indoor target graph. Tap the readings or headline to open the full panel and compare rooms.
+
+<img src="../../../assets/ui/v2.2/standalone.png" width="450" alt="Standalone HI Ventilation Guidance card with house and outdoor readings">
+
+[Setup, colour guide and card gestures](../../../docs/ventilation-guidance.md)
 
 For humidity alerts, operating gates and humidification, browse the
 [UI Gallery](https://github.com/senyo888/humidity-intelligence/wiki/UI-Gallery).

@@ -13,7 +13,7 @@ seconds; a pause control and reduced-motion setting show the still image.
 The maintainer selected this artwork on 10 October 2026 and requested the central
 score of **92** on 11 October 2026. It is not
 an installed dashboard capture, runtime evidence, publication claim or replacement
-for the genuine `assets/ui/v2.1/stability-score-92.png` capture. Its embedded
+for the genuine `legacy/assets/ui/v2.1/stability-score-92.png` capture. Its embedded
 content-credential metadata is retained; cryptographic validation is not claimed.
 The earlier release banners and genuine dashboard assets are unchanged.
 
@@ -41,3 +41,7 @@ Works with Home Assistant certification is implied.
 Source verified 10 October 2026. The prepared website footer links both the
 source and licence. These terms apply to the logo asset, not HI's own artwork or
 runtime package.
+
+## v2.2 release artwork
+
+The [Ventilation Guidance cover](../release_banner/v2.2_ventilation-guidance.jpg) is a release illustration. The [dashboard examples](../ui/v2.2/README.md) show the actual RC1 interface.

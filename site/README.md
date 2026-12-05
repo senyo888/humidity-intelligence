@@ -1,53 +1,18 @@
 # Humidity Intelligence website
 
-The landing page mirrors the published Stable release. The section below the hero
-links to its upgrade guide and tells Mobile and Tablet users which saved cards need
-replacement. The repository and Wiki cover setup, compatibility and detailed guidance.
+The release presentation introduces v2.2 Ventilation Guidance, with a separate installation block for the published Stable version. Verify publication and card revisions when promoting the release.
 
-The product hero uses the same image as the issue welcome message:
-`assets/first-interaction-welcome.png`, behind the Humidity Intelligence wording.
-The V2.1 release artwork, LED overlay and pause control
-belong in section 02 alongside Stability Score. The illustration is not live
-telemetry. Release emphasis does not authorize replacing the product hero.
-The release history links to earlier versions and credits the reporters of the
-v2.1.2 Marketplace packaging issue. The [v2.1.2 release record](../docs/releases/v2.1.2.md)
-preserves the validation results for that package.
+The product hero introduces HI. The v2.2 projection artwork opens the Ventilation Guidance feature directly below it. Interface examples use the [v2.2 visual guide](../assets/ui/v2.2/README.md). The [Stability Score guide](guides/stability-score/index.html) preserves the v2.1 artwork, optional animation and historical dashboard capture.
 
-The approved product hero, Stability artwork and controls are preserved. Pages
-publishes website changes only after they reach main; branch preparation and preview
-are not deployment evidence. Users check the offered Marketplace/HACS version and
-loaded Home Assistant identity separately.
+Build the static site using the Pages workflow. It also builds the browser-local Support Bundle Inspector and preserves earlier public image URLs. Pages publishes from `main`. A local preview lets you verify the release presentation before publication.
 
-The page uses static HTML and CSS, system fonts, locally packaged images and
-native disclosures. It requires no JavaScript, third-party widget, analytics or
-new plugin. The separate Inspector is built through its existing validated script.
-
-The retained V2.1 illustration uses a CSS/SVG decorative light sequence: top, right,
-left; one step every three seconds. It reads no Home Assistant data. The pause
-checkbox shows the still artwork, and `prefers-reduced-motion: reduce` disables
-the sequence and hides the unnecessary pause control. All essential content and
-navigation remain available without motion.
-
-Assets and third-party logo attribution are documented in
-[assets/site/README.md](../assets/site/README.md). The real Stability screenshot
-retains its incomplete-monitoring warning. Earlier gallery screenshots retain
-adjacent target/layout qualifications.
-
-Before publishing a website update, run the Pages, workflow, banner and version checks; build
-Inspector and every referenced asset with `.github/workflows/pages.yml`; check
-390/820/1440px layouts, keyboard disclosures/pause, reduced motion, local links
-and the three animation phases. The maintainer selected the V2.1 artwork on
-10 October 2026. Earlier HI Stable acceptance, including the seven-day drift history
-advisory, belongs to each previously tested package. Current release source and
-publication records do not establish an individual Home Assistant installation or
-a completed soak; earlier beta/RC evidence keeps its original package identity.
-
+Check phone, tablet and desktop layouts, image links and keyboard disclosures. In the historical Stability Score guide, verify the light sequence, its pause control and the still image for reduced motion. Keep the monitoring warning visible in the archived dashboard. [Asset sources and attribution](../assets/site/README.md)
 
 ## Discovery guides
 
 The homepage uses the positioning “Humidity and Air Quality Control for Home
 Assistant”. Page titles, descriptions and social previews describe the same scope;
-the approved visual headline and release presentation remain intact.
+the homepage introduces the upcoming version alongside the published Stable release.
 
 Three static guides under `site/guides/` explain coordinated control, condensation
 and mould-risk context, and Stability Score. They are introductory explanations

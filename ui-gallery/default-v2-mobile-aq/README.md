@@ -6,7 +6,7 @@
 - Source template: `custom_components/humidity_intelligence/ui/cards/v2_mobile.yaml`
 - Required custom cards: `card-mod`, `button-card`, `mod-card`, `apexcharts-card`
 
-[![Air-quality response](../../assets/ui/v2.1/air-quality-response.png)](../../assets/ui/v2.1/air-quality-response.png)
+See the [v2.2 guidance example](../../docs/ventilation-guidance.md) for the optional logo above the equipment response.
 
 ## Notes
 
@@ -20,6 +20,6 @@ your entity mappings. The gallery YAML provides the reusable layout.
 
 ## Files
 
-- [Air-quality response](../../assets/ui/v2.1/air-quality-response.png)
+- [Air-quality response](../../legacy/assets/ui/v2.1/air-quality-response.png)
 - [Historical layout preview](preview.png)
 - [Card YAML](card.yaml)
