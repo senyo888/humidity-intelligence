@@ -10,6 +10,8 @@ a running Home Assistant instance or call device services.
 Cancel entry points, Return with unsubmitted values, nested staged changes, Close
 without saving, and rejection of a return destination that could invoke Save.
 
+The guidance cases exercise inherited room counts, collapsed advanced defaults and staged edits to multiple openings. Presence validation, reversed custom ranges and humidity-only Back navigation run through the native forms.
+
 The AQ cases use the native Options flow manager to add several triggers on one
 level, discard unfinished thresholds, retry an invalid value and apply the lane
 at the main save step. They check house-only sensors, a lost level selection,

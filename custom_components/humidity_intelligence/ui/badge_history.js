@@ -42,11 +42,12 @@ const hiBadgeHistory = (() => {
     return {records: unique.slice(omitted), status: unique.length ? 'ok' : 'empty', omitted, invalid};
   }
   // HI-MODE-PALETTE:START
+  const alertRed = '#ef4444';
   const modeColours = Object.freeze({
     normal: '#e5e7eb', cooking: '#38bdf8', bathroom: '#4ade80', bath: '#4ade80',
     air_quality: '#c084fc', global_gate: '#fbbf24', away: '#5eead4', paused: '#fde68a',
     manual_override: '#f9a8d4', disabled: '#a5b4fc', telemetry_unavailable: '#fdba74',
-    alert: '#fb923c', danger: '#f87171', co_emergency: '#ef4444',
+    alert: alertRed, danger: alertRed, co_emergency: alertRed,
   });
   const modeColour = mode => Object.hasOwn(modeColours, mode) ? modeColours[mode] : '#64748b';
   // HI-MODE-PALETTE:END
@@ -206,7 +207,7 @@ const hiBadgeHistory = (() => {
         }
         html += '<p class="hi-history-note">Lines join recorded values. A recorded state such as Unavailable, or a change of unit, creates a break.</p>';
       } else if (item.kind !== 'reason') {
-        const colors = {ok:'#4ade80',watch:'#facc15',risk:'#fb923c',danger:'#f87171',unknown:'#64748b',neutral:'#7dd3fc'};
+        const colors = {ok:'#4ade80',watch:'#facc15',risk:alertRed,danger:alertRed,unknown:'#64748b',neutral:'#7dd3fc'};
         const colorFor = value => {
           if (item.kind === 'source') return sourceColor(value, document);
           if (item.kind === 'mode') return modeColour(value);
@@ -260,7 +261,7 @@ const hiBadgeHistory = (() => {
           if (disposed || !activeVisit || timedOut || requestGeneration !== generation || !owner.isConnected || !dialog.isConnected) return;
           content.replaceChildren();
           const context = document.createElement('p'); context.className='hi-history-note';
-          context.textContent = allowed.some(item=>item.kind==='numeric') ? 'Each chart shows a recorded house average. The mix of sensors can change over time. Details of that mix are unavailable for past readings. For CO emergencies, use dedicated CO safety information.' : allowed.some(item=>item.kind==='risk') ? 'Risk and room changes are recorded separately. “OK” reflects the room readings available at the time.' : 'Explore HI’s recorded modes and reasons. Each keeps its own timestamp. These records describe HI’s selected mode.';
+          context.textContent = allowed.some(item=>item.kind==='numeric') ? 'Each chart shows a recorded house average. The mix of sensors can change over time. Details of that mix are unavailable for past readings. For CO emergencies, use dedicated CO safety information.' : allowed.some(item=>item.kind==='risk') ? 'The first chart tracks the highest reported risk. The second tracks which room reported it. Either can change on its own. “OK” applies to the rooms with readings at that time.' : 'Explore HI’s recorded modes and reasons. Each keeps its own timestamp. These records describe HI’s selected mode.';
           content.appendChild(context);
           const range = document.createElement('p'); range.className='hi-history-note';
           range.textContent = `${date(start)} — ${date(end)}. “State at start” shows the value carried into this period. Its timestamp marks the start of your selected range.`;

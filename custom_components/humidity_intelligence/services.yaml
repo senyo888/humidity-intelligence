@@ -74,7 +74,7 @@ self_check:
         text: {}
 v205_release_check:
   name: Release Check
-  description: Admin-only action from an authenticated UI/API session; background calls without a user ID are rejected. Run a runtime/device-read-only v2.0.5-v2.0.12 and v2.1.0-v2.1.2 beta/rc/stable validation check (also accepts v2.1.3-beta.1, v2.1.3-rc.1 and v2.1.3), including sanitized humidifier demand/output reconciliation truth, and write its report under the owned Home Assistant config/humidity_intelligence/exports directory. It cannot prove physical moisture production.
+  description: Admin-only action from an authenticated UI/API session; background calls without a user ID are rejected. Run a runtime/device-read-only v2.0.5-v2.0.12 and v2.1.0-v2.1.2 beta/rc/stable validation check (also accepts v2.1.3-beta.1, v2.1.3-rc.1, v2.1.3, v2.2.0-beta.1, v2.2.0-beta.2, v2.2.0-beta.3, v2.2.0-beta.4, v2.2.0-beta.5, v2.2.0-beta.6 and v2.2.0-rc.1), including sanitized humidifier demand/output reconciliation truth, and write its report under the owned Home Assistant config/humidity_intelligence/exports directory. It cannot prove physical moisture production.
   fields:
     entry_id:
       name: Entry ID
@@ -149,7 +149,7 @@ dump_cards:
         text: {}
     layout:
       name: Layout (optional)
-      description: Optional. Omit to dump all cached layouts, or supply one layout (v2_mobile, v2_tablet, v1_mobile, view_cards_button). v1_mobile is deprecated in v2.0.9; use v2_mobile for new dashboards.
+      description: Omit to export all cached layouts, or choose v2_mobile, v2_tablet, ventilation_mini, v1_mobile, or view_cards_button. Enable ventilation guidance to export the compact HI Ventilation Guidance card as ventilation_mini. Use v2_mobile for new mobile dashboards.
       selector:
         text: {}
 create_dashboard:
@@ -195,7 +195,7 @@ view_cards:
         text: {}
     layout:
       name: Layout (optional)
-      description: Dump a single layout (v2_mobile, v2_tablet, v1_mobile, view_cards_button). v1_mobile is deprecated in v2.0.9; use v2_mobile for new dashboards.
+      description: Choose v2_mobile, v2_tablet, ventilation_mini, v1_mobile, or view_cards_button. Enable ventilation guidance to export the compact HI Ventilation Guidance card as ventilation_mini. Use v2_mobile for new mobile dashboards.
       selector:
         text: {}
 purge_files:
@@ -207,6 +207,29 @@ purge_files:
       description: Optional config entry ID to purge; omit to purge all
       selector:
         text: {}
+set_airing_advice_paused:
+  name: Pause or resume ventilation advice
+  description: Pause or resume window advice across this installation. Requires a signed-in user with control permission for its guidance sensor. The dashboard logo supplies the sensor and entry binding.
+  fields:
+    entity_id:
+      required: true
+      name: Ventilation guidance sensor
+      selector:
+        entity:
+          filter:
+            - domain: sensor
+              integration: humidity_intelligence
+    binding:
+      required: true
+      name: Guidance entry binding
+      description: The entry attribute on the selected ventilation guidance sensor.
+      selector:
+        text: {}
+    paused:
+      required: true
+      name: Pause ventilation advice
+      selector:
+        boolean: {}
 pause_control:
   name: Pause Control
   description: Admin-only action from an authenticated UI/API session; background calls without a user ID are rejected. Pause the automation engine for a number of minutes (default 60), either for one supplied entry or all entries.

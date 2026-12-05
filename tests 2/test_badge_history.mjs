@@ -82,7 +82,7 @@ const flush=()=>new Promise(resolve=>setTimeout(resolve,0));
 test('no request before open; request is bounded explicit mapped ids with full historical attributes',async()=>{
  const h=harness();assert.equal(h.requests.length,0);h.controller.open();assert.equal(h.requests.length,1);const req=h.requests[0];assert.deepEqual(req.entity_ids,['sensor.entry_risk','sensor.entry_source']);assert.equal(req.start_time,new Date(start).toISOString());assert.equal(req.no_attributes,false);assert.equal(req.minimal_response,false);assert.equal(req.significant_changes_only,false);assert.equal(req.include_start_time_state,true);
  h.pending[0].resolve({'sensor.entry_risk':[row(0,'OK'),row(20,'Danger')],'sensor.entry_source':[row(0,'Room A')],'sensor.outside_entry':[row(10,'SECRET')]});await flush();
- const html=h.content.children.map(n=>n.innerHTML).join('');assert.match(html,/Danger/);assert.ok(!html.includes('SECRET'));h.controller.dispose();
+ const html=h.content.children.map(n=>n.innerHTML).join('');assert.match(html,/fill="#ef4444"[^>]*><title>Danger/);assert.ok(!html.includes('SECRET'));h.controller.dispose();
 });
 test('Back and range switches discard stale results and preserve chosen range',async()=>{
  const h=harness();h.controller.open();h.section.querySelector('[data-hours="168"]').dispatchEvent(new Event('click'));assert.equal(h.requests.length,2);h.pending[0].resolve({'sensor.entry_risk':[row(20,'OLD')]});await flush();assert.match(h.content.innerHTML,/Loading/);
@@ -176,11 +176,13 @@ test('live chips, mode ribbons and legend agree across both layouts and Zone 2 a
  const html = h.content.children.find(node=>node.tagName==='ARTICLE').innerHTML;
  const fills = [...html.matchAll(/height="36" fill="([^"]+)"/g)].map(m=>m[1]);
  assert.equal(fills.length, modes.length);
+ for (const alertMode of ['alert','danger','co_emergency']) assert.equal(fills[modes.indexOf(alertMode)], '#ef4444');
  assert.equal(fills[2],fills[3]);
- assert.equal(new Set(fills.slice(0,-2)).size,13);
+ assert.equal(new Set(fills.slice(0,-2)).size,11);
  assert.equal(fills.at(-1),'#64748b');assert.equal(fills.at(-2),fills.at(-1));
  const legend = html.split('class="hi-history-legend"')[1].split('</div>')[0];
  assert.equal(legend.match(/Zone 2/g).length,1);
+ for (const label of ['Alert','Danger','CO emergency']) assert.ok(legend.includes('</i>'+label+'</span>'));
  for (const fill of fills) assert.ok(legend.includes('background:'+fill));
  const surfaces = [
    'custom_components/humidity_intelligence/ui/cards/v2_mobile.yaml',

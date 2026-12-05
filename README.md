@@ -63,6 +63,7 @@ restart Home Assistant. Refresh the HI mappings and re-export each V2 layout you
 Mobile and Tablet both use **revision 27**. For each saved card at **revision 26 or earlier**,
 replace its entire Manual-card YAML with the new export. Restarting clears in-memory
 Stability history. [Updating and rollback](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.1.3#updating-and-rollback)
+[RC1 card compatibility](docs/releases/v2.2.0-rc.1.md#updating-and-rollback)
 
 Check [GitHub Releases](https://github.com/senyo888/humidity-intelligence/releases/latest)
 for publication status and confirm the version offered by Marketplace or HACS
@@ -300,9 +301,12 @@ The same humidity reading can mean different things in January and July. A home 
 
 Humidity Intelligence evaluates humidity **relative to the active target profile**:
 
-- Winter defaults to a lower comfort band than summer
-- Spring uses 47–58%; autumn uses 50–60% with a 64% high-risk threshold
-- Custom target profiles are supported when configured
+| Season | Target humidity | Humidity danger starts at |
+| --- | --- | --- |
+| Winter | 49–60% RH | 68% RH |
+| Spring | 47–58% RH | 68% RH |
+| Summer | 51–60% RH | 68% RH |
+| Autumn | 50–60% RH | 68% RH |
 
 Interpretation now follows target-relative states:
 
@@ -311,10 +315,7 @@ Interpretation now follows target-relative states:
 - `above_target` -> elevated for the active profile
 - `high_risk` -> at or above the active profile's danger threshold
 
-For Autumn, 50–60% is in target; above 60% is above target, and 64% or higher
-meets the humidity-danger threshold. These are HI profile boundaries, not universal
-safe cutoffs. Custom 50–60% derives a different danger threshold of 67.5%; see
-[profile settings](#post-configuration-workflow).
+Both ends of each target band are included. For example, 67.9% RH is above target in every season, and 68% RH meets the humidity-danger threshold. A Custom profile derives danger from its own band. A custom 50–60% band gives a threshold of 67.5% RH. [Profile settings](#post-configuration-workflow)
 
 Temperature comfort uses the same source-of-truth approach for display, so dashboard colours and chips follow backend comfort sensors rather than card-only assumptions:
 
@@ -505,6 +506,10 @@ must be reviewable from tracked repository files.
 ---
 
 ## Current Release Highlights
+
+**V2.2 RC1** adds optional window and exterior-door advice. Tap the HI logo to see which rooms could benefit from outdoor air. When a mapped opening is already open, HI follows the room’s response and can explain when to close it. [Ventilation guidance](docs/ventilation-guidance.md)
+
+RC1 uses **revision 66** for Mobile and Tablet, superseding 1–65. To update either layout or the compact HI Ventilation Guidance card, run `refresh_ui`, export it with `view_cards` or `dump_cards`, and replace the complete saved card. [RC1 card compatibility and rollback](docs/releases/v2.2.0-rc.1.md#updating-and-rollback)
 
 **[v2.1.3 — Air Quality in Focus](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.1.3)** was published on 24 November 2026.
 Mobile and Tablet can display each monitor’s VOC index alongside the house concentration
@@ -821,6 +826,10 @@ CO emergency pressure. Details are in
 
 ## Release Notes
 
+### v2.2.0-rc.1 (Unpublished release candidate)
+
+The optional **HI Ventilation Guidance** card shows room and outdoor conditions at a glance. Tap its logo for the humidity target graph or its body for room details and history. RC1 includes the local HI backup fixes from the final beta. [RC1 notes and card compatibility](docs/releases/v2.2.0-rc.1.md)
+
 <a id="v213--air-quality-in-focus-stable-release-preparation"></a>
 
 ### v2.1.3 — Air Quality in Focus (Current Stable)
@@ -843,6 +852,36 @@ and Tablet cards at **revision 26 or earlier**, including cards from the final R
 under Previous Releases; CHANGELOG.md retains the complete detailed history. -->
 <details>
 <summary>Previous Releases</summary>
+
+### v2.2.0-beta.6 — V2.2 Beta 6 (Earlier unpublished candidate)
+
+The final beta added named openings, tracked humidity after opening a window, and brought both V2 layouts to revision 65. [Beta 6 notes and card compatibility](docs/releases/v2.2.0-beta.6.md)
+
+### v2.2.0-beta.5 — V2.2 Beta 5 (Earlier unpublished candidate)
+
+Ventilation settings show room coverage and keep advanced choices when you save. Room details can show several named windows and exterior doors. When Home Assistant reports an opening is open, HI can suggest closing it if venting would move the room away from target. [Beta notes and card compatibility](docs/releases/v2.2.0-beta.5.md)
+
+### v2.2.0-beta.4 — V2.2 Beta 4 (Earlier unpublished candidate)
+
+Mobile and Tablet name the rooms under the guidance logo. The Whole house table shows what venting could do in each room. Tap a room name to see which reading is holding up the comparison. The full guidance panel on all three cards leads with the room’s warming and cooling conclusion.
+[Beta notes and card compatibility](docs/releases/v2.2.0-beta.4.md)
+
+### v2.2.0-beta.3 — V2.2 Beta 3 (Earlier unpublished candidate)
+
+Window advice compares your rooms with the outdoor air and explains when
+opening windows may help. Tap the centred logo for the indoor target and
+24-hour temperature and humidity graphs. Hold the logo to pause or resume advice
+on Mobile, Tablet and the mini-card. An active alert keeps the logo red. Mobile
+and Tablet use **revision 48**. Their shaded target graph opens in a phone-safe dialog. The mini-card retains its own palette.
+[Beta notes and card compatibility](docs/releases/v2.2.0-beta.3.md)
+
+### v2.2.0-beta.2 — Earlier unpublished candidate
+
+Beta 2 added shared pause, alert-specific advice and the ventilation mini-card. [Beta 2 notes](docs/releases/v2.2.0-beta.2.md)
+
+### v2.2.0-beta.1 — Earlier unpublished candidate
+
+Beta 1 introduced optional outdoor moisture guidance and revision-34 Mobile and Tablet cards. [Beta 1 notes](docs/releases/v2.2.0-beta.1.md)
 
 ### v2.1.3-rc.1 (Earlier unpublished candidate)
 

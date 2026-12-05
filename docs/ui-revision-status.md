@@ -1,6 +1,18 @@
 # Rendered UI revision
 
-Both v2.1.3 layouts now use revision **27**, stamp schema **1** and generator
+The v2.2.0-rc.1 candidate advances both V2 layouts to revision **66**, superseding 1–65. This revision dismisses idle or disconnected guidance dialogs, shows pause errors inside the panel and withdraws obsolete corrective advice when an alert changes. A saved fallback with missing guidance keeps an unverified revision even after successful regeneration. Revision 65 keeps text readable against the dark dashboard surface in light and dark Home Assistant themes. Revision 64 names the opening in the closing headline and explains why beneath it. Revision 63 added a swipeable second line with named opening advice during a moisture alert. Revision 62 identifies rooms with a moisture alert and keeps ordinary guidance visible in the other rooms. Revision 61 lets you swipe long estimates at your own pace. Revision 60 introduced automatic scrolling for long warming and cooling estimates on a single line. Revision 59 adds a room-scoped warming or cooling estimate and lets the supporting text wrap. Revision 58 shows the majority room response and keeps the opening reminder with the selected room. Revision 57 labels the source of a partial combined-room comparison and explains the timing of the contributing readings. Revision 56 acknowledges openings and shows the next room action. Revision 55 shows named windows and exterior doors in room details. Revision 54 gives the ventilation headline more space on narrow phones.
+Stamp schema and generator contract remain **1**. The new export can include the
+optional [ventilation guidance header](ventilation-guidance.md). Re-export and
+replace saved YAML to pick up the compact target view and recorded temperature and
+humidity graphs. Revision 34 fitted the three logo lines to narrow cards. Revision
+35 shows the highest-priority room or house advice on the logo and keeps graph
+markers inside the rim. Revision 36 adds the shared airing pause and room-specific
+window advice during qualified environmental alerts. Revision 37 shortens the pause message during an alert. Revision 38 shows
+a dimmed **Last reported** outdoor marker when both values are available and the
+outdoor pair is still awaiting qualification. Revision 39 shows the timing source
+for the selected room and identifies whole-house comparisons that use different clocks by room. Revision 40 describes estimates from the reported values. Revision 41 identifies value-change timing on the room and house panels. Revision 42 keeps the dialog header and close controls inside the phone’s safe area. Revision 43 hides the second logo line when an alert has no further guidance. Revision 44 carries the HI dashboard palette and shaded target graph into Mobile and Tablet. Revision 45 shows a solid grey ring for a last-reported outdoor pair. Revision 46 lights the inner ring when the indoor bubble is in range. Revision 47 fits the mini-card’s expanded title bar to its panel edges. Revision 48 matches the logo to the main ALERT chip’s red across all three cards. Revision 49 names the affected rooms below the logo and presents Whole house readings by room. Revision 50 links each room to its evidence and shows timing, temperature cautions and the room comparison conclusion. Revision 51 uses venting for advice about opening windows or exterior doors and labels the target range **Target humidity**. Revision 52 shows the room’s venting assessment during a moisture alert. Revision 53 distinguishes window advice, equipment decisions and unavailable control status. System effort visibility follows the guidance settings.
+
+The published v2.1.3 layouts use revision **27**, stamp schema **1** and generator
 contract **1**. Replace saved cards at revision 26 or earlier, including the final RC. The final beta.1
 and the first RC.1 build exported revision 18.
 See [Card compatibility and upgrade](releases/v2.1.3.md).

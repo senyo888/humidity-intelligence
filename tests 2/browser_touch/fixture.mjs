@@ -76,12 +76,20 @@ const diag=input.mapping['sensor.hi_diagnostics'];seed('sensor.hi_diagnostics','
 const payload={schema_version:2,synthetic:false,summary:'Synthetic monitoring only',attention_label:'Attention required',counts:{configured:1,affected:1},coverage:{label:'Monitoring 1/1 mapped',detail:'Synthetic fixture'},chips:[{kind:'fleet',label:'1/1 on',icon:'devices'}],attention:[{label:'Example output',title:'Filter condition',action:'Follow the device instructions. Your guidance: Inspect the intake.',evidence:'Synthetic diagnostic active',source:'binary_sensor.fixture_source',tone:'warning'}],records:[{entity_id:'fan.fixture_output',label:'Example output',roles:['ventilation_zone_1'],operation:{label:'On'},context:'Synthetic observed state',device_icon:'fan'}],discovery:{summary:'Sources',detail:'Synthetic source details',sources:[{source:'binary_sensor.fixture_source',label:'Example diagnostic',title:'Filter notice',tone:'warning',state:'on',association_label:'Configured meaning',reason:'Confirmed custom meaning',scope_label:'Example output',associations:[{label:'Example output',title:'Filter notice',scope_label:'Example output',meaning_label:'Custom meaning: Intake check · Classification: Filter replacement',rule_summary:'Binary state interpretation',rule_lines:['Attention when: on','Clear when: off'],reason:'Configured guidance: Inspect the intake.'}]}],gaps:[],notices:[]},compact:{schema_version:1,title:'1 condition · 1 output affected',tone:'warning',condition_count:1,affected_output_count:1,shown_condition_count:1,remaining_condition_count:0,remainder_label:'',monitoring_lines:['1/1 output mapped'],context_lines:[]}};
 states['sensor.fixture_output_status']={entity_id:'sensor.fixture_output_status',state:'ready',attributes:{payload}};
 hass={connection,connected:true,states,config:{unit_system:{temperature:'°C'}},themes:{darkMode:true,themes:{}},locale:{language:'en',number_format:'language'},language:'en',localize:key=>key,user:{id:'synthetic-fixture-user',name:'Synthetic fixture'},formatEntityState:e=>e.state,formatEntityAttributeValue:()=>'',
- callService:async(domain,service,data)=>{events.services.push({domain,service,data});if(service==='toggle'&&hass.states[data.entity_id]){const id=data.entity_id;hass={...hass,states:{...hass.states,[id]:{...hass.states[id],state:hass.states[id].state==='on'?'off':'on'}}};publish();}},
+ callService:async(domain,service,data)=>{
+  events.services.push({domain,service,data});
+  if(domain==='humidity_intelligence' && service==='set_airing_advice_paused'){
+   const feed=hass.states[data.entity_id];
+   if(!feed || feed.attributes.entry!==data.binding || fixture.denyPause) throw Error('Pause unavailable');
+   fixture.setState(data.entity_id,feed.state,{...feed.attributes,airing_advice_paused:data.paused});
+  }
+  if(service==='toggle'&&hass.states[data.entity_id]){const id=data.entity_id;hass={...hass,states:{...hass.states,[id]:{...hass.states[id],state:hass.states[id].state==='on'?'off':'on'}}};publish();}
+ },
  callWS:async request=>{if(['frontend/get_user_data','frontend/set_user_data'].includes(request.type))return preferenceRequest(request);events.history.push(request);if(request.type!=='history/history_during_period')throw Error('Unexpected fixture WS request');return Object.fromEntries(request.entity_ids.map(id=>[id,[{entity_id:id,state:states[id]?.state||'unknown',attributes:{},last_changed:new Date(Date.now()-3600000).toISOString(),last_updated:new Date(Date.now()-3600000).toISOString()}]]));}};
 function publish(fresh=true){if(fresh)hass={...hass,connected:connection.connected,states:{...hass.states,[diag]:{...structuredClone(hass.states[diag]),last_updated:new Date(Date.now()+(++freshSequence)).toISOString()}}};for(const el of all)el.hass=hass;}
 window.addEventListener('hass-more-info',event=>{events.moreInfo.push(event.detail);const d=document.createElement('dialog');d.dataset.nativeStub='true';d.innerHTML='<p>Native HA more-info stub</p><button>Close</button>';d.querySelector('button').onclick=()=>{d.close();d.remove();};document.body.append(d);d.showModal();});
 const layout=new URLSearchParams(location.search).get('layout')||'v2_mobile';document.querySelector('#fixture').append(create(input.layouts[layout]));publish();
-window.fixture={events,layout,publish,all,mapping:input.mapping,
+window.fixture={events,layout,publish,all,mapping:input.mapping,entry:input.metadata.entry,
  updateCase(name){const test=structuredClone(input.update_cases[name]);const old=hass.states[diag];const next={...hass.states};for(const id of Object.keys(next))if(id.startsWith('update.fixture_hi'))delete next[id];if(test.provider)next[test.provider.entity_id]=test.provider;next[diag]={...old,attributes:{...old.attributes,update_observation:test.observation}};hass={...hass,states:next};publish();},
  providerChange(change){const id=hass.states[diag].attributes.update_observation.entity_id;const old=hass.states[id];hass={...hass,states:{...hass.states,[id]:{...old,...change,attributes:{...old.attributes,...change.attributes}}}};publish();},
  renameUpdateSource(){const old=hass.states[diag],observation={...old.attributes.update_observation,entity_id:'update.fixture_hi_replaced'},next={...hass.states};next[observation.entity_id]={...next[old.attributes.update_observation.entity_id],entity_id:observation.entity_id};delete next[old.attributes.update_observation.entity_id];next[diag]={...old,attributes:{...old.attributes,update_observation:observation}};hass={...hass,states:next};publish();},
@@ -94,13 +102,14 @@ window.fixture={events,layout,publish,all,mapping:input.mapping,
  setState(key,state,attributes){
   const id=input.mapping[key]||key,next={...hass.states};
   if(state===null)delete next[id];
-  else next[id]={...next[id],entity_id:id,state,attributes:attributes??next[id]?.attributes??{}};
+  else next[id]={...next[id],entity_id:id,state,attributes:attributes??next[id]?.attributes??{},
+    last_updated:new Date(Date.now()+(++freshSequence)).toISOString()};
   hass={...hass,states:next};publish();
  },
  disconnect(){connection.connected=false;connection.dispatchEvent(new Event('disconnected'));publish(false);},
  ready(){connection.connected=true;connection.dispatchEvent(new Event('ready'));publish(false);},
  fresh(){publish();},remove(){document.querySelector('#fixture').replaceChildren();},
- duplicate(){document.querySelector('#fixture').append(create(input.layouts[layout]));publish();},
+ duplicate(name=layout){document.querySelector('#fixture').append(create(input.layouts[name]));publish();},
  repaintOutputs(){const id='sensor.fixture_output_status';const old=hass.states[id];hass={...hass,states:{...hass.states,[id]:{...old,attributes:{payload:{...old.attributes.payload,summary:old.attributes.payload.summary+'.'}}}}};publish();},
  reset(){for(const key of Object.keys(events))events[key].length=0;},get hass(){return hass;}};
 document.documentElement.dataset.ready='true';

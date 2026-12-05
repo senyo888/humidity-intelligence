@@ -382,6 +382,24 @@ async def async_register_cards(hass: HomeAssistant, entry_id: str, mapping: Dict
         if not mapping.get(placeholder)
     ]
     unresolved_by_card: Dict[str, List[str]] = {}
+    guidance_enabled = entry and _entry_section(entry, "ventilation_guidance", {})
+    guidance_feed = None
+    alert_context = mapping.get("sensor.active_alert_context")
+    mini_card = None
+    if guidance_enabled:
+        try:
+            from .ventilation_card import render, render_mini
+
+            registry = er.async_get(hass)
+            guidance_feed = registry.async_get_entity_id("sensor", DOMAIN, f"hi_{entry_id}_ventilation_guidance")
+            mode = registry.async_get_entity_id("sensor", DOMAIN, f"hi_{entry_id}_air_control_mode")
+            if not guidance_feed:
+                raise ValueError("The entry has no registered guidance sensor")
+            mini_card = await hass.async_add_executor_job(
+                render_mini, guidance_feed, ui_revision["entry"], mode, alert_context
+            )
+        except Exception as exc:
+            _LOGGER.warning("Ventilation mini-card unavailable: %s", exc)
     for name, path in card_files.items():
         try:
             content = await hass.async_add_executor_job(path.read_text, "utf-8")
@@ -427,6 +445,16 @@ async def async_register_cards(hass: HomeAssistant, entry_id: str, mapping: Dict
         content = _prune_invalid_conditional_cards(content)
         content = _prune_empty_card_lists(content)
 
+        guidance_rendered = True
+        if name in {"v2_mobile", "v2_tablet"} and guidance_enabled:
+            try:
+                if not guidance_feed:
+                    raise ValueError("The entry has no registered guidance sensor")
+                content = await hass.async_add_executor_job(render, content, guidance_feed, ui_revision["entry"], alert_context)
+            except Exception as exc:
+                guidance_rendered = False
+                _LOGGER.warning("Using native Current Air Control in %s: %s", name, exc)
+
         if name in {"v2_mobile", "v2_tablet"} and show_output_details:
             observation = _entry_section(entry, "output_observation", {}) if entry else {}
             alert_only = bool(_entry_section(entry, "alert_only_mode", False)) if entry else False
@@ -470,7 +498,7 @@ async def async_register_cards(hass: HomeAssistant, entry_id: str, mapping: Dict
                 + "\n"
             )
             content = warning + content
-        content, revision_target = stamp_card(content, name, ui_revision)
+        content, revision_target = stamp_card(content, name, ui_revision, verified=guidance_rendered and not unresolved_in_card)
         if name in {"v2_mobile", "v2_tablet"}:
             sources = configured_sources(_entry_section(entry, "voc_index_sources", [])) if entry else []
             # Keep user labels literal through button-card template and exported-entity scanning.
@@ -484,10 +512,12 @@ async def async_register_cards(hass: HomeAssistant, entry_id: str, mapping: Dict
                 "const indexInventory = []; // HI VOC index export inventory",
                 f"const indexInventory = {labels}; // HI VOC index export inventory",
             )
-        if revision_target is not None and not unresolved_in_card:
+        if revision_target is not None and not unresolved_in_card and guidance_rendered:
             ui_revision["layouts"][name] = revision_target
         cards[name] = content
 
+    if mini_card is not None:
+        cards["ventilation_mini"] = mini_card
     hass.data.setdefault(DOMAIN, {}).setdefault(entry_id, {})
     hass.data[DOMAIN][entry_id]["level_labels"] = level_labels
     hass.data[DOMAIN][entry_id]["unresolved_placeholders_by_card"] = unresolved_by_card

@@ -171,13 +171,14 @@ of physical moisture production.
 
 Humidity danger and comfort interpretation are profile-relative. Runtime thresholds
 must be derived from the active seasonal or custom target profile, not from stale static
-alert values. The built-in autumn band is inclusive 50–60%; readings above 60% are
-above target, and 64% or higher meets its humidity-danger threshold. Beta.12 adds no
-danger-threshold override. Custom profiles keep their existing derivation: a 50–60%
-custom band produces high risk at 67.5%. These are control-profile boundaries, not
-universal safe cutoffs. Target bounds also affect humidifier start/recovery and
-target-relative mould interpretation; other seasons retain their own bounds. Generated humidity
-context requires an authoritative high-risk bound and degrades neutrally when it is
+alert values. The built-in seasonal profiles share an inclusive humidity-danger threshold of
+68% RH. Each has its own target band, including 49–60% RH in winter and
+50–60% RH in autumn. Custom profiles derive danger from their chosen band.
+A custom band of 50–60% gives a high-risk threshold of 67.5%. The target band
+also determines humidifier start and recovery. Mould assessment uses humidity
+above the upper bound and the dew-point spread. Reaching the high-risk humidity
+threshold sets a minimum mould classification of Risk when both inputs are present.
+Generated humidity context requires an authoritative high-risk bound and degrades neutrally when it is
 missing or invalid.
 
 Temperature comfort display follows the same principle: UI colors and chips should use
@@ -272,9 +273,21 @@ entry or all entries. The read-only `list_saved_versions` service is also admin-
 because it exposes package-local snapshot inventory through a persistent
 notification. An `entry_id` narrows a target only; it is not an authorization bypass.
 
-Contextless background automation/script calls are intentionally rejected. Supported
-external use originates from an authenticated admin UI or API session; any future
-automated trusted route requires separate design approval.
+Local backup creation reserves a private staging directory for each attempt. Cleanup
+checks the identity and age of incomplete backups inside the temporary directory.
+Finalized backups have a separate storage directory and retention policy. Both
+storage directories must be real directories. Listing opens each directory relative
+to its verified parent. Cleanup moves its selection into private storage and
+confirms its identity before removal. Once HI publishes a backup, creation returns
+its ID and reports any retention problem separately. An unverified new copy cannot
+displace an older verified backup.
+
+Contextless background automation/script calls are intentionally rejected. The
+administrative actions above require an authenticated admin UI or API session.
+The resident-facing `set_airing_advice_paused` action accepts a signed-in user
+with control permission for the specified guidance sensor. It verifies the
+sensor's registry identity and entry binding before changing that entry's ventilation advice
+preference. Any future automated trusted route requires separate design approval.
 
 `create_dashboard` is retained as an admin-gated compatibility service but is a
 guidance-only fail-safe: after authorization it raises deterministic `refresh_ui`,
@@ -549,3 +562,67 @@ prototype migration, and rollback boundaries.
 ## Display-only VOC indices
 
 Explicit VOC index bindings live in an entry-local collection outside control telemetry. A dedicated read-only sensor counts available providers and exposes each index separately. Its listener updates only that sensor. The [original VOC contract](docs/releases/v2.1.3-beta.1.md) defines provider mapping, units and removal. Feed schema 2 carries the entry’s opaque binding. Cards from revision 19 onward compare that binding before showing live rows. Recorder excludes both the binding and the readings. Support diagnostics expose counts. See [card/feed compatibility and rollback](docs/releases/v2.1.3-rc.1.md).
+
+## Outdoor moisture guidance
+
+HI withholds otherwise favourable routine window advice when outdoors is more than 3 °C colder and the room is below its temperature target or within 0.5 °C of the lower limit inside the band. The equivalent upper-limit check holds advice when outdoors is more than 2 °C warmer and the room is within 0.5 °C of its maximum or already above target. An in-range drying warning needs a room within three percentage points of the humidity floor and incoming RH below that floor at the displayed precision. The qualified moisture comparison remains available. During a confirmed moisture alert, an affected room can receive brief venting advice whenever the qualified comparison supports drying, regardless of the temperature difference.
+
+Named windows and exterior doors are optional room observations. A contact binds to a registered provider and an explicitly assigned HI room. The observer reads the contact’s current explicit Home Assistant position at startup and after each update, including reconnection. Unknown, unavailable, restored or assumed positions withhold advice. Only an adverse, qualified room comparison can add a named closing suggestion. Contacts have no output or lane authority.
+
+Near or below the lower temperature limit, cold alone can prompt closing a confirmed opening when outdoors is more than 4 °C colder. If room humidity is more than 2.5 percentage points above its upper target, the closing threshold rises to more than 8 °C colder. Between the ordinary opening threshold and this closing threshold, HI watches the current opening and suspends suggestions to open another window.
+
+The guidance observer holds bounded, in-memory room response observations for the current set of openings, targets and measurement clock. It measures progress from qualified indoor humidity samples. Combined spaces prefer the verified configured means when every member qualifies together. A single qualified member or a mean of the qualifying subset can supply advice for the same openings. Each contributing member supplies a complete pair on the selected clock, aligned with outdoors. Corrective venting still needs evidence from the alert origin. A change of contributors restarts the trend. A contact change or evidence gap begins a new interval. Names and positions remain scoped to their configured guidance room. This observation has no equipment output.
+
+An optional sensor observes one entry's registered outdoor temperature and relative
+humidity pair alongside its configured indoor room roles. Outdoor sources live in
+the separate `ventilation_guidance` settings section. The observer owns its state
+subscriptions and physical-sample expiry timer and removes them on unload. The
+control engine, zone averages, humidifiers and Stability consume their existing
+indoor inputs. Only the observer computes house and room advisory status. Each
+comparison accepts physical samples up to 15 minutes old whose earliest and
+latest timestamps are at most ten minutes apart. When any timestamp in a room’s quartet is missing, that room uses HA
+receipt times for all four channels from live, role-specific measurement reports.
+The same limits apply. A complete stronger clock takes precedence even when stale or misaligned.
+When both stronger sets are incomplete, the observer can time all four numeric
+changes on pinned room and outdoor sensors. It holds only in-memory evidence.
+Equal numeric values and attribute-only updates retain the previous change time.
+The first usable value after a binding change, restart, or observed disconnect
+establishes a baseline. Changes are timed at the HA event, separately from
+physical and verified-report times. All clocks use the same age and spread limits.
+An optional Zigbee2MQTT extension publishes only allowlisted raw measurement
+reports. HI subscribes to the mapped channels and drops its in-memory timing
+evidence on disconnect or rebinding. Window ventilation estimates use reported temperature and humidity directly.
+Indoor and incoming RH that match to one decimal place at the room temperature give no directional benefit. The receiver owns no equipment output.
+
+The observer can offer window advice alongside a current zone or air-quality
+decision. A native alert takes priority. A paused, disabled or unverified
+decision withholds routine advice. Global gates own the logo first. A confirmed open window or exterior door with adverse room advice then takes precedence. Otherwise the logo reflects a response shared by more than half the included guidance rooms. A dominant cold or heat hold can also surface a room-scoped in-band temperature projection from the same room options shown in the dialog. Each combined space counts once. Unqualified comparisons stay in the denominator. A qualified but inconclusive moisture comparison and a missing temperature target are distinct grey responses. The observer records which rooms actually met a cold or hot hold before the logo can name either cause. A minority opening opportunity stays visible on the second line. Whole-house coverage and the engine's output decision are evaluated independently of the logo.
+
+Both full guidance views can request 24 hours of recorded temperature or humidity.
+They use Home Assistant's permission-filtered Recorder API and the current registry
+bindings for this entry's house average and selected outdoor sensor. The local
+feed excludes those bindings from Recorder. Recorded states serve only the graphs.
+
+The observer also counts an hour of explicitly selected humidity extraction and
+mapped fan on-time independently. It uses state changes and a 60-second heartbeat
+while loaded. Each measure reports its own observation coverage. Gaps over 75
+seconds and time before startup remain missing. Mapped indoor PM2.5 provides
+reported context alongside the comparison.
+
+The V2 logo reads the entry-bound observation. Native Current Air Control retains
+the selected control reason, chip actions and history. Enabled window advice remains available in Manual and
+Alert-only when the native mode and reason agree. During Manual, the reason
+reports configured and built-in environmental alerts through the existing alert
+matchers without selecting a lane or writing outputs. During an environmental
+alert, a separate room-specific suggestion requires a resolved moisture alert
+origin and a qualified drying opportunity there. The public control state stays
+at priority. The logo stays red during an alert. A resident can pause window
+advice across all three cards through the entry-bound
+`set_airing_advice_paused` action. It requires entity control permission and
+persists only the window advice preference. Unqualified samples withhold the affected
+advice. An independent native CO emergency witness takes
+precedence even if the station or the other control witness is missing. Counts
+and advisory status are the support-diagnostics surface. Source IDs, exposures
+and individual room readings stay out of those exports.
+
+[Configuration and measurement requirements](docs/ventilation-guidance.md)

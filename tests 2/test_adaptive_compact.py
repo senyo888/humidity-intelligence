@@ -103,7 +103,7 @@ class CompactTests(unittest.TestCase):
         payload=bridge.evaluate(data,{},registry,states,helpers,registry_event=True)
         context=payload['compact']['context_lines']
         self.assertTrue(any('Manual control is active' in line for line in context))
-        self.assertTrue(any('Automatic air control is disabled' in line for line in context))
+        self.assertTrue(any('Automated air control is disabled' in line for line in context))
         self.assertTrue(any('some roles isolated' in line for line in context))
         self.assertTrue(any('waiting for a new Home Assistant report' in line for line in context))
         self.assertTrue(any('only disabled configured roles' in line for line in context))

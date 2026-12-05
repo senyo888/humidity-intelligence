@@ -466,6 +466,8 @@ def _diagnostics_summary(
 
     return {
         "aq_inputs": aq_inputs,
+        **({"ventilation_guidance": runtime_data["ventilation_guidance_summary"]}
+           if "ventilation_guidance_summary" in runtime_data else {}),
         "voc_index_sources": source_counts(hass, config.get("voc_index_sources")),
         "update_observation": update_observation(hass, include_entity_id=False),
         "runtime_control": runtime_control_summary(runtime_data),

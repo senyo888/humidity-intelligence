@@ -6,6 +6,101 @@ All notable changes to Humidity Intelligence will be documented in this file.
 
 This project follows a practical changelog format for Home Assistant and HACS users. Add new entries under a fresh `Unreleased` section before publishing a future release.
 
+## v2.2.0-rc.1 (unpublished release candidate)
+
+- Combined rooms now accept a complete mean when a template reports its sensor count as text. An incomplete helper or a mismatched count still withholds the full-room average.
+- HI reports a saved backup separately from any cleanup warning. Guidance retries temporary observer and MQTT failures, checks opening positions before naming the first window and counts only the rooms affected by a temperature hold. The controller packager and admin release check now recognise the RC1 version.
+- Mobile and Tablet advance to revision 66 with stamp schema 1 and generator contract 1. Re-export all three guidance cards for dialog inactivity, disconnect handling, pause feedback and prompt withdrawal when the active alert changes. [Updating and rollback](docs/releases/v2.2.0-rc.1.md#updating-and-rollback)
+
+## v2.2.0-beta.6 — V2.2 Beta 6 (earlier unpublished candidate)
+
+- Revision 65 keeps badge names, guidance and control labels readable on the dark HI card in both Home Assistant themes.
+- The four top-row summaries show the active humidity target, explain the condensation and mould estimates, and express seven-day drift in percentage points. The full and graph-only guidance panels have centred close icons.
+- Revision 64 names the open window or exterior door in the closing headline. The next line gives the reason. Long names and reasons support manual scrolling. The compact card is named **HI Ventilation Guidance**. Its logo opens the graph and its body opens the full guidance panel.
+- Revision 63 puts the opening action first beneath an active moisture alert. An open window or exterior door shows a reminder to recheck humidity before closing it. The reason field carries the humidity reading.
+- Revision 62 marks the room with a confirmed moisture alert in the ventilation panel. Other rooms keep their own window advice and temperature limits. The red logo keeps the alert in view.
+- Revision 61 lets you swipe the warming or cooling estimate at your own pace on Mobile, Tablet and the mini-card. A tap on the mini-card estimate opens the full guidance.
+- Revision 60 keeps warming and cooling estimates on one line. A long estimate scrolls automatically, pausing at each end. The full sentence is also available in the Whole house details.
+- Revision 59 shows where warming or cooling within the comfort band could improve humidity when cold or heat limits venting. The logo considers warming within 0.4 °C of the lower temperature target and cooling within 0.3 °C of the upper target. The supporting lines wrap on narrow screens.
+- Revision 58 shows the majority room response on Mobile, Tablet and the ventilation mini-card. A confirmed opening that needs closing takes precedence. Rooms with a different opening opportunity keep their own advice.
+- Revision 56 acknowledges reported open windows and exterior doors. Qualified room observations can suggest one additional closed window after 30 minutes with the same openings.
+- Routine changes in room humidity count towards the trend as HI updates its air control decision. Window advice resumes once HI confirms the decision.
+- When an open window or exterior door can help dry a room near or below its minimum temperature, HI allows a larger outdoor temperature difference before suggesting closure. The closing threshold is more than 4 °C colder, rising to more than 8 °C colder when room humidity is more than 2.5 percentage points above its upper target.
+- Revision 57 names the source beside the indoor readings when part of a combined room qualifies. Open-plan areas use their configured means when all members qualify together. A member with a complete temperature and humidity pair can provide window advice while other members wait for readings. The configured sensor inventory now expands beneath the sensor settings actions. [Beta 6 notes](docs/releases/v2.2.0-beta.6.md)
+
+## v2.2.0-beta.5 — V2.2 Beta 5 (unpublished candidate)
+
+- HI holds ordinary window advice when outdoors is more than 3 °C colder or more than 2 °C warmer and venting could worsen temperature within 0.5 °C of the corresponding limit or beyond it. A confirmed moisture alert can still advise brief venting and flag the temperature risk. The in-range dry warning applies within three percentage points of the lower humidity target when incoming air would be below that target.
+- Ventilation settings show room coverage. A routine save retains room exclusions, system effort displays and indoor sensor approvals.
+- Each room can have multiple named windows or exterior doors. HI can suggest closing an opening when Home Assistant reports it open and the room’s qualified advice is adverse, including after restart or reconnection. Existing mappings work without a reporting checkbox. An uncertain position withdraws the suggestion.
+- Setup and Settings check enabled presence conditions. Setup keeps invalid custom bounds visible for correction and offers a working Back route for humidity-only sensor mappings.
+- Mobile and Tablet advance to revision 55. Re-export the mini-card for the same room detail. [Beta 5 notes](docs/releases/v2.2.0-beta.5.md)
+
+## v2.2.0-beta.4 — V2.2 Beta 4 (unpublished candidate)
+
+- The logo names rooms that could benefit from venting and rooms where it is best avoided. Whole house shows each room’s temperature, humidity and ventilation advice, including missing and last-reported readings.
+- Tap a room name to open its sample evidence. Stale or misaligned readings show the age or spread at the last check using that room’s timing source.
+- Ventilation advice flags when outdoor air could cool an already cold room or warm an already warm one. Room options lead with the warming and cooling conclusion within the configured temperature comfort band.
+- During a moisture alert, room details show whether venting could help or which readings HI is waiting for. Revision 53 uses **Window ventilation advised** when room humidity could benefit. The equipment reason identifies the response HI selected. Re-export the standalone mini-card to pick up the shared guidance panel. [Beta 4 notes](docs/releases/v2.2.0-beta.4.md)
+
+- Revision 54 gives the narrow-phone headline more space. HI holds ordinary window recommendations when outdoors is more than 3 °C colder and the room is at or below its upper temperature target. Corrective advice for a confirmed moisture alert is exempt from that temperature rule. Each room’s four readings may span up to 10 minutes and must still be no more than 15 minutes old.
+
+## v2.2.0-beta.3 — V2.2 Beta 3 (unpublished candidate)
+
+- Raise the winter humidity target from 45–55% to 49–60% RH for both automatic winter selection and the Winter preset. Humidity danger starts at 68% RH in every season. Custom thresholds still follow the selected band.
+
+- Revision 48 uses the main ALERT chip’s red for the HI logo on Mobile, Tablet and the mini-card.
+
+- Revision 47 fits the expanded mini-card title bar to the panel’s rounded edges and keeps it in place while scrolling on a phone.
+
+- Revision 46 lights the centre ring when the indoor bubble is within both target bands. The temperature and humidity ranges stay beneath the graph.
+
+- Revision 45 shows the last-reported outdoor reading with a solid grey ring. It turns amber when the outdoor pair qualifies.
+
+- Revision 44 brings HI’s slate, sky-blue and warm highlights into the Mobile and Tablet guidance panels. Subtle shading gives the round graph depth in both the full and compact views. The standalone mini-card keeps its own palette. [Beta 3 notes](docs/releases/v2.2.0-beta.3.md)
+
+- Show the second logo line only when it adds guidance. Revision 43 lets the humidity target sit directly below an ordinary alert.
+
+- Fit the full guidance panel and compact target graph inside phone safe areas. Revision 42 keeps the close control reachable in portrait and landscape.
+
+- Add automatic **Based on value changes** timing. HI can compare a room and outdoors without a bridge extension when all four values change within the last 15 minutes and within five minutes of one another. Mobile, Tablet and mini exports show the timing source in revision 41.
+
+- Show available outdoor temperature and humidity on the round graph for Mobile,
+  Tablet and the ventilation mini-card. A dimmed ring labelled **Last reported**
+  distinguishes an outdoor pair that is still awaiting qualification. Mobile and
+  Tablet exports advance to revision 38.
+
+- Select one clock automatically for each room. HI prefers four physical sample
+  times and otherwise checks four verified measurement reports received by Home
+  Assistant. Revision 39 shows which clock each room uses. Each of the
+  four reports must be at most 15 minutes old and within five minutes of the
+  others. Revision 40 uses the reported values directly for airing estimates.
+  Sensor accuracy specifications are no longer required. [Setup and supported sources](docs/ventilation-guidance.md#automatic-timing-for-each-room)
+
+## v2.2.0-beta.2 — V2.2 Beta 2 (unpublished candidate)
+
+- Keep qualified window advice available alongside normal extraction and in Manual
+  and Alert-only. During a moisture alert, show a helpful drying opportunity in
+  the affected room when the measurements support it. Active alerts own the red logo.
+- Hold the logo on Mobile, Tablet or the ventilation mini-card to pause or resume
+  advice across the installation. A paused logo turns pink-purple when alerts clear.
+- Advance Mobile and Tablet to revision 37. Qualified rooms can supply the logo
+  colour during incomplete house coverage. Inset the graph markers and return
+  from guidance settings without requiring another indoor sensor.
+  [Beta 2 notes and compatibility](docs/releases/v2.2.0-beta.2.md)
+
+## v2.2.0-beta.1 — Earlier unpublished candidate
+
+- Add optional window advice for existing HI rooms using a configured outdoor
+  temperature and humidity pair. Each comparison needs four physical readings
+  up to 15 minutes old and within five minutes of each other.
+- Keep qualified room advice available in Manual and Alert-only. Priority alerts
+  take precedence. Whole-house advice requires every configured room to qualify.
+- Advance Mobile and Tablet to revision 34. Narrow cards keep the logo headline,
+  reading detail and humidity target on three lines. The ventilation panel includes a
+  compact indoor-target graph, 24-hour house and outdoor history, and optional
+  system effort. [Beta notes and compatibility](docs/releases/v2.2.0-beta.1.md)
+
 ## v2.1.3 — Published Stable (2026-11-24)
 
 **Air Quality in Focus** advances Mobile and Tablet to revision 27. Both cards keep

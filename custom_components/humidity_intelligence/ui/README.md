@@ -1,5 +1,13 @@
 # Humidity Intelligence V2 UI
 
+V2.2 RC1 uses Mobile and Tablet revision **66**, with stamp schema
+**1** and generator contract **1**. The logo shows **Target humidity** with the profile and percentage range. The second logo line appears when there is a useful detail to show. The logo reflects active alerts
+and the majority response across included rooms. A confirmed opening that needs closing takes precedence. An optional single line shows where warming or cooling could help during a temperature hold. Swipe sideways to read long estimates, and the Whole house details show the complete sentence. To update saved cards at revision 65 or earlier,
+refresh the mappings, export each layout and replace the complete saved card.
+When guidance is enabled, the **HI Ventilation Guidance** compact card (`ventilation_mini`) shares the same pause
+and alert messages. Re-export the compact card to pick up the updated dialogs. Its logo opens the compact graph and its body opens full guidance.
+See [Ventilation guidance](../../../docs/ventilation-guidance.md).
+
 Both v2.1.3 layouts use revision **27**, stamp schema **1** and generator
 contract **1**. Revision 26 and earlier require fresh exports and complete
 saved-card replacement. VOC index chips verify the owning entry in feed schema 2.
@@ -285,8 +293,8 @@ Temperature chips:
 - show room slope chips only for configured temperature slope sources or provided slope sensors
 - resolve calculated slope chips through diagnostics/backend slope mapping so Home Assistant registry-assigned entity IDs stay truthful
 
-Current humidity context uses backend target and high-risk bounds. The beta.12 autumn
-default is inclusive 50–60%: above 60% is above target, and 64% or higher is high risk.
+Current humidity context uses backend target and high-risk bounds. The autumn
+band is inclusive 50–60% RH. All four seasonal profiles reach high risk at 68% RH.
 Custom profiles retain their existing derivation; a custom 50–60% band gives 67.5%
 high risk. These profile boundaries are not universal safe cutoffs.
 Missing or invalid high-risk bounds leave the affected humidity context neutral.

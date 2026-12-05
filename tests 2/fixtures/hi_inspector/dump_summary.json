@@ -130,10 +130,10 @@
         "active_season": "Winter",
         "custom_target_high": null,
         "custom_target_low": null,
-        "high_risk": 62.0,
+        "high_risk": 68.0,
         "mode": "winter",
-        "target_high": 55.0,
-        "target_low": 45.0
+        "target_high": 60.0,
+        "target_low": 49.0
       },
       "temperature_comfort": {
         "active_label": "Custom",

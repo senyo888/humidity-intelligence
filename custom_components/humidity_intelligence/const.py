@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 DOMAIN: str = "humidity_intelligence"
+AIRING_ADVICE_PAUSED = "airing_advice_paused"
 
 # Version of the config entry data schema. Increment when migrating structure.
 CONF_VERSION: int = 1

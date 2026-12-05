@@ -790,11 +790,11 @@ cards:
         let comfort = 'Comfort: —';
         if (!isNaN(h) && !isNaN(low) && !isNaN(high)) {
           if (h < low) {
-            comfort = 'Comfort: A bit dry — humidify / reduce extraction.';
+            comfort = 'Comfort: Indoor humidity is below target.';
           } else if (h <= high) {
             comfort = 'Comfort: In the sweet spot — keep steady.';
           } else {
-            comfort = 'Comfort: High — ventilate / extract for 10–20 min.';
+            comfort = 'Comfort: Indoor humidity is above target.';
           }
         }
 

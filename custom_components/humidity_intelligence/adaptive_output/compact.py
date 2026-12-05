@@ -91,7 +91,7 @@ def _build(payload):
     if runtime.get('air_control_manual_override') == 'on':
         context.append('Manual control is active.')
     if runtime.get('air_control_enabled') == 'off':
-        context.append('Automatic air control is disabled.')
+        context.append('Automated air control is disabled.')
     if payload.get('runtime_context_complete') is False:
         context.append('HI control or isolation context is incomplete.')
     isolation = {kind: sum(row.get('isolation', {}).get('state') == kind for row in records)

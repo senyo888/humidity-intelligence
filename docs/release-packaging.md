@@ -39,8 +39,8 @@ It rejects missing required files, links, unsafe or ambiguous names, wrong metad
 and oversized packages. Both ZIP and expanded content must fit a 16 MiB budget,
 leaving headroom below Marketplace's 100 MiB limit. Fixed timestamps, sorted names,
 regular-file permissions and uncompressed ZIP entries make output reproducible
-without depending on a compression-library version. The current component is about
-2.3 MiB. This is an install ZIP, not an enclosing directory or the GitHub source ZIP.
+without depending on a compression-library version. The build summary gives the exact archive and
+expanded sizes for each candidate. This is an install ZIP, not an enclosing directory or the GitHub source ZIP.
 
 For a reviewed, committed candidate:
 

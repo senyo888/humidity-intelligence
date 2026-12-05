@@ -19,7 +19,7 @@ from .helpers.stability import stability_diagnostics_payload
 from .helpers.air_quality import aq_source_summary
 from .helpers.voc_index import source_counts
 from .helpers.update_observation import support_update_observation, update_observation
-from .const import CONF_SHOW_OUTPUT_ENTITY_DETAILS, DEFAULT_SHOW_OUTPUT_ENTITY_DETAILS, DOMAIN
+from .const import AIRING_ADVICE_PAUSED, CONF_SHOW_OUTPUT_ENTITY_DETAILS, DEFAULT_SHOW_OUTPUT_ENTITY_DETAILS, DOMAIN
 from .helpers.cleanup import (
     RELEASE_CHECK_CARD_BASE,
     build_generated_card_filename,
@@ -77,12 +77,13 @@ SERVICE_CREATE_DASHBOARD = "create_dashboard"
 SERVICE_VIEW_CARDS = "view_cards"
 SERVICE_PURGE_FILES = "purge_files"
 SERVICE_PAUSE_CONTROL = "pause_control"
+SERVICE_SET_AIRING_PAUSE = "set_airing_advice_paused"
 SERVICE_RESUME_CONTROL = "resume_control"
 SERVICE_CREATE_LOCAL_BACKUP = "create_local_backup"
 SERVICE_LIST_SAVED_VERSIONS = "list_saved_versions"
 _FLASH_LIGHT_LOCKS_KEY = "_flash_light_locks"
 
-_ALLOWED_LAYOUTS = {"v2_mobile", "v2_tablet", "v1_mobile", "view_cards_button"}
+_ALLOWED_LAYOUTS = {"v2_mobile", "v2_tablet", "ventilation_mini", "v1_mobile", "view_cards_button"}
 _ALLOWED_VISUAL_POWER_DOMAINS = {"light", "switch"}
 _GENERATED_CARD_ENTITY_DOMAINS = (
     "alarm_control_panel",
@@ -129,7 +130,7 @@ _SAFE_FILENAME_RE = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
 _OWNED_REPORT_FILENAME_PREFIX = "humidity_intelligence_"
 _OWNED_REPORT_FILENAME_SUFFIX = ".json"
 _RELEASE_CHECK_MANIFEST_VERSION_RE = re.compile(
-    r"^2\.(?:0\.(?:5|(?:[6-9]|1[0-2])(?:-(?:beta|rc)\.[1-9]\d*)?)|1\.[012](?:-(?:beta|rc)\.[1-9]\d*)?|1\.3(?:-(?:beta|rc)\.1)?)$"
+    r"^2\.(?:0\.(?:5|(?:[6-9]|1[0-2])(?:-(?:beta|rc)\.[1-9]\d*)?)|1\.[012](?:-(?:beta|rc)\.[1-9]\d*)?|1\.3(?:-(?:beta|rc)\.1)?|2\.0-(?:beta\.[1-6]|rc\.1))$"
 )
 _SENSITIVE_ATTR_EXACT = {
     "access_token",
@@ -446,6 +447,34 @@ async def async_flash_lights_for_alert(
 async def async_register_services(hass: HomeAssistant) -> None:
     """Register services for the integration."""
     lifecycle = lifecycle_for(hass)
+
+    async def set_airing_pause(call: ServiceCall) -> None:
+        from homeassistant.auth.permissions.const import POLICY_CONTROL
+        from homeassistant.helpers import entity_registry as er
+        from .ui.revision import revision_metadata
+
+        entity_id = call.data["entity_id"]
+        user_id = call.context.user_id
+        user = await hass.auth.async_get_user(user_id) if user_id else None
+        if not user or not user.permissions.check_entity(entity_id, POLICY_CONTROL):
+            raise HomeAssistantError("A signed-in user with permission to control ventilation advice for this installation is required.")
+        record = er.async_get(hass).async_get(entity_id)
+        if (not record or record.domain != "sensor" or record.disabled_by or record.platform != DOMAIN or not record.config_entry_id
+                or record.unique_id != f"hi_{record.config_entry_id}_ventilation_guidance"
+                or call.data["binding"] != revision_metadata(record.config_entry_id)["entry"]):
+            raise HomeAssistantError("Select this entry’s current ventilation guidance sensor.")
+        entry = hass.config_entries.async_get_entry(record.config_entry_id)
+        refresh = hass.data.get(DOMAIN, {}).get(record.config_entry_id, {}).get("ventilation_guidance_evaluated")
+        if not entry or not callable(refresh) or not entry.options.get("ventilation_guidance", entry.data.get("ventilation_guidance")):
+            raise HomeAssistantError("Ventilation guidance is unavailable.")
+        paused = call.data["paused"]
+        if entry.data.get(AIRING_ADVICE_PAUSED, False) is not paused:
+            hass.config_entries.async_update_entry(entry, data={**entry.data, AIRING_ADVICE_PAUSED: paused})
+        refresh()
+
+    hass.services.async_register(DOMAIN, SERVICE_SET_AIRING_PAUSE, set_airing_pause, schema=vol.Schema({
+        vol.Required("entity_id"): cv.entity_id, vol.Required("binding"): str, vol.Required("paused"): bool,
+    }))
 
     async def handle_flash(call: ServiceCall) -> None:
         generation = lifecycle.generation
@@ -1047,6 +1076,8 @@ async def async_unregister_services(hass: HomeAssistant) -> None:
         hass.services.async_remove(DOMAIN, SERVICE_PURGE_FILES)
     if hass.services.has_service(DOMAIN, SERVICE_PAUSE_CONTROL):
         hass.services.async_remove(DOMAIN, SERVICE_PAUSE_CONTROL)
+    if hass.services.has_service(DOMAIN, SERVICE_SET_AIRING_PAUSE):
+        hass.services.async_remove(DOMAIN, SERVICE_SET_AIRING_PAUSE)
     if hass.services.has_service(DOMAIN, SERVICE_RESUME_CONTROL):
         hass.services.async_remove(DOMAIN, SERVICE_RESUME_CONTROL)
     if hass.services.has_service(DOMAIN, SERVICE_CREATE_LOCAL_BACKUP):
@@ -1168,6 +1199,7 @@ def _support_safe_diagnostics_summary(summary: dict) -> dict:
     )
     return {
         "aq_inputs": summary.get("aq_inputs", {}),
+        **({"ventilation_guidance": summary["ventilation_guidance"]} if "ventilation_guidance" in summary else {}),
         "voc_index_sources": summary.get("voc_index_sources", {}),
         "update_observation": support_update_observation(summary.get("update_observation", {})),
         "runtime_control": {
@@ -1416,6 +1448,8 @@ def _build_diagnostics_summary(
 
     summary = {
         "aq_inputs": aq_inputs,
+        **({"ventilation_guidance": runtime_data["ventilation_guidance_summary"]}
+           if "ventilation_guidance_summary" in runtime_data else {}),
         "voc_index_sources": source_counts(hass, effective.get("voc_index_sources")),
         "update_observation": update_observation(hass),
         "runtime_control": runtime_control_summary(runtime_data),
@@ -1517,6 +1551,8 @@ def _build_v205_release_check_entry_report(
     )
 
     required_layouts = {"v2_mobile", "v2_tablet", "v1_mobile", "view_cards_button"}
+    if effective.get("ventilation_guidance"):
+        required_layouts.add("ventilation_mini")
     cached_layouts = set(cards)
     missing_layouts = sorted(required_layouts - cached_layouts)
     _add_check(
@@ -1710,11 +1746,11 @@ def _release_check_manifest_status(manifest_version: Optional[str]) -> Tuple[str
     if manifest_version and _RELEASE_CHECK_MANIFEST_VERSION_RE.fullmatch(manifest_version):
         return (
             "pass",
-            f"Manifest version {version} matches the release-check contract for the v2.0.5-v2.0.12 and v2.1.0-v2.1.2 lines, plus v2.1.3-beta.1, v2.1.3-rc.1 and v2.1.3.",
+            f"Manifest version {version} matches the release-check contract for the v2.0.5-v2.0.12 and v2.1.0-v2.1.2 lines, plus v2.1.3-beta.1, v2.1.3-rc.1, v2.1.3, v2.2.0-beta.1, v2.2.0-beta.2, v2.2.0-beta.3, v2.2.0-beta.4, v2.2.0-beta.5, v2.2.0-beta.6 and v2.2.0-rc.1.",
         )
     return (
         "fail",
-        f"Manifest version {version} is outside the accepted range. Expected v2.0.5, a v2.0.6-v2.0.12 beta/rc/stable version, v2.1.0-v2.1.2 beta/rc/stable, v2.1.3-beta.1, v2.1.3-rc.1 or v2.1.3.",
+        f"Manifest version {version} is outside the accepted range. Expected v2.0.5, a v2.0.6-v2.0.12 beta/rc/stable version, v2.1.0-v2.1.2 beta/rc/stable, v2.1.3-beta.1, v2.1.3-rc.1, v2.1.3, v2.2.0-beta.1, v2.2.0-beta.2, v2.2.0-beta.3, v2.2.0-beta.4, v2.2.0-beta.5, v2.2.0-beta.6 or v2.2.0-rc.1.",
     )
 
 
@@ -2130,6 +2166,12 @@ async def _notify_local_version_result(hass: HomeAssistant, title: str, message:
     )
 
 
+def _local_retention_note(result: dict) -> str:
+    warnings = result.get("retention_warnings") or []
+    messages = " ".join(dict.fromkeys(warning["message"] for warning in warnings))
+    return f"Retention incomplete. {messages}\n\n" if messages else ""
+
+
 def _format_local_backup_created_message(result: dict) -> str:
     deleted = result.get("deleted_snapshots") or []
     return (
@@ -2138,8 +2180,9 @@ def _format_local_backup_created_message(result: dict) -> str:
         f"Manifest version: `{result.get('manifest_version')}`\n"
         f"Files: `{result.get('file_count')}`\n"
         f"Bytes: `{result.get('total_bytes')}`\n"
-        f"Retained snapshots: `{result.get('retained_count')}`\n"
+        f"Retained snapshots confirmed by scan: `{result.get('retained_count')}`\n"
         f"Deleted by retention: `{len(deleted)}`\n\n"
+        f"{_local_retention_note(result)}"
         "This is not a Home Assistant backup and does not change running code until Home Assistant is restarted."
     )
 
@@ -2156,6 +2199,7 @@ def _format_local_versions_list_message(result: dict) -> str:
         f"Latest snapshot: `{latest_id}`\n"
         f"Latest version: `{latest_version}`\n"
         f"Total bytes: `{result.get('total_size', 0)}`\n\n"
+        f"{_local_retention_note(result)}"
         "This is not a Home Assistant backup and does not change running code."
     )
 
