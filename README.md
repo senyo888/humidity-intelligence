@@ -86,7 +86,7 @@ On Mobile and Tablet, enabling guidance replaces the old **Current Air Control**
 
 Gold suggests opening a window. Teal acknowledges an opening in use. Rust advises holding off or considering a named opening for closure. Blue means humidity is on target in all or most included rooms. Grey asks you to check the readings or individual rooms. An alert takes the logo red. Hold the logo to pause advice across the cards, shown in pink-purple once any active alert clears. [How HI chooses the headline](docs/ventilation-guidance.md#reading-the-dashboard)
 
-### Standalone HI Ventilation Guidance card
+## Standalone HI Ventilation Guidance card
 
 <p align="center"><img src="assets/ui/v2.2/standalone.png" width="460" alt="The standalone card shows a blue logo, the house verdict, a room that could benefit from venting, and indoor and outdoor readings."></p>
 
