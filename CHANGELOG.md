@@ -6,7 +6,7 @@ All notable changes to Humidity Intelligence will be documented in this file.
 
 This project follows a practical changelog format for Home Assistant and HACS users. Add new entries under a fresh `Unreleased` section before publishing a future release.
 
-## v2.2.0 — Ventilation Guidance (Stable release preparation)
+## v2.2.0 — Published Stable (2026-12-06)
 
 - Optional room and whole-house guidance compares indoor and outdoor air for window and exterior-door advice, alongside HI’s automated equipment response. The indoor target graph, guidance history and standalone card use the same room evidence.
 - Stable uses the final RC1 card exports. Mobile and Tablet retain revision 66, stamp schema 1 and generator contract 1. Existing settings carry forward. [Upgrade and rollback](docs/releases/v2.2.0.md#updating-and-rollback)

@@ -12,7 +12,7 @@ Check phone, tablet and desktop layouts, image links and keyboard disclosures. I
 
 The homepage uses the positioning “Humidity and Air Quality Control for Home
 Assistant”. Page titles, descriptions and social previews describe the same scope;
-the homepage introduces the upcoming version alongside the published Stable release.
+the homepage links the current Stable release to its installation and card upgrade instructions.
 
 Three static guides under `site/guides/` explain coordinated control, condensation
 and mould-risk context, and Stability Score. They are introductory explanations

@@ -8,13 +8,13 @@
 
 [![Latest Release](https://img.shields.io/github/v/release/senyo888/Humidity-Intelligence?display_name=tag&sort=semver)](https://github.com/senyo888/Humidity-Intelligence/releases)
 [![Project Site](https://img.shields.io/badge/Project%20Site-GitHub%20Pages-5aa8d6)](https://senyo888.github.io/humidity-intelligence/)
-[![HACS — Available in HACS](https://img.shields.io/badge/HACS-Available%20in%20HACS-41BDF5?logo=home-assistant&logoColor=white)](https://my.home-assistant.io/redirect/hacs_repository/?owner=senyo888&repository=humidity-intelligence&category=integration)
+[![Available in Marketplace](https://img.shields.io/badge/Available%20in-Marketplace-41BDF5?logo=home-assistant&logoColor=white)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=senyo888&repository=humidity-intelligence&category=integration)
 [![Manifest Version](https://img.shields.io/badge/dynamic/json?label=Manifest%20Version&query=%24.version&url=https%3A%2F%2Fraw.githubusercontent.com%2Fsenyo888%2FHumidity-Intelligence%2Fmain%2Fcustom_components%2Fhumidity_intelligence%2Fmanifest.json&color=blue)](https://github.com/senyo888/Humidity-Intelligence/blob/main/custom_components/humidity_intelligence/manifest.json)
 [![License](https://img.shields.io/github/license/senyo888/Humidity-Intelligence)](LICENSE)
 [![Sponsor](https://img.shields.io/badge/Sponsor-GitHub%20Sponsors-ea4aaa?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/senyo888)
 [![Star Humidity Intelligence](https://img.shields.io/badge/Star%20%2F%20Support-Humidity%20Intelligence-2ea44f?logo=github&logoColor=white)](https://github.com/senyo888/humidity-intelligence)
 
-**v2.2 · Ventilation Guidance.** Would opening a window help a humid room, or just make it colder? HI compares the air on both sides and explains what could help. The v2.2.0 source is ready for release review. The published Stable package is v2.1.3. [What changes on the dashboard](#ventilation-guidance)
+**v2.2 · Ventilation Guidance.** Would opening a window help a humid room, or just make it colder? HI compares the air on both sides and explains what could help. [v2.2.0 is the current Stable release](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.2.0). [What changes on the dashboard](#ventilation-guidance)
 
 ## Contents
 
@@ -62,12 +62,7 @@ It gives you:
 - native Home Assistant diagnostics for support and triage
 - services for dashboard export, self-check, diagnostics, pause/resume, and release validation
 
-For v2.1.3, back up your package, settings and saved cards. Install the complete update and
-restart Home Assistant. Refresh the HI mappings and re-export each V2 layout you use.
-Mobile and Tablet both use **revision 27**. For each saved card at **revision 26 or earlier**,
-replace its entire Manual-card YAML with the new export. Restarting clears in-memory
-Stability history. [Updating and rollback](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.1.3#updating-and-rollback)
-[Moving to v2.2.0 and revision 66](docs/releases/v2.2.0.md#updating-and-rollback)
+For v2.2.0, back up your package, settings and saved cards. Install the complete update and restart Home Assistant. Refresh the HI mappings, then re-export each older layout you use. Mobile and Tablet use **revision 66**. At **revision 65 or earlier**, replace the entire Manual-card YAML with the new export. Replace older standalone cards too. You can keep all three final RC1 exports. [Updating and rollback](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.2.0#updating-and-rollback)
 
 Check [GitHub Releases](https://github.com/senyo888/humidity-intelligence/releases/latest)
 for publication status and confirm the version offered by Marketplace or HACS
@@ -478,17 +473,6 @@ must be reviewable from tracked repository files.
 
 V2.2.0 uses **revision 66** for Mobile and Tablet, superseding 1–65. For older layouts, run `refresh_ui`, export each one you use with `view_cards` or `dump_cards`, and replace the complete saved card. The final RC1 exports, including its compact HI Ventilation Guidance card, remain compatible. [Card compatibility and rollback](docs/releases/v2.2.0.md#updating-and-rollback)
 
-**[v2.1.3 — Air Quality in Focus](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.1.3)** was published on 24 November 2026.
-Mobile and Tablet can display each monitor’s VOC index alongside the house concentration
-averages. Air-quality details show when the readings were captured, and history keeps
-your place as new readings arrive.
-
-Both layouts use **revision 27**. After installing the complete package and restarting
-Home Assistant, run `refresh_ui` to refresh the mappings. Re-export each layout you
-use with `view_cards` or `dump_cards`. If a saved Mobile or Tablet card is at
-**revision 26 or earlier**, replace its entire Manual-card YAML with the new export.
-This includes cards saved from the final release candidate. [Upgrade and rollback guide](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.1.3#updating-and-rollback)
-
 ---
 
 ## Installation
@@ -499,7 +483,7 @@ For v2.2.0, see the [upgrade steps for your saved cards](docs/releases/v2.2.0.md
 
 Requires Home Assistant **2026.5.1** or newer.
 
-Select **[v2.1.3](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.1.3)** when your package manager offers it.
+Select **[v2.2.0](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.2.0)** when your package manager offers it.
 For earlier download limitations, see
 [exact-tag recovery](docs/release-packaging.md#earlier-versions-and-current-evidence-limits)
 if you need an older package.
@@ -510,7 +494,11 @@ open its setup flow directly. On earlier supported versions, open **HACS →
 Integrations**, select the intended version, download HI, restart, and add it through
 **Settings → Devices & services**. Updates require a full restart.
 
-[![Open Humidity Intelligence in Marketplace or HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=senyo888&repository=humidity-intelligence&category=integration)
+<!-- ha-marketplace:exclude-start -->
+[![Open Humidity Intelligence in Home Assistant Marketplace](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=senyo888&repository=humidity-intelligence&category=integration)
+
+[Open in HACS on earlier supported versions](https://my.home-assistant.io/redirect/hacs_repository/?owner=senyo888&repository=humidity-intelligence&category=integration)
+<!-- ha-marketplace:exclude-end -->
 
 The button opens the repository page; it does not install automatically. See the
 [older-version installation limits](docs/release-packaging.md#earlier-versions-and-current-evidence-limits)
@@ -799,15 +787,26 @@ CO emergency pressure. Details are in
 
 ## Release Notes
 
-### v2.2.0 — Ventilation Guidance (Stable release preparation)
+### v2.2.0 — Ventilation Guidance (Current Stable)
+
+Published 6 December 2026. [Release and downloads](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.2.0).
 
 ![Humidity Intelligence v2.2 Ventilation Guidance release illustration](assets/release_banner/v2.2_ventilation-guidance.jpg)
 
-The optional **HI Ventilation Guidance** card shows room and outdoor conditions at a glance. Tap its logo for the humidity target graph or its body for room details and history. Mapped windows and exterior doors help HI explain when to keep venting or consider closing. Final RC1 cards remain compatible. [What’s new, card upgrades and rollback](docs/releases/v2.2.0.md)
+The optional **HI Ventilation Guidance** card shows room and outdoor conditions at a glance. Tap its logo for the humidity target graph or its body for room details and history. Mapped windows and exterior doors help HI explain when to keep venting or consider closing. Final RC1 cards remain compatible. Upgrading from v2.1.3? Refresh the HI mappings and re-export each layout you use. Replace the complete saved card at revision 65 or earlier. [What’s new, card upgrades and rollback](docs/releases/v2.2.0.md)
+
+<!-- Current Stable is expanded. Earlier releases and candidates remain
+under Previous Releases; CHANGELOG.md retains the complete detailed history. -->
+<details>
+<summary>Previous Releases</summary>
+
+### v2.2.0-rc.1 (Earlier unpublished candidate)
+
+RC1 introduced revision 66 and corrected combined-room readings and backup reporting. [RC1 notes](docs/releases/v2.2.0-rc.1.md)
 
 <a id="v213--air-quality-in-focus-stable-release-preparation"></a>
 
-### v2.1.3 — Air Quality in Focus (Current Stable)
+### v2.1.3 — Air Quality in Focus (Previous Stable)
 
 Published 24 November 2026. [Release and downloads](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.1.3).
 
@@ -822,15 +821,6 @@ an AQ lane with a missing threshold, Settings asks you to confirm it.
 Both layouts use **revision 27**. After upgrading, re-export and replace saved Mobile
 and Tablet cards at **revision 26 or earlier**, including cards from the final RC.
 [Release notes and upgrade guidance](docs/releases/v2.1.3.md)
-
-<!-- Current Stable is expanded. Earlier releases and candidates remain
-under Previous Releases; CHANGELOG.md retains the complete detailed history. -->
-<details>
-<summary>Previous Releases</summary>
-
-### v2.2.0-rc.1 (Earlier unpublished candidate)
-
-RC1 introduced revision 66 and corrected combined-room readings and backup reporting. [RC1 notes](docs/releases/v2.2.0-rc.1.md)
 
 ### v2.2.0-beta.6 — V2.2 Beta 6 (Earlier unpublished candidate)
 
@@ -1041,7 +1031,7 @@ This candidate was not published as a beta or made available through HACS.
 
 Earlier candidate entries retain their original preparation and validation scope.
 References to the published Stable at those checkpoints are historical; see
-[v2.1.3](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.1.3) for the current Stable release.
+[v2.2.0](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.2.0) for the current Stable release.
 
 <a id="v2012-maintenance-candidate-not-published"></a>
 
