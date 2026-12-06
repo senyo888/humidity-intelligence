@@ -3982,6 +3982,7 @@ def test_v21_publication_preserves_stable_and_candidate_history():
     notes = readme.split("## Release Notes", 1)[1].split("<details>", 1)[0]
     changelog = (ROOT / "CHANGELOG.md").read_text()
     governance = (ROOT / "docs/release-governance.md").read_text()
+    assert "Published 6 December 2026" in notes
     assert "Published 24 November 2026" in readme
     assert "releases/tag/v2.2.0" in notes
     assert "published 8 November 2026" in readme
