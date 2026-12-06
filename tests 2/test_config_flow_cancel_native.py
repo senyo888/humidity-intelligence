@@ -99,6 +99,207 @@ class NativeCancelTests(unittest.IsolatedAsyncioTestCase):
         flow.hass = self.hass
         return flow
 
+    def outdoor_pair(self):
+        registry = entity_registry.async_get(self.hass)
+        return {role: registry.async_get_or_create('sensor', 'example', 'outside_' + role)
+                for role in ('temperature', 'humidity')}
+
+    async def test_presence_requires_an_entity_before_staging_gate_changes(self):
+        original = {'enabled': True, 'entities': ['person.example'], 'present_states': ['home']}
+        self.entry.data['presence_gate'] = copy.deepcopy(original)
+        for options in (False, True):
+            with self.subTest(options=options):
+                flow = self.flow(options)
+                step = flow.async_step_options_gates if options else flow.async_step_gates
+                staged = flow._options if options else flow._data
+                if not options:
+                    staged['presence_gate'] = copy.deepcopy(original)
+                before = copy.deepcopy(staged)
+                form = await step()
+                submission = form['data_schema']({
+                    'enable_presence_gate': True, 'presence_entities': [], 'alert_only_mode': True,
+                    'show_advanced_options': {'engine_interval_minutes': 3},
+                })
+                error = await step(submission)
+                self.assertEqual(error['errors'], {'presence_entities': 'presence_entities_required'})
+                self.assertEqual(staged, before)
+                self.assertEqual(self.entry.data['presence_gate'], original)
+                retry = error['data_schema']({'show_advanced_options': {}})
+                self.assertTrue(retry['enable_presence_gate'])
+                self.assertTrue(retry['alert_only_mode'])
+                self.assertEqual(retry['presence_entities'], [])
+                self.assertEqual(retry['show_advanced_options']['engine_interval_minutes'], 3)
+                retry = error['data_schema']({'presence_entities': ['person.example']})
+                self.assertNotIn('show_advanced_options', retry)
+                mapping = await step(retry)
+                self.assertEqual(mapping['step_id'], 'options_presence_states' if options else 'presence_states')
+                self.assertEqual(mapping['data_schema']({})['present_states'], ['home'])
+                self.assertEqual(staged['engine_interval_minutes'], 3)
+
+    async def test_setup_custom_ranges_keep_entered_values_until_the_pair_is_valid(self):
+        for mode, low, high, invalid, valid, error_key in (
+            ('target_profile', 'custom_target_low', 'custom_target_high', (55, 54), (48, 60), 'humidity_range_invalid'),
+            ('temperature_comfort_mode', 'temperature_comfort_custom_low', 'temperature_comfort_custom_high',
+             (22, 22), (19, 23), 'temperature_range_invalid'),
+        ):
+            with self.subTest(mode=mode):
+                flow = self.flow()
+                before = copy.deepcopy(flow._data)
+                form = await flow.async_step_gates()
+                error = await flow.async_step_gates(form['data_schema']({
+                    mode: 'custom', 'enable_time_gate': True, 'start_time': '08:30:00',
+                    'show_advanced_options': {low: invalid[0], high: invalid[1], 'engine_interval_minutes': 3},
+                }))
+                self.assertEqual(error['errors'], {'base': error_key})
+                self.assertEqual(flow._data, before)
+                self.assertFalse(error['data_schema'].schema['show_advanced_options'].options['collapsed'])
+                omitted = error['data_schema']({})
+                self.assertNotIn('show_advanced_options', omitted)
+                error = await flow.async_step_gates(omitted)
+                self.assertEqual(error['errors'], {'base': error_key})
+                self.assertEqual(flow._data, before)
+                retry = error['data_schema']({'show_advanced_options': {}})
+                advanced = retry['show_advanced_options']
+                self.assertEqual((advanced[low], advanced[high]), invalid)
+                self.assertEqual(advanced['engine_interval_minutes'], 3)
+                self.assertEqual(retry[mode], 'custom')
+                self.assertEqual(retry['start_time'], '08:30:00')
+                advanced.update({low: valid[0], high: valid[1]})
+                result = await flow.async_step_gates(retry)
+                self.assertEqual(result['step_id'], 'telemetry')
+                self.assertEqual((flow._data[low], flow._data[high]), valid)
+                self.assertEqual(flow._data['engine_interval_minutes'], 3)
+
+    async def test_setup_sensor_forward_and_zones_back_follow_temperature_inventory(self):
+        for with_temperature in (False, True):
+            with self.subTest(with_temperature=with_temperature):
+                flow = self.flow()
+                if with_temperature:
+                    flow._telemetry.append(dict(self.sensor, entity_id='sensor.example_temperature', sensor_type='temperature'))
+                sensors = await flow.async_step_telemetry()
+                choices = next(iter(sensors['data_schema'].schema.values())).config['options']
+                next_label = next(choice['label'] for choice in choices if choice['value'] == 'done')
+                self.assertEqual(next_label, 'Continue to temperature change settings' if with_temperature else 'Continue to zones')
+                next_page = await flow.async_step_telemetry({'action': 'done'})
+                if with_temperature:
+                    self.assertEqual(next_page['step_id'], 'slope')
+                    next_page = await flow.async_step_slope({'slope_mode': 'none'})
+                self.assertEqual(next_page['step_id'], 'zones')
+                back = next_page['menu_options'][-1]
+                self.assertEqual(back, 'zones_back' if with_temperature else 'telemetry')
+                self.assertEqual((await getattr(flow, 'async_step_' + back)())['step_id'],
+                                 'slope' if with_temperature else 'telemetry')
+
+    async def test_retired_clock_preferences_disappear_on_save(self):
+        from homeassistant import config_entries
+        sensors = self.outdoor_pair()
+        for legacy in (True, False):
+            with self.subTest(legacy=legacy):
+                station = {role: record.id for role, record in sensors.items()}
+                old = {**station, 'use_ha_report_times': legacy, 'system_effort_views': []}
+                entry = ConfigEntry(domain='humidity_intelligence', version=1, minor_version=1,
+                    title='Example HI', source='user', unique_id=None, discovery_keys=MappingProxyType({}),
+                    subentries_data=[], data={'telemetry': [self.sensor]}, options={'ventilation_guidance': old})
+                manager = self.hass.config_entries
+                manager._entries[entry.entry_id] = entry
+                with patch.object(config_entries, '_async_get_flow_handler', return_value=config_flow.HumidityIntelligenceConfigFlow):
+                    root = await manager.options.async_init(entry.entry_id)
+                post = partial(manager.options.async_configure, root['flow_id'])
+                await post({'next_step_id': 'options_sensors'})
+                form = await post({'action': 'ventilation_guidance'})
+                self.assertNotIn('use_ha_report_times', {str(k) for k in form['data_schema'].schema})
+                await post({role: record.entity_id for role, record in sensors.items()})
+                await post({'next_step_id': 'options_done'})
+                saved = entry.options['ventilation_guidance']
+                self.assertNotIn('use_ha_report_times', saved)
+                self.assertEqual(saved['system_effort_views'], [])
+                self.assertEqual(saved['temperature'], station['temperature'])
+
+    async def test_guidance_options_exit_and_save_without_adding_an_indoor_sensor(self):
+        from homeassistant import config_entries
+
+        sensors = self.outdoor_pair()
+        station = {role: record.entity_id for role, record in sensors.items()}
+        entry = ConfigEntry(domain='humidity_intelligence', version=1, minor_version=1,
+            title='Example HI', source='user', unique_id=None, discovery_keys=MappingProxyType({}),
+            subentries_data=[], data={'telemetry': [self.sensor]}, options={'custom_target_low': 48})
+        manager = self.hass.config_entries
+        manager._entries[entry.entry_id] = entry
+        for action in ('save', 'back', 'disable'):
+            with self.subTest(action=action):
+                before = dict(entry.options)
+                with patch.object(config_entries, '_async_get_flow_handler',
+                                  return_value=config_flow.HumidityIntelligenceConfigFlow):
+                    root = await manager.options.async_init(entry.entry_id)
+                post = partial(manager.options.async_configure, root['flow_id'])
+                await post({'next_step_id': 'options_sensors'})
+                await post({'action': 'ventilation_guidance'})
+                if action == 'save':
+                    invalid = await post({'temperature': station['temperature']})
+                    self.assertIn('humidity', invalid['errors'])
+                settings = await post(station if action == 'save' else {'action': action})
+                self.assertEqual(settings['step_id'], 'init')
+                self.assertIn('options_done', settings['menu_options'])
+                await post({'next_step_id': 'options_sensors'})
+                await post({'action': 'add'})
+                self.assertIn('entity_id', (await post({}))['errors'])
+                sensors_menu = await post({'action': 'back'})
+                self.assertEqual(sensors_menu['step_id'], 'options_telemetry')
+                settings = await post({})
+                self.assertEqual(settings['step_id'], 'init')
+                self.assertEqual(dict(entry.options), before)
+                self.assertEqual((await post({'next_step_id': 'options_done'}))['type'], 'create_entry')
+                guidance = entry.options['ventilation_guidance']
+                if action == 'save':
+                    self.assertNotIn('use_ha_report_times', guidance)
+                if action == 'disable':
+                    self.assertEqual(guidance, {})
+                else:
+                    self.assertEqual(guidance['temperature'], sensors['temperature'].id)
+                    self.assertEqual(guidance['humidity'], sensors['humidity'].id)
+                self.assertEqual(entry.options['custom_target_low'], 48)
+                self.assertEqual(entry.data['telemetry'], [self.sensor])
+                self.assertNotIn('telemetry', entry.options)
+
+    async def test_first_setup_keeps_guidance_until_first_sensor_and_final_save(self):
+        from homeassistant import config_entries
+
+        sensors = self.outdoor_pair()
+        station = {role: record.entity_id for role, record in sensors.items()}
+        manager = self.hass.config_entries
+        with patch.object(config_entries, '_async_get_flow_handler',
+                          return_value=config_flow.HumidityIntelligenceConfigFlow):
+            welcome = await manager.flow.async_init('humidity_intelligence', context={'source': 'user'})
+        post = partial(manager.flow.async_configure, welcome['flow_id'])
+        await post({})
+        await post({})
+        await post({'action': 'ventilation_guidance'})
+        picker = await post(station)
+        self.assertEqual(picker['step_id'], 'telemetry')
+        self.assertEqual(picker['data_schema']({})['action'], 'add')
+        await post({})
+        picker = await post({'action': 'back'})
+        self.assertEqual(picker['step_id'], 'telemetry')
+        await post({'action': 'add'})
+        picker = await post({'action': 'save', 'entity_id': self.sensor['entity_id'],
+                             'sensor_type': 'humidity', 'room': self.sensor['room']})
+        self.assertEqual(picker['data_schema']({})['action'], 'done')
+        await post({'action': 'ventilation_guidance'})
+        self.assertEqual((await post({}))['step_id'], 'telemetry')
+        self.assertEqual((await post({}))['step_id'], 'zones')
+        await post({'next_step_id': 'zones_done'})
+        await post({'next_step_id': 'humidifiers_done'})
+        await post({})
+        await post({'next_step_id': 'alerts_done'})
+        # Entry loading is outside the wizard. Keep the real HA entry creation.
+        with patch.object(manager, 'async_setup', return_value=True):
+            finished = await post({})
+        self.assertEqual(finished['type'], 'create_entry')
+        saved = finished['result'].data
+        self.assertEqual([row['entity_id'] for row in saved['telemetry']], [self.sensor['entity_id']])
+        for role, record in sensors.items():
+            self.assertEqual(saved['ventilation_guidance'][role], record.id)
+
     async def test_zone_thresholds_share_the_selected_zone_and_wait_for_final_save(self):
         from homeassistant import config_entries
 

@@ -1630,7 +1630,7 @@ async def _run_runtime_assertions(engine_mod) -> None:
     await engine_zone_alert._evaluate()
     assert hass_zone_alert.data["humidity_intelligence"][ENTRY_ID].get("runtime_mode") == "alert"
     assert hass_zone_alert.data["humidity_intelligence"][ENTRY_ID].get("active_alert_context") == (
-        "Humidity Danger · Kitchen · Zone 1 · 72.0% >= 62% threshold"
+        "Humidity Danger · Kitchen · Zone 1 · 72.0% >= 68% threshold"
     )
     assert any(
         domain == "fan"
@@ -1867,7 +1867,7 @@ async def _run_runtime_assertions(engine_mod) -> None:
     hass_room_alert_dynamic = _FakeHass(
         entry_room_alert_dynamic,
         {
-            "sensor.kitchen_h": _FakeState(64),  # winter high-risk default is 62
+            "sensor.kitchen_h": _FakeState(68),  # Winter humidity danger starts at 68% RH.
             "sensor.hall_h": _FakeState(45),
             "sensor.bed_h": _FakeState(50),
             "sensor.kitchen_t": _FakeState(23),
@@ -2010,7 +2010,7 @@ async def _run_runtime_assertions(engine_mod) -> None:
     assert hass_label.data["humidity_intelligence"][ENTRY_ID].get("runtime_mode_display") == "Kitchen Extract"
     assert (
         hass_label.data["humidity_intelligence"][ENTRY_ID]["runtime_display_reason"]["headline"]
-        == "Kitchen Extract response lane selected"
+        == "Selected equipment response · Kitchen Extract"
     )
     assert any(
         domain == "fan"
@@ -2095,7 +2095,7 @@ async def _run_runtime_assertions(engine_mod) -> None:
     )
     assert hass_aq.data["humidity_intelligence"][ENTRY_ID].get("runtime_mode") == "air_quality"
     aq_reason = hass_aq.data["humidity_intelligence"][ENTRY_ID].get("runtime_reason", "")
-    assert "AQ is active" in aq_reason or "Air-quality assist is active" in aq_reason
+    assert "HI selected 66%" in aq_reason
     assert "Trigger detail:" in aq_reason
 
     # AQ auto level should use fan preset mode instead of percentage service.
@@ -2508,9 +2508,9 @@ async def _run_runtime_assertions(engine_mod) -> None:
     hass_humid_band = _FakeHass(
         entry6,
         {
-            "sensor.kitchen_h": _FakeState(50),
-            "sensor.hall_h": _FakeState(50),
-            "sensor.bed_h": _FakeState(50),
+            "sensor.kitchen_h": _FakeState(53),
+            "sensor.hall_h": _FakeState(53),
+            "sensor.bed_h": _FakeState(53),
             "sensor.kitchen_t": _FakeState(23),
             "sensor.hall_t": _FakeState(22),
             "sensor.bed_t": _FakeState(21),
@@ -2519,7 +2519,7 @@ async def _run_runtime_assertions(engine_mod) -> None:
             "humidifier.l1": _FakeState("on"),
         },
     )
-    # Simulate humidifier already running; at 50% in winter, it should now shut off at low+4.
+    # Simulate humidifier already running; at 53% in winter, it should now shut off at low+4.
     hass_humid_band.data["humidity_intelligence"][ENTRY_ID]["hi_input_booleans"]["air_downstairs_humidifier_active"].is_on = True
     engine_humid_band = HIAutomationEngine(hass_humid_band, entry6)
     await engine_humid_band._evaluate()
@@ -2605,7 +2605,7 @@ def _contains_v2_status_chip_and_border_guards(yaml_text: str) -> bool:
         "const zone1 =",
         "const zone2 =",
         "const aqActive =",
-        "return ['ALERT', exactMode",
+        "if (red) return ['ALERT', alertRed]",
         "if (gateActive) return ['GATE', colour]",
         "if (zone1) return ['ZONE 1', colour]",
         "if (zone2) return ['ZONE 2', colour]",
@@ -3699,6 +3699,19 @@ def test_options_refresh_uses_trusted_card_export_after_mapping_refresh():
     ]
 
 
+def test_effort_display_change_preserves_controller_and_observation_window():
+    integration = _load_integration_init_module()
+    station = {"temperature": "example", "humidity": "example_rh"}
+    original = {"ventilation_guidance": station}
+    events = []
+    runtime = {"config": original, "ventilation_guidance_evaluated": lambda: events.append("refresh")}
+    entry = SimpleNamespace(entry_id=ENTRY_ID, data=original, options={
+        "ventilation_guidance": {**station, "system_effort_views": ["mini"]}})
+    hass = SimpleNamespace(data={integration.DOMAIN: {ENTRY_ID: runtime}})
+    asyncio.run(integration._async_options_updated(hass, entry))
+    assert events == ["refresh"] and runtime["config"]["ventilation_guidance"]["system_effort_views"] == ["mini"]
+
+
 def test_options_update_reloads_entry_then_regenerates_owned_ui_with_loaded_code():
     integration_mod = _load_integration_init_module()
     events = []
@@ -3848,7 +3861,8 @@ def test_advanced_tuning_uses_collapsible_sections_not_submit_reveal():
 
     assert "from homeassistant.data_entry_flow import section" in config_source
     assert "def _advanced_section(" in config_source
-    assert "section(vol.Schema(fields), {\"collapsed\": True})" in config_source
+    assert 'section(vol.Schema(fields), {"collapsed": collapsed})' in config_source
+    assert "collapsed: bool = True" in config_source
     assert "_flatten_advanced_section_input(user_input)" in config_source
     assert "_should_reveal_advanced" not in config_source
     assert "_advanced_toggle" not in config_source
@@ -3880,10 +3894,7 @@ def test_advanced_tuning_uses_collapsible_sections_not_submit_reveal():
             "\n    async def ",
             1,
         )[0]
-        assert (
-            "user_input = _flatten_advanced_section_input(user_input)" in method_source
-            or "user_input = dict(_flatten_advanced_section_input(user_input))" in method_source
-        )
+        assert "_flatten_advanced_section_input(user_input)" in method_source
         assert "_advanced_section(" in method_source
 
 
@@ -3901,6 +3912,11 @@ def test_readme_keeps_current_stable_visible_with_older_releases_collapsed():
     release_notes = readme_source.split("## Release Notes", 1)[1]
     visible_notes, previous_releases = release_notes.split("<details>", 1)
 
+    assert "### v2.2.0 — Ventilation Guidance (Stable release preparation)" in visible_notes
+    assert "### v2.2.0-rc.1" not in visible_notes
+    assert "### v2.2.0-rc.1 (Earlier unpublished candidate)" in previous_releases
+    assert "### v2.2.0-beta.6" not in visible_notes
+    assert "### v2.2.0-beta.6" in previous_releases
     assert "### v2.1.3 — Air Quality in Focus (Current Stable)" in visible_notes
     assert "### v2.1.3-rc.1" not in visible_notes
     assert "### v2.1.3-rc.1 (Earlier unpublished candidate)" in previous_releases
@@ -4000,6 +4016,7 @@ def test_v21_publication_preserves_stable_and_candidate_history():
     assert "export" in notes.lower()
     highlights = readme.split("## Current Release Highlights", 1)[1].split("## Installation", 1)[0]
     assert "`refresh_ui`" in highlights and "`view_cards`" in highlights and "`dump_cards`" in highlights
+    assert "revision 66" in highlights and "superseding 1–65" in highlights
     assert "**revision 27**" in highlights and "**revision 26 or earlier**" in highlights
     assert "**revision 27**" in notes
     assert "**revision 16**" in previous
@@ -4017,6 +4034,7 @@ def test_dump_cards_without_layout_exports_all_cached_layouts():
         "v2_tablet": "tablet-card",
         "v1_mobile": "legacy-card",
         "view_cards_button": "button-card",
+        "ventilation_mini": "mini-card",
     }
 
     with tempfile.TemporaryDirectory() as tmpdir:
@@ -4035,6 +4053,7 @@ def test_dump_cards_without_layout_exports_all_cached_layouts():
             "/config/humidity_intelligence/ui/humidity_intelligence_cards_v2_tablet.yaml",
             "/config/humidity_intelligence/ui/humidity_intelligence_cards_v1_mobile.yaml",
             "/config/humidity_intelligence/ui/humidity_intelligence_cards_view_cards_button.yaml",
+            "/config/humidity_intelligence/ui/humidity_intelligence_cards_ventilation_mini.yaml",
         ]
         for layout, yaml in cards.items():
             path = (
@@ -4053,6 +4072,7 @@ def test_dump_cards_with_layout_exports_only_requested_layout():
         "v2_mobile": "mobile-card",
         "v2_tablet": "tablet-card",
         "v1_mobile": "legacy-card",
+        "ventilation_mini": "mini-card",
     }
 
     with tempfile.TemporaryDirectory() as tmpdir:
@@ -4075,6 +4095,12 @@ def test_dump_cards_with_layout_exports_only_requested_layout():
         ).read_text() == "tablet-card"
         assert not (ui_dir / "humidity_intelligence_cards_v2_mobile.yaml").exists()
         assert not (ui_dir / "humidity_intelligence_cards_v1_mobile.yaml").exists()
+        assert not (ui_dir / "humidity_intelligence_cards_ventilation_mini.yaml").exists()
+        for schema in (services_mod.SERVICE_VIEW_CARDS_SCHEMA, services_mod.SERVICE_DUMP_CARDS_SCHEMA):
+            assert schema({"layout": "ventilation_mini"})["layout"] == "ventilation_mini"
+        written = asyncio.run(services_mod.async_export_cards_to_owned_ui(hass, None, None, "ventilation_mini"))
+        assert written == ["/config/humidity_intelligence/ui/humidity_intelligence_cards_ventilation_mini.yaml"]
+        assert (ui_dir / "humidity_intelligence_cards_ventilation_mini.yaml").read_text() == "mini-card"
 
 
 def test_card_exports_are_entry_qualified_only_for_multi_entry_installations():
@@ -4184,6 +4210,7 @@ def test_owned_ui_purge_names_are_exact_for_default_and_release_test_exports():
         include_unqualified_defaults=True,
     )
     assert "humidity_intelligence_cards_v2_mobile.yaml" in single
+    assert "humidity_intelligence_cards_ventilation_mini.yaml" in single
     assert (
         "humidity_intelligence_v205_release_check_cards_v2_mobile.yaml"
         in single
@@ -5854,7 +5881,7 @@ def test_v205_release_check_service_is_documented_and_registered():
     assert "wiki/Services-Reference" in readme_source
     assert "wiki/Release-Validation-for-Users" in readme_source
     assert "humidity_intelligence_v205_release_check.json" in services_yaml
-    assert manifest["version"] == "2.1.3"
+    assert manifest["version"] == "2.2.0"
 
 
 def test_owned_ui_path_discovery_and_legacy_cleanup_guidance_is_explicit():
@@ -7131,8 +7158,16 @@ def test_release_check_rejects_unsupported_or_malformed_v21_versions():
     assert services._release_check_manifest_status("2.1.3-beta.1")[0] == "pass"
     assert services._release_check_manifest_status("2.1.3-rc.1")[0] == "pass"
     assert services._release_check_manifest_status("2.1.3")[0] == "pass"
+    assert services._release_check_manifest_status("2.2.0-beta.1")[0] == "pass"
+    assert services._release_check_manifest_status("2.2.0-beta.2")[0] == "pass"
+    assert services._release_check_manifest_status("2.2.0-beta.3")[0] == "pass"
+    assert services._release_check_manifest_status("2.2.0-beta.4")[0] == "pass"
+    assert services._release_check_manifest_status("2.2.0-beta.5")[0] == "pass"
+    assert services._release_check_manifest_status("2.2.0-beta.6")[0] == "pass"
+    assert services._release_check_manifest_status("2.2.0-rc.1")[0] == "pass"
+    assert services._release_check_manifest_status("2.2.0")[0] == "pass"
     for version in ("2.1.3-beta.2", "2.1.3-rc.2", "2.1.3-rc.01", "2.1.4",
-                    "2.2.0-beta.1", "2.1.2-beta.0",
+                    "2.2.0-beta.7", "2.2.0-rc.2", "2.2.0-rc.01", "2.2.1", "2.1.2-beta.0",
                     "2.1.0-beta.01", "2.1.0-alpha.1", "2.1.0-beta.1extra"):
         status, _ = services._release_check_manifest_status(version)
         assert status == "fail", version

@@ -15,7 +15,9 @@ on:
       - "assets/release_banner/v2.1.1_release.png"
       - "assets/release_banner/v2.1.2_release.png"
       - "assets/site/**"
-      - "assets/ui/v2.1/**"
+      - "assets/ui/v2.2/**"
+      - "legacy/assets/ui/v2.1/**"
+      - "assets/release_banner/v2.2_ventilation-guidance.jpg"
       - "scripts/build_hi_inspector.py"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
@@ -62,14 +64,27 @@ jobs:
           cp assets/site/home-assistant-logo.svg _site/assets/site/home-assistant-logo.svg
           cp assets/site/thermal-intelligence-logo.png _site/assets/site/thermal-intelligence-logo.png
           cp assets/site/thermal-intelligence-logo-96.png _site/assets/site/thermal-intelligence-logo-96.png
-          cp assets/ui/v2.1/air-quality-response.png _site/assets/ui/v2.1/air-quality-response.png
-          cp assets/ui/v2.1/baseline-collection.png _site/assets/ui/v2.1/baseline-collection.png
-          cp assets/ui/v2.1/humidification-active.png _site/assets/ui/v2.1/humidification-active.png
-          cp assets/ui/v2.1/humidity-alert-zone-2.png _site/assets/ui/v2.1/humidity-alert-zone-2.png
-          cp assets/ui/v2.1/stability-score-92.png _site/assets/ui/v2.1/stability-score-92.png
-          cp assets/ui/v2.1/normal-monitoring.png _site/assets/ui/v2.1/normal-monitoring.png
-          cp assets/ui/v2.1/output-monitoring-summary.png _site/assets/ui/v2.1/output-monitoring-summary.png
-          cp assets/ui/v2.1/time-gate-active.png _site/assets/ui/v2.1/time-gate-active.png
+          mkdir -p _site/assets/ui/v2.2
+          cp assets/ui/v2.2/mobile-dashboard.jpg _site/assets/ui/v2.2/mobile-dashboard.jpg
+          cp assets/ui/v2.2/tablet-dashboard.png _site/assets/ui/v2.2/tablet-dashboard.png
+          cp assets/ui/v2.2/alert-dashboard.jpg _site/assets/ui/v2.2/alert-dashboard.jpg
+          cp assets/ui/v2.2/alert-header.png _site/assets/ui/v2.2/alert-header.png
+          cp assets/ui/v2.2/indoor-target.png _site/assets/ui/v2.2/indoor-target.png
+          cp assets/ui/v2.2/last-reported.png _site/assets/ui/v2.2/last-reported.png
+          cp assets/ui/v2.2/logo-guide.png _site/assets/ui/v2.2/logo-guide.png
+          cp assets/ui/v2.2/on-target.png _site/assets/ui/v2.2/on-target.png
+          cp assets/ui/v2.2/standalone.png _site/assets/ui/v2.2/standalone.png
+          cp assets/ui/v2.2/whole-house.png _site/assets/ui/v2.2/whole-house.png
+          # Preserve the published v2.1 image URLs for old bookmarks and guides.
+          cp legacy/assets/ui/v2.1/air-quality-response.png _site/assets/ui/v2.1/air-quality-response.png
+          cp legacy/assets/ui/v2.1/baseline-collection.png _site/assets/ui/v2.1/baseline-collection.png
+          cp legacy/assets/ui/v2.1/humidification-active.png _site/assets/ui/v2.1/humidification-active.png
+          cp legacy/assets/ui/v2.1/humidity-alert-zone-2.png _site/assets/ui/v2.1/humidity-alert-zone-2.png
+          cp legacy/assets/ui/v2.1/normal-monitoring.png _site/assets/ui/v2.1/normal-monitoring.png
+          cp legacy/assets/ui/v2.1/output-monitoring-summary.png _site/assets/ui/v2.1/output-monitoring-summary.png
+          cp legacy/assets/ui/v2.1/stability-score-92.png _site/assets/ui/v2.1/stability-score-92.png
+          cp legacy/assets/ui/v2.1/time-gate-active.png _site/assets/ui/v2.1/time-gate-active.png
+          cp assets/release_banner/v2.2_ventilation-guidance.jpg _site/assets/release_banner/v2.2_ventilation-guidance.jpg
           find _site -type f | sort
 
       - name: Upload Pages artifact

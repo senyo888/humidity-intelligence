@@ -444,7 +444,8 @@ def test_normal_ventilation_mode_can_coexist_with_humidifier_demand():
             runtime = hass.data["humidity_intelligence"][ENTRY_ID]
             assert runtime["runtime_mode"] == "normal"
             reason = runtime.get("runtime_reason_full") or runtime["runtime_reason"]
-            assert "no ventilation lane currently needs to run" in reason
+            assert "HI is monitoring." in reason
+            assert "No automated intervention" not in reason
             assert "Home Assistant reports" in reason
             assert "physical moisture" in reason.lower()
             display = runtime["runtime_display_reason"]
@@ -453,6 +454,7 @@ def test_normal_ventilation_mode_can_coexist_with_humidifier_demand():
                 [display["headline"]]
                 + [line["text"] for line in display["lines"]]
             )
+            assert "No automated intervention" not in display_text
             assert "Home Assistant reports that the output is on" in display_text
             assert "physical moisture output is not measured" in display_text
             assert "Ground Floor" in display_text
@@ -965,7 +967,7 @@ def test_humidifier_response_long_label_splits_and_folds_physical_caveat():
                 "system",
                 "normal.no_higher_priority_lane",
                 "selected",
-                "HI is monitoring; no ventilation response is selected.",
+                "HI is monitoring.",
             ),
             *lines,
         ],
@@ -1047,7 +1049,7 @@ def test_long_labels_keep_retry_and_aq_selection_lines_inside_contract_bounds():
             "air_quality",
             "trigger_active",
             "active",
-            "Air quality response lane selected",
+            "Selected equipment response · Air quality",
             [*aq_lines, *humidifier_lines],
         )
     )
@@ -1167,12 +1169,12 @@ def test_concurrent_aq_keeps_its_headline_and_self_contained_humidifier_response
         ],
         humidifier_details=[_active_humidifier_detail()],
     )
-    assert facts.headline == "Air quality response lane selected"
+    assert facts.headline == "Selected equipment response · Air quality"
     assert [line.text for line in facts.lines[:2]] == [
-        "Ground Floor air-quality response remains selected while its run window is active.",
+        "The air quality timer for Ground Floor is still running.",
         (
-            "For Ground Floor, HI keeps 66% selected for configured air-quality "
-            "ventilation output while the run window remains active."
+            "For Ground Floor, HI is keeping 66% selected for configured air-quality "
+            "ventilation output until the timer ends."
         ),
     ]
     humidifier_lines = [line for line in facts.lines if line.scope == "humidifier"]
@@ -1212,10 +1214,10 @@ def test_aq_presentation_order_is_canonical_when_details_arrive_reversed():
         ]
     )
 
-    assert lines[0].text.startswith("Downstairs air-quality response")
-    assert lines[1].text.startswith("For Downstairs, HI keeps")
-    assert lines[2].text.startswith("Upstairs air-quality response")
-    assert lines[3].text.startswith("For Upstairs, HI keeps")
+    assert lines[0].text.startswith("The air quality timer for Downstairs")
+    assert lines[1].text.startswith("For Downstairs, HI is keeping")
+    assert lines[2].text.startswith("The air quality timer for Upstairs")
+    assert lines[3].text.startswith("For Upstairs, HI is keeping")
 
 
 def test_dual_aq_and_humidifier_copy_reads_as_one_ordered_household_explanation():
@@ -1319,12 +1321,12 @@ def test_dual_aq_and_humidifier_copy_reads_as_one_ordered_household_explanation(
         ],
     )
 
-    assert facts.headline == "Air quality response lane selected"
+    assert facts.headline == "Selected equipment response · Air quality"
     assert [line.text for line in facts.lines] == [
-        "Downstairs IAQ is 34, at or below the response point of 60.",
-        "So for Downstairs, HI selected 66% for Kitchen air and Living room Air.",
-        "Upstairs IAQ is 17, at or below the response point of 60.",
-        "So for Upstairs, HI selected 66% for Upstairs air and Living room Air.",
+        "Downstairs · The indoor air quality index is 34. HI responds at 60 or below.",
+        "For Downstairs, HI selected 66% for Kitchen air and Living room Air.",
+        "Upstairs · The indoor air quality index is 17. HI responds at 60 or below.",
+        "For Upstairs, HI selected 66% for Upstairs air and Living room Air.",
         (
             "Separately, Downstairs still needs humidification at 53.2%. Under the "
             "Summer profile, demand starts at 51.0% and clears at 54.0% to avoid "

@@ -82,11 +82,17 @@ def check_sources(root: Path, wiki_root: Path | None = None) -> list[str]:
         errors.append("Website must retain its original product hero and logo.")
     elif "release_banner/" in hero.group(0):
         errors.append("Release artwork belongs below the original product hero.")
-    stability = re.search(r'<section class="stability-section section".*?</section>', site, re.S)
-    artwork = ('02 / The bigger picture', 'src="assets/release_banner/v2.1_release.png"',
+    release_art = 'src="assets/release_banner/v2.2_ventilation-guidance.jpg"'
+    if hero is None or release_art not in site[hero.end():]:
+        errors.append("Show v2.2 Ventilation Guidance artwork below the product hero.")
+    stability = re.search(r'<section [^>]*id="stability".*?</section>', site, re.S)
+    if stability is None or 'href="guides/stability-score/"' not in stability.group(0):
+        errors.append("The Stability Score summary must link to its guide.")
+    guide = (root / "site/guides/stability-score/index.html").read_text(encoding="utf-8")
+    artwork = ('src="../../assets/release_banner/v2.1_release.png"',
                'class="led-layer"', 'class="pause-motion"')
-    if stability is None or any(item not in stability.group(0) for item in artwork):
-        errors.append("Section 02 must retain the V2.1 artwork, LEDs and pause control.")
+    if any(item not in guide for item in artwork):
+        errors.append("The Stability Score guide must retain the v2.1 artwork and animation controls.")
     styles = (root / "site/styles.css").read_text(encoding="utf-8")
     hero_background = re.search(r"\.hero::before\s*\{([^}]+)\}", styles)
     welcome_workflow = (root / ".github/workflows/first-interaction.yml").read_text(encoding="utf-8")

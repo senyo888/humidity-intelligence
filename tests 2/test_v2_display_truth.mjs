@@ -17,7 +17,7 @@ function expression(source, entity, key) {
   assert.ok(card >= 0 && field > card);
   const start = source.indexOf('[[[', field) + 3;
   const end = source.indexOf(']]]', start);
-  return new Function('entity', 'states', source.slice(start, end));
+  return new Function('entity', 'states', 'variables', source.slice(start, end));
 }
 for (const file of files) {
   const source = fs.readFileSync(path.join(root, file), 'utf8');
@@ -76,7 +76,9 @@ for (const file of files) {
     assert.match(render(states), /--cv:#ef4444/);
   });
   test(`${file}: humidity rejects absent, malformed and nonfinite evidence`, () => {
-    const render = expression(source, 'sensor.house_average_humidity', 'state_display');
+    const reading = expression(source, 'sensor.house_average_humidity', 'hi_humidity');
+    const face = expression(source, 'sensor.house_average_humidity', 'state_display');
+    const render = entity => face(entity, {}, { hi_humidity: reading(entity, {}) });
     assert.equal(render(undefined), '—%');
     for (const state of ['', 'unknown', 'unavailable', '52x', 'Infinity', 'NaN', '1e999']) {
       assert.equal(render({ state }), '—%', state);

@@ -81,7 +81,7 @@ class DriftCardExportTests(unittest.TestCase):
 
         self.assertTrue('>Close</button>' in block or 'aria-label="Close" title="Close" autofocus><svg aria-hidden="true"' in block)
 
-        self.assertTrue("Baseline progress measures Statistics time coverage" in block or "Progress follows the Statistics helper’s time coverage" in block)
+        self.assertTrue("Baseline progress measures Statistics time coverage" in block or "Progress measures how much time the Statistics helper’s readings cover" in block)
 
     def test_registry_identity_and_renamed_identity_survive_export(self):
         for entity_id in ("sensor.hi_house_drift_7d", "sensor.example_renamed_drift"):

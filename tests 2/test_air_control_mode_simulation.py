@@ -5,9 +5,11 @@ from __future__ import annotations
 import asyncio
 from types import SimpleNamespace
 
+from hi_runtime_fixtures import _FakeState as SimulatedState
 from hi_runtime_fixtures import (
     AIR_CONTROL_MODE_ENTITY_ID,
     AIR_CONTROL_REASON_ENTITY_ID,
+    _base_entry_data as simulation_config,
     run_air_control_simulation,
 )
 from test_runtime_card_sanity import (
@@ -29,10 +31,17 @@ def _assert_mode(result, expected_mode: str, expected_display: str, *reason_part
         assert part in result.reason_sensor_state or part in (result.reason_sensor_attrs.get("full_reason") or "")
 
 
-def test_normal_baseline_publishes_normal_air_control_mode_without_output_writes():
-    result = run_air_control_simulation()
+def _auto_fans():
+    return {
+        f"fan.hi_fixture_{name}": SimulatedState("on", {"preset_mode": "auto"})
+        for name in ("zone1", "zone2", "aq")
+    }
 
-    _assert_mode(result, "normal", "NORMAL", "no lane currently needs to run")
+
+def test_normal_baseline_publishes_normal_air_control_mode_without_output_writes():
+    result = run_air_control_simulation(state_overrides=_auto_fans())
+
+    _assert_mode(result, "normal", "NORMAL", "HI is monitoring. No automated intervention is required.")
     assert result.fan_service_calls == []
     assert result.co_pressure_opted_in is False
     assert result.telemetry["sensor.hi_fixture_co_ppm"] == 0
@@ -41,9 +50,160 @@ def test_normal_baseline_publishes_normal_air_control_mode_without_output_writes
     assert display["family"] == "normal"
     assert display["variant"] == "monitoring"
     assert display["headline"] == "Monitoring"
-    assert "HI is monitoring, and no ventilation response is selected." in [
+    assert "HI is monitoring. No automated intervention is required." in [
         line["text"] for line in display["lines"]
     ]
+
+
+def test_monitoring_with_partial_readings_or_an_isolated_reset_avoids_an_idle_verdict():
+    auto_fans = _auto_fans()
+    for sensor in ("kitchen_humidity", "level1_iaq", "co_ppm"):
+        result = run_air_control_simulation(
+            telemetry_overrides={f"sensor.hi_fixture_{sensor}": "unavailable"},
+            state_overrides=auto_fans,
+        )
+        assert "HI is monitoring the available readings." in result.runtime_reason
+        assert "No automated intervention" not in str(result.reason_sensor_attrs)
+    result = run_air_control_simulation(
+        state_overrides={**auto_fans, "switch.hi_fixture_zone1": "on"},
+        config_overrides={"zones": {"zone1": {"outputs": ["switch.hi_fixture_zone1"]}}},
+        boolean_overrides={"air_isolate_fan_outputs": True},
+    )
+    assert result.fan_service_calls == []
+    assert "No automated intervention" not in result.runtime_reason
+    assert "No automated intervention" not in str(result.reason_sensor_attrs)
+
+
+def test_monitoring_reason_when_a_zone_lacks_its_reading_or_aq_lacks_equipment():
+    auto_fans = _auto_fans()
+    zone = run_air_control_simulation(
+        state_overrides=auto_fans,
+        config_overrides={"zones": {"zone1": {"rooms": ["Unmapped room"]}}},
+    )
+    _assert_mode(zone, "normal", "NORMAL", "A zone needs a humidity reading")
+    aq = run_air_control_simulation(
+        state_overrides=auto_fans,
+        telemetry_overrides={"sensor.hi_fixture_level1_iaq": 65},
+        config_overrides={"aq": {"level1": {"outputs": []}}},
+    )
+    _assert_mode(aq, "normal", "NORMAL", "An air quality reading has reached its threshold")
+    for result in (zone, aq):
+        assert "No automated intervention" not in str(result.reason_sensor_attrs)
+        assert result.fan_service_calls == []
+
+
+def test_room_alert_names_its_missing_reading_even_when_other_rooms_report():
+    healthy = "HI is monitoring. No automated intervention is required."
+    for trigger, missing, enabled, expected in (
+        ("condensation_danger", "temperature", True, "HI needs a temperature reading from Kitchen to assess condensation risk."),
+        ("mould_risk", "humidity", True, "HI needs a humidity reading from Kitchen to assess mould risk."),
+        ("humidity_danger", "humidity", True, "HI needs a humidity reading from Kitchen to check for high humidity."),
+        ("humidity_danger", "temperature", True, healthy),
+        ("condensation_danger", "temperature", False, healthy),
+    ):
+        # Options can remove a sensor mapping while leaving its room alert configured.
+        telemetry = [row for row in simulation_config()["telemetry"]
+                     if (row["room"], row["sensor_type"]) != ("Kitchen", missing)]
+        result = run_air_control_simulation(
+            config_overrides={"telemetry": telemetry, "alerts": [
+                {"room": "Kitchen", "trigger_type": trigger, "enabled": enabled}
+            ]},
+            state_overrides=_auto_fans(),
+        )
+        _assert_mode(result, "normal", "NORMAL", expected)
+        assert result.reason_sensor_attrs["display_reason"]["lines"][0]["text"] == expected
+        assert result.fan_service_calls == []
+
+
+def test_idle_claim_requires_reported_readings_and_recognised_equipment_states():
+    co = "sensor.hi_fixture_co_ppm"
+    for flag in ("restored", "assumed_state"):
+        result = run_air_control_simulation(state_overrides={
+            **_auto_fans(), co: SimulatedState(0, {"unit_of_measurement": "ppm", flag: True})
+        })
+        _assert_mode(result, "normal", "NORMAL", "HI is monitoring the available readings.")
+        assert result.reason_sensor_attrs["display_reason"]["lines"][0]["text"] == "HI is monitoring the available readings."
+        assert result.fan_service_calls == []
+    for entity, state, attrs in (
+        ("switch.hi_fixture_aq", "off", {"assumed_state": True}),
+        ("fan.hi_fixture_aq", "on", {"preset_mode": "auto", "restored": True}),
+        ("air_purifier.hi_fixture_aq", "on", {"preset_mode": "boost"}),
+    ):
+        result = run_air_control_simulation(
+            config_overrides={"aq": {"level1": {"outputs": [entity]}}},
+            state_overrides={**_auto_fans(), entity: SimulatedState(state, attrs)},
+        )
+        _assert_mode(result, "normal", "NORMAL", "HI is monitoring.")
+        assert result.reason_sensor_attrs["display_reason"]["lines"][0]["text"] == "HI is monitoring."
+        assert "No automated intervention" not in result.runtime_reason
+        assert result.fan_service_calls == []
+
+
+def test_room_alert_with_one_reported_and_one_unavailable_temperature_in_either_order():
+    telemetry = simulation_config()["telemetry"]
+    other = {"room": "Kitchen", "sensor_type": "temperature", "level": "level1",
+             "entity_id": "sensor.hi_fixture_backup_temperature"}
+    for mappings in ([*telemetry, other], [other, *telemetry]):
+        result = run_air_control_simulation(
+            config_overrides={"telemetry": mappings, "alerts": [
+                {"room": "kitchen", "trigger_type": "condensation_danger", "enabled": True}
+            ]},
+            state_overrides={**_auto_fans(), other["entity_id"]: SimulatedState("unavailable")},
+        )
+        expected = "HI is monitoring the available readings."
+        _assert_mode(result, "normal", "NORMAL", expected)
+        assert result.reason_sensor_attrs["display_reason"]["lines"][0]["text"] == expected
+
+
+def test_aq_crossing_without_equipment_requires_a_reported_reading():
+    iaq = "sensor.hi_fixture_level1_iaq"
+    for flag in ("restored", "assumed_state"):
+        for pm25, confirmed in ((0, False), (35, True)):
+            result = run_air_control_simulation(
+                config_overrides={"aq": {"level1": {"outputs": [], "triggers": ["iaq_bad", "pm25_high"],
+                                                   "thresholds": {"iaq_bad": 75, "pm25_high": 25}}}},
+                state_overrides={**_auto_fans(), iaq: SimulatedState(60, {flag: True})},
+                telemetry_overrides={"sensor.hi_fixture_level1_pm25": pm25},
+            )
+            expected = ("An air quality reading has reached its threshold. HI has not selected an equipment response."
+                        if confirmed else "HI is monitoring the available readings.")
+            _assert_mode(result, "normal", "NORMAL", expected)
+            assert result.reason_sensor_attrs["display_reason"]["lines"][0]["text"] == expected
+            assert result.fan_service_calls == []
+
+
+def test_disabled_aq_outputs_affect_the_idle_reason_only_when_still_used_elsewhere():
+    for owner, shared in (("aq", False), ("zone1", True), ("enabled_aq", True)):
+        entity = "fan.hi_fixture_" + owner
+        aq = {"level1": {"enabled": False, "outputs": [entity]}}
+        if owner == "enabled_aq":
+            aq["level2"] = {"enabled": True, "outputs": [entity]}
+        result = run_air_control_simulation(
+            config_overrides={"aq": aq},
+            state_overrides={**_auto_fans(), entity: SimulatedState("unavailable")},
+        )
+        _assert_mode(result, "normal", "NORMAL", "HI is monitoring.")
+        message = "No automated intervention is required."
+        assert (message in result.runtime_reason) == (not shared)
+        assert (message in result.reason_sensor_attrs["display_reason"]["lines"][0]["text"]) == (not shared)
+        assert result.fan_service_calls == []
+
+
+def test_idle_reason_requires_confirmation_from_an_enabled_humidifier():
+    for output, attrs, confirmed in (
+        ("humidifier.hi_fixture_room", {"assumed_state": True}, False),
+        ("humidifier.hi_fixture_room", {}, True),
+        ("light.hi_fixture_legacy", {}, False),
+    ):
+        result = run_air_control_simulation(
+            config_overrides={"humidifiers": {"level1": {"enabled": True, "outputs": [output]}}},
+            state_overrides={**_auto_fans(), output: SimulatedState("off", attrs)},
+            boolean_overrides={"air_isolate_fan_outputs": False, "air_isolate_humidifier_outputs": False},
+        )
+        _assert_mode(result, "normal", "NORMAL", "HI is monitoring.")
+        message = "No automated intervention is required."
+        assert (message in result.runtime_reason) == confirmed
+        assert (message in result.reason_sensor_attrs["display_reason"]["lines"][0]["text"]) == confirmed
 
 
 def test_runtime_simulation_resets_to_baseline_between_runs():
@@ -56,7 +216,7 @@ def test_runtime_simulation_resets_to_baseline_between_runs():
     baseline = run_air_control_simulation()
 
     assert pressured.mode_sensor_state != baseline.mode_sensor_state
-    _assert_mode(baseline, "normal", "NORMAL", "no lane currently needs to run")
+    _assert_mode(baseline, "normal", "NORMAL", "HI is monitoring.")
     assert baseline.telemetry["sensor.hi_fixture_kitchen_humidity"] == 50
     assert baseline.telemetry["sensor.hi_fixture_level1_iaq"] == 90
     assert baseline.telemetry["sensor.hi_fixture_co_ppm"] == 0
@@ -111,10 +271,10 @@ def test_zone_pressure_uses_distinct_room_and_house_values_to_select_zone1():
     assert result.lower_lane_trace == ["_handle_alerts", "_handle_humidifiers", "_handle_zone_by_key:zone1"]
     display = result.reason_sensor_attrs["display_reason"]
     assert display["family"] == "zone"
-    assert display["headline"] == "Zone 1 response lane selected"
+    assert display["headline"] == "Selected equipment response · Zone 1"
     text = " ".join(line["text"] for line in display["lines"])
     assert "percentage points above the home average" in text
-    assert "configured 5 percentage-point response threshold" in text
+    assert "HI responds when the difference reaches 5 points" in text
     assert "Fan-output isolation is active" in text
     assert "Trigger detail" not in text
     assert ">=" not in text
@@ -146,7 +306,7 @@ def test_aq_pressure_is_independent_when_zone_lanes_are_idle():
         }
     )
 
-    _assert_mode(result, "air_quality", "AIR QUALITY", "AQ is active", "Trigger detail")
+    _assert_mode(result, "air_quality", "AIR QUALITY", "HI selected 66%", "Trigger detail")
     assert result.fan_service_calls == []
     assert result.lower_lane_trace == [
         "_handle_alerts",
@@ -158,7 +318,7 @@ def test_aq_pressure_is_independent_when_zone_lanes_are_idle():
     display = result.reason_sensor_attrs["display_reason"]
     assert display["family"] == "air_quality"
     text = " ".join(line["text"] for line in display["lines"])
-    assert "IAQ is 70" in text
+    assert "indoor air quality index is 70" in text
     assert (
         "fan-output isolation is preventing HI from changing the air-quality "
         "ventilation outputs"
@@ -259,6 +419,20 @@ def test_pause_publishes_backend_owned_hold_explanation():
     ]
 
 
+def test_manual_window_advice_observes_risk_without_starting_an_output_lane():
+    for humidity, expected in ((50, False), (85, True)):
+        result = run_air_control_simulation(
+            config_overrides={"ventilation_guidance": {"temperature": "example", "humidity": "example"}},
+            telemetry_overrides={"sensor.hi_fixture_kitchen_humidity": humidity},
+            boolean_overrides={"air_control_manual_override": True},
+        )
+        display = result.reason_sensor_attrs["display_reason"]
+        assert (display["family"], display["variant"]) == ("manual", "manual_override")
+        assert any(line["code"] == "alert.manual_observation" for line in display["lines"]) == expected
+        assert result.lower_lane_trace == []
+        assert result.fan_service_calls == []
+
+
 def test_alert_only_mode_has_backend_owned_capability_explanation():
     result = run_air_control_simulation(
         config_overrides={"alert_only_mode": True},
@@ -299,7 +473,7 @@ def test_unmapped_active_alert_elevates_normal_presentation_to_degraded():
     assert display["attention"] == "degraded"
     assert display["headline"] == "Monitoring with limited alert response"
     text = " ".join(line["text"] for line in display["lines"])
-    assert "has no usable zone-output mapping" in text
+    assert "could not match it to equipment in its zone" in text
 
 
 def test_output_summary_uses_exact_singular_plural_and_friendly_name_copy():
@@ -509,7 +683,7 @@ def test_zone_mould_copy_names_watch_risk_and_danger_with_safe_fallback():
             humidifier_details=[],
         )
         contract = engine_mod.build_display_reason(facts)
-        assert contract["headline"] == "Kitchen response lane selected"
+        assert contract["headline"] == "Selected equipment response · Kitchen"
         assert expected in contract["lines"][0]["text"]
         assert "configured configured" not in contract["lines"][0]["text"]
         assert contract["lines"][0]["args"]["measured"] == measured
@@ -541,7 +715,7 @@ def test_zone_action_keeps_configured_label_and_bounds_long_output_names():
             "output_level": "boost",
         }
     )[-1]
-    assert normal_action.text.startswith("So for Cooking, HI selected")
+    assert normal_action.text.startswith("For Cooking, HI selected")
 
     bounded_action = engine._zone_display_lines(
         {
@@ -550,15 +724,15 @@ def test_zone_action_keeps_configured_label_and_bounds_long_output_names():
             "output_level": "boost",
         }
     )[-1]
-    assert bounded_action.text.startswith(f"So for {'Z' * 40}, HI selected")
-    assert "2 configured zone ventilation outputs" in bounded_action.text
+    assert bounded_action.text.startswith(f"For {'Z' * 40}, HI selected")
+    assert long_name in bounded_action.text
     assert len(bounded_action.text) <= engine_mod.DISPLAY_REASON_MAX_LINE_TEXT
     contract = engine_mod.build_display_reason(
         engine._make_reason_facts(
             "zone",
             "zone1",
             "active",
-            "Zone response lane selected",
+            "Selected equipment response · Zone",
             [bounded_action],
         )
     )
@@ -730,6 +904,7 @@ def test_co_emergency_pressure_is_opt_in_and_overrides_manual_gate():
     )
 
     _assert_mode(result, "co_emergency", "CO EMERGENCY", "CO emergency protection is active")
+    assert "HI is not sending emergency ventilation commands" in result.runtime_reason
     assert result.co_pressure_opted_in is True
     assert result.lower_lane_trace == []
     assert result.fan_service_calls == []
@@ -857,7 +1032,9 @@ def test_normal_auto_still_reclaims_an_active_configured_switch():
         boolean_overrides={"air_isolate_fan_outputs": False},
     )
 
-    _assert_mode(result, "normal", "NORMAL", "no lane currently needs to run")
+    _assert_mode(result, "normal", "NORMAL", "HI is monitoring.")
+    assert "No automated intervention" not in result.runtime_reason
+    assert "No automated intervention" not in str(result.reason_sensor_attrs["display_reason"])
     assert (
         (
             "switch",

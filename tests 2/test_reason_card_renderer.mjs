@@ -71,7 +71,7 @@ function baseContract() {
         scope: 'system',
         code: 'normal.monitoring',
         truth: 'observed',
-        text: 'HI is monitoring, and no ventilation response is selected.',
+        text: 'HI is monitoring. No automated intervention is required.',
         args: { selected: false },
       },
     ],
@@ -131,6 +131,7 @@ test('live safety and AQ status retain their colours when they override an exact
   const alert = {'switch.alert_active': {state: 'on', attributes: {alert_index: 1, trigger_type: 'humidity'}}};
   const cases = [
     ['manual_override', co, 'ALERT', '#ef4444'],
+    ['alert', {}, 'ALERT', '#ef4444'],
     ['alert', co, 'ALERT', '#ef4444'],
     ['disabled', alert, 'ALERT', '#ef4444'],
     ['normal', aq, 'AQ', '#a855f7'],
@@ -268,7 +269,7 @@ test('calm neutral and benign dotted tokens are never suppressed', () => {
   const contract = baseContract();
   contract.family = 'air_quality';
   contract.variant = 'pm25_high';
-  contract.headline = 'Air quality response lane selected';
+  contract.headline = 'Selected equipment response · Air quality';
   contract.lines[0].text = 'PM2.5 is 48 µg/m³; HI v2.0.10 selected the configured response.';
   const output = assertIdentical(renderAll(contract));
   assert.match(output, /PM2\.5 is 48 µg\/m³/);

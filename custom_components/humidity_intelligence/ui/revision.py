@@ -15,10 +15,10 @@ import json
 UI_REVISION_SCHEMA = 1
 UI_GENERATOR_CONTRACT = 1
 UI_REVISION_STAMP = "__HI_UI_REVISION_STAMP__"
-UI_LAYOUT_REVISIONS = {"v2_mobile": 27, "v2_tablet": 27}
+UI_LAYOUT_REVISIONS = {"v2_mobile": 66, "v2_tablet": 66}
 UI_LAYOUT_SUPERSEDES: dict[str, tuple[int, ...]] = {
-    "v2_mobile": (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26),
-    "v2_tablet": (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26),
+    "v2_mobile": (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65),
+    "v2_tablet": (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65),
 }
 
 
@@ -30,7 +30,7 @@ def revision_metadata(entry_id: str) -> dict:
     return {"schema": UI_REVISION_SCHEMA, "entry": binding, "layouts": {}}
 
 
-def stamp_card(content: str, layout: str, metadata: dict) -> tuple[str, dict | None]:
+def stamp_card(content: str, layout: str, metadata: dict, *, verified: bool = True) -> tuple[str, dict | None]:
     """Stamp a supported template; never advertise an unstamped legacy card."""
     if layout not in UI_LAYOUT_REVISIONS or UI_REVISION_STAMP not in content:
         return content, None
@@ -43,9 +43,9 @@ def stamp_card(content: str, layout: str, metadata: dict) -> tuple[str, dict | N
         "schema": UI_REVISION_SCHEMA,
         "entry": metadata["entry"],
         "layout": layout,
-        "revision": target["revision"],
+        "revision": target["revision"] if verified else None,
         "generator": target["generator"],
     }
     return content.replace(
         UI_REVISION_STAMP, json.dumps(stamp, separators=(",", ":"), sort_keys=True)
-    ), target
+    ), target if verified else None

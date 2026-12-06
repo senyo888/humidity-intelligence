@@ -13,7 +13,7 @@ write-ups below established content; README release artwork belongs in `Release 
 Do not change test baselines merely to make an unapproved redesign pass. The approved website
 placement retains the HI logo/name hero over `assets/first-interaction-welcome.png`,
 the same image used by the issue welcome message.
-The V2.1 artwork, LEDs and pause control belong in section 02 (Stability Score).
+Feature the v2.2 Ventilation Guidance release artwork below the product hero. The homepage links to the Stability Score guide, which preserves the v2.1 artwork, LEDs and pause control.
 
 Use `.github/pull_request_template.md` when preparing or updating a PR. Preserve its
 `Maintainer notes` section and any existing human-authored content verbatim. That
@@ -33,6 +33,24 @@ and validated. Disclosure, prior existence or optional Lab status does not waive
 House review must assess these authority boundaries as well as internal consistency.
 
 ## Canonical Version Model
+
+- `2.2.0` is the Stable preparation source. **UI unchanged and compatible** against merged RC1 (`1918ecf`). Mobile and Tablet retain revision 66, stamp schema 1 and generator contract 1. The matching compact export remains compatible. The controller package and admin release check admit the exact final version. Tag and publication follow the hard release gates below. [Upgrade and rollback](releases/v2.2.0.md#updating-and-rollback)
+
+- `2.2.0-rc.1` is the preceding source candidate. **UI revision advanced** to 66 against final Beta 6 (`f665217`) and the initial RC1 export. Stamp schema and generator contract remain 1. Refresh and replace saved Mobile, Tablet and compact cards to pick up the guidance fixes. The package builder and admin release check accept the exact RC1 version. [RC1 compatibility and rollback](releases/v2.2.0-rc.1.md#updating-and-rollback)
+
+- `2.2.0-beta.6` is an earlier unpublished candidate. **UI revision advanced** to 65 on Mobile and Tablet for readable text on the slate card surface in light and dark themes. Revision 64 added the named closing headline and room reason. Revision 63 added the swipeable advice line and named alert openings. Revision 62 added room-specific guidance during moisture alerts. Revision 61 added manual scrolling of the temperature estimate. Revision 60 introduced the single line. Revision 59 added the secondary temperature estimate. Revision 58 added majority room guidance and room-specific opening reminders. Revision 57 added combined-room reading labels. Both layouts supersede 1–64. Stamp schema and generator contract remain 1. Re-export the mini-card if it dates from revision 63 or earlier.
+- `2.2.0-beta.5` is an earlier source candidate. **UI revision advanced** to 55 on Mobile and Tablet for per-opening room details. Both layouts supersede 1–54. Stamp schema and generator contract remain 1. Re-export the mini-card for the shared panel. [Beta 5 compatibility and upgrade](releases/v2.2.0-beta.5.md)
+- `2.2.0-beta.4` is an earlier source candidate. **UI revision advanced** from Beta 3 revision 48. Revision 49 introduced room readings and names. Revision 50 adds temperature cautions, direct room evidence, timing details and an option summary. Revision 51 updates the window ventilation wording. Revision 52 shows room venting guidance during moisture alerts. Revision 53 clarifies window advice and equipment reasons. Revision 54 gives narrow-phone headlines more space. Both layouts supersede 1–53. Stamp schema and generator contract remain 1. [Beta 4 compatibility and upgrade](releases/v2.2.0-beta.4.md)
+
+- `2.2.0-beta.3` is an earlier unpublished candidate. **UI revision advanced** from the Beta 2 trial’s revision 43 to revision 44 for the Mobile and Tablet guidance panels. Revision 45 uses a solid grey last-reported outdoor marker. Revision 46 lights the centre ring when the indoor reading is in range. Revision 47 aligns the mini-card’s expanded title bar with the rounded panel edges. Revision 48 matches the guidance logo to the main ALERT chip’s red. Both layouts supersede 1–47. Stamp schema and generator contract remain 1. The package and admin release check accept the exact Beta 3 version. [Beta 3 compatibility and upgrade](releases/v2.2.0-beta.3.md)
+
+- `2.2.0-beta.2` is an earlier unpublished candidate. **UI revision advanced** from
+  the Beta 1 trial's revision 34 to revision 36 for shared airing pause and
+  alert-specific guidance. Revision 37 shortens the pause message. Revision 38 shows the
+  last-reported outdoor pair on all guidance graphs. Revision 39 shows the clock selected for each room. Revision 40 explains estimates using reported values. Revision 41 labels comparisons based on value changes. Revision 42 fits both guidance dialogs within the phone’s safe area. Revision 43 collapses the second logo line when its guidance would be redundant and
+  supersedes revisions 1–42 on both layouts. Stamp schema and generator contract remain 1. The controller
+  package builder and admin release check accept both exact beta versions.
+  [Beta 2 compatibility and upgrade](releases/v2.2.0-beta.2.md)
 
 - `2.1.3`: **UI revision advanced** against revision-26 Stable staging source `5dd67edfa00cc6c6040f83e8988518e59679d5bc`. Mobile and Tablet advance to revision 27 for AQ outage display, history recovery and accessible VOC preference recovery. Both supersede revisions 1–26, with stamp schema 1 and generator contract 1. Stable also corrects zone and AQ activation and legacy Options editing. The package builder and admin release check admit the exact Stable version. The Stable release was published on 24 November 2026. [Stable source and upgrade guidance](releases/v2.1.3.md).
 

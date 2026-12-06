@@ -26,13 +26,17 @@ type: custom:mod-card
 card_mod:
   style: |
     ha-card {
+      -webkit-tap-highlight-color: transparent;
+      --primary-text-color: #f1f5f9;
+      --secondary-text-color: #cbd5e1;
+      color: var(--primary-text-color);
       --cv-scale: 1; /* 0.9 / 1 / 1.05 */
       transform: scale(var(--cv-scale));
       transform-origin: top center;
 
       background: radial-gradient(1200px 600px at 20% 0%, rgba(56,189,248,0.16), transparent 55%),
                   radial-gradient(1000px 600px at 80% 0%, rgba(250,204,21,0.08), transparent 55%),
-                  rgba(15,23,42,0.62);
+                  rgba(15,23,42,0.92);
       border-radius: 24px;
       border: 1px solid rgba(148,163,184,0.22);
       box-shadow: 0 5px 14px rgba(0,0,0,0.24), inset 0 1px 0 rgba(255,255,255,0.05), 0 0 26px rgba(56,189,248,0.16);
@@ -47,10 +51,22 @@ card:
         - type: custom:button-card
           entity: sensor.house_average_humidity
           variables:
+            hi_humidity: |
+              [[[
+                const raw = typeof entity?.state === 'string' ? entity.state.trim() : '';
+                const value = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(raw) ? Number(raw) : NaN;
+                const numeric = Number.isFinite(value);
+                const plausible = numeric && value >= 0 && value <= 100;
+                const bandState = plausible ? String(states['sensor.house_humidity_state']?.state || '').toLowerCase() : '';
+                return { raw, value, numeric, plausible, bandState };
+              ]]]
             hi_summary: |
-              [[[ return {"title": "Humidity", "history": "sensor.house_average_humidity", "description": "The current house average relative humidity. HI’s seasonal target band provides context for this reading.", "historyNote": "Recorded house-average humidity.", "kind": "humidity", "owner": "sensor.house_average_humidity"}; ]]]
+              [[[ return {"title": "Humidity", "history": "sensor.house_average_humidity", "description": "HI averages the relative humidity readings available across the house. It uses the target range from your active humidity profile.", "historyNote": "View history to see how the house average has changed.", "kind": "humidity", "owner": "sensor.house_average_humidity"}; ]]]
           triggers_update:
             - sensor.house_average_humidity
+            - sensor.house_humidity_state
+            - sensor.house_humidity_target_low
+            - sensor.house_humidity_target_high
           name: Humidity
           icon: mdi:water-percent
           show_name: true
@@ -58,18 +74,16 @@ card:
           show_label: false
           state_display: |
             [[[
-              const raw = typeof entity?.state === 'string' ? entity.state.trim() : '';
-              const numeric = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(raw) && Number.isFinite(Number(raw));
-              if (!numeric) return '—%';
-              return `${Math.round(Number(raw))}%`;
+              const reading = variables.hi_humidity;
+              if (!reading.numeric) return '—%';
+              return reading.plausible ? `${Math.round(reading.value)}%` : 'Check RH';
             ]]]
           custom_fields:
             summary_open: |
               [[[
                 const escapeHtml = value => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#039;');
-                const raw = typeof entity?.state === 'string' ? entity.state.trim() : '';
-                const numeric = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(raw) && Number.isFinite(Number(raw));
-                const current = variables.hi_summary.kind === 'mode' ? variables.hi_mode : variables.hi_summary.kind === 'humidity' ? (numeric ? raw + '%' : 'Unavailable') : (raw || 'Unavailable');
+                const reading = variables.hi_humidity;
+                const current = !reading.numeric ? 'Unavailable' : reading.plausible ? reading.raw + '%' : reading.raw + '%, outside 0–100%';
                 return `<button type="button" class="hi-summary-open" aria-label="${escapeHtml(variables.hi_summary.title)}: ${escapeHtml(current)}. Open details"></button>`;
               ]]]
             summary: |
@@ -77,11 +91,26 @@ card:
                 const view = variables.hi_summary;
                 const escapeHtml = value => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#039;');
                 const readable = value => typeof value === 'string' && value.trim() ? value.trim() : 'Unavailable';
-                const humidityText = typeof entity?.state === 'string' ? entity.state.trim() : '';
-                const humidityValid = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(humidityText) && Number.isFinite(Number(humidityText));
+                const humidity = variables.hi_humidity;
                 const target = states[view.history];
                 const historyName = readable(target?.attributes?.friendly_name);
-                const context = `Humidity: ${humidityValid ? humidityText + '%' : 'Unavailable'}.`;
+                const limit = id => {
+                  const state = states[id]?.state;
+                  const raw = typeof state === 'string' ? state.trim() : '';
+                  if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(raw)) return null;
+                  const value = Number(raw);
+                  return Number.isFinite(value) && value >= 0 && value <= 100 ? value : null;
+                };
+                const low = limit('sensor.house_humidity_target_low');
+                const high = limit('sensor.house_humidity_target_high');
+                const band = low !== null && high !== null && low < high ? `Target humidity is ${low}–${high}%.`
+                  : low !== null && high === null ? `The lower target is ${low}%. The upper target is unavailable.`
+                  : high !== null && low === null ? `The upper target is ${high}%. The lower target is unavailable.`
+                  : 'The target humidity range is unavailable.';
+                const reading = !humidity.numeric ? 'The house humidity reading is unavailable.'
+                  : humidity.plausible ? `Average humidity across the house is <strong>${escapeHtml(humidity.raw)}%</strong>.`
+                  : `The reported house humidity of <strong>${escapeHtml(humidity.raw)}%</strong> is outside 0–100%. This reading is unreliable.`;
+                const context = `${reading} ${band}`;
                 const identity = JSON.stringify(['__HI_UI_REVISION_STAMP__', view.title, view.kind, entity?.entity_id || view.owner, view.reason, view.history, (view.historyEntities || []).map(item => [item.kind, item.id])]);
                 return `<template class="hi-summary-template" data-hi-binding="${escapeHtml(identity)}">
                   <style>dialog.hi-summary-details { box-sizing:border-box; width:min(520px,calc(100vw - 32px)); max-height:calc(100vh - 32px); max-height:calc(100dvh - 32px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px)); top:env(safe-area-inset-top,0px); bottom:env(safe-area-inset-bottom,0px); overflow:auto; padding:20px; border:1px solid #354762; border-radius:20px; background:#0d1522; color:#e2e8f0; text-align:left; white-space:normal; font:14px/1.6 system-ui,sans-serif; }
@@ -94,10 +123,10 @@ card:
                   <button type="button" class="hi-summary-close" aria-label="Close" title="Close" autofocus><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18"><path d="m6 6 12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
                   <h2>${escapeHtml(view.title)}</h2>
                   <p class="hi-snapshot-time"></p>
-                  <p>${escapeHtml(view.description)}</p>
                   <p>${context}</p>
-                  <p>${target ? `History: ${escapeHtml(historyName === 'Unavailable' ? 'mapped entity' : historyName)}. ${escapeHtml(view.historyNote)}` : 'This source was unavailable when this snapshot was captured.'}</p>
-                  <p>Available history depends on Home Assistant Recorder and retention.</p>
+                  <p>${escapeHtml(view.description)}</p>
+                  <p>${target ? `${escapeHtml(view.historyNote)} History source: ${escapeHtml(historyName === 'Unavailable' ? 'mapped humidity sensor' : historyName)}.` : 'The humidity history source was unavailable when you opened this panel.'}</p>
+                  <p>Home Assistant Recorder shows the history it has kept.</p>
                   <button type="button" class="hi-summary-history" ${target ? '' : 'disabled'}>View history</button>
                 </template>`;
               ]]]
@@ -209,7 +238,7 @@ card:
                 dialog.setAttribute('aria-label', `${variables.hi_summary.title} details`);
                 dialog.innerHTML = snapshot;
                 const captured = new Date().toLocaleString();
-                dialog.querySelector('.hi-snapshot-time').textContent = `Snapshot captured at ${captured}. Close and reopen to refresh.`;
+                dialog.querySelector('.hi-snapshot-time').textContent = `Snapshot taken at ${captured}. Reopen this panel for the latest readings.`;
                 const previousFocus = owner.shadowRoot?.activeElement || document.activeElement;
                 let observer;
                 let idleDispose;
@@ -264,6 +293,8 @@ card:
                 catch (_) { cleanup(); history(); }
               ]]]
           extra_styles: |
+            :host, #card, button { -webkit-tap-highlight-color: transparent; }
+            #card:focus:not(:focus-visible), button:focus:not(:focus-visible) { outline: none; }
             .hi-summary-open { position:absolute; inset:0; width:100%; height:100%; padding:0; border:0; border-radius:inherit; background:transparent; pointer-events:none; }
             .hi-summary-open:focus-visible { outline:2px solid #38bdf8; outline-offset:-4px; }
           styles:
@@ -298,23 +329,25 @@ card:
               - background: rgba(10,12,16,0.62)
               - border: |
                   [[[
-                    const state = String(states['sensor.house_humidity_state']?.state || '').toLowerCase();
+                    const state = variables.hi_humidity.bandState;
                     if (state === 'below_target') return '2px solid rgba(56,189,248,0.75)';
                     if (state === 'in_target') return '2px solid rgba(74,222,128,0.70)';
                     if (state === 'above_target') return '2px solid rgba(250,204,21,0.75)';
-                    if (state === 'high_risk') return '2px solid rgba(239,68,68,0.85)';
+                    if (state === 'high_risk') return '1px solid rgba(239,68,68,0.85)';
                     return '2px solid rgba(148,163,184,0.22)';
                   ]]]
               - box-shadow: |
                   [[[
-                    const state = String(states['sensor.house_humidity_state']?.state || '').toLowerCase();
+                    const state = variables.hi_humidity.bandState;
                     if (state === 'below_target') return '0 3px 8px rgba(0,0,0,0.24), inset 0 1px 0 rgba(255,255,255,0.05), 0 0 24px rgba(56,189,248,0.20)';
                     if (state === 'in_target') return '0 3px 8px rgba(0,0,0,0.24), inset 0 1px 0 rgba(255,255,255,0.05), 0 0 24px rgba(74,222,128,0.20)';
                     if (state === 'above_target') return '0 3px 8px rgba(0,0,0,0.24), inset 0 1px 0 rgba(255,255,255,0.05), 0 0 24px rgba(250,204,21,0.22)';
-                    if (state === 'high_risk') return '0 3px 8px rgba(0,0,0,0.24), inset 0 1px 0 rgba(255,255,255,0.05), 0 0 24px rgba(239,68,68,0.22)';
+                    if (state === 'high_risk') return '0 0 13px color-mix(in srgb, #ef4444 45%, rgba(148,163,184,0.10))';
                     return '0 3px 8px rgba(0,0,0,0.24), inset 0 1px 0 rgba(255,255,255,0.05), 0 0 16px rgba(148,163,184,0.18)';
                   ]]]
             grid:
+              - position: relative
+              - z-index: 1
               - grid-template-areas: "\"i\" \"n\" \"s\""
               - grid-template-columns: 1fr
               - grid-template-rows: 32px min-content min-content
@@ -329,7 +362,7 @@ card:
                   ]]]
               - color: |
                   [[[
-                    const state = String(states['sensor.house_humidity_state']?.state || '').toLowerCase();
+                    const state = variables.hi_humidity.bandState;
                     if (state === 'below_target') return '#38bdf8';
                     if (state === 'in_target') return '#4ade80';
                     if (state === 'above_target') return '#facc15';
@@ -354,7 +387,7 @@ card:
               - letter-spacing: 0.2px
               - color: |
                   [[[
-                    const state = String(states['sensor.house_humidity_state']?.state || '').toLowerCase();
+                    const state = variables.hi_humidity.bandState;
                     if (state === 'below_target') return '#38bdf8';
                     if (state === 'in_target') return '#4ade80';
                     if (state === 'above_target') return '#facc15';
@@ -400,7 +433,7 @@ card:
                 return room === 'unavailable' ? 'Unavailable' : 'Unknown';
               ]]]
             hi_summary: |
-              [[[ return {"title": "Condensation", "history": "sensor.worst_room_condensation", "description": "Shows the highest condensation risk across rooms with available readings.", "historyNote": "Recorded risk and reported source room, on separate aligned timelines.", "kind": "risk", "historyEntities": [{"id": "sensor.worst_room_condensation_risk", "label": "Highest reported risk", "kind": "risk"}, {"id": "sensor.worst_room_condensation", "label": "Reported source room", "kind": "source"}], "owner": "sensor.worst_room_condensation"}; ]]]
+              [[[ return {"title": "Condensation", "history": "sensor.worst_room_condensation", "description": "HI checks how close each room’s air temperature is to its dew point. A smaller gap means a higher risk of condensation.", "historyNote": "History shows the highest reported level and the room it came from on two timelines covering the same period.", "kind": "risk", "historyEntities": [{"id": "sensor.worst_room_condensation_risk", "label": "Highest reported risk", "kind": "risk"}, {"id": "sensor.worst_room_condensation", "label": "Reported source room", "kind": "source"}], "owner": "sensor.worst_room_condensation"}; ]]]
           triggers_update:
             - sensor.worst_room_condensation
             - sensor.worst_room_condensation_risk
@@ -425,12 +458,15 @@ card:
                 const view = variables.hi_summary;
                 const escapeHtml = value => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#039;');
                 const readable = value => typeof value === 'string' && value.trim() ? value.trim() : 'Unavailable';
-                const current = readable(states['sensor.worst_room_condensation']?.state);
-                const target = states[view.history];
+                const current = readable(states[view.history]?.state);
                 const historyAvailable = view.historyEntities.some(item => states[item.id]);
-                const historyName = readable(target?.attributes?.friendly_name);
                 const risk = variables.hi_risk;
-                const context = `Source: ${escapeHtml(current)}. Risk: ${escapeHtml(risk)}.`;
+                const knownRisk = ['OK', 'Watch', 'Risk', 'Danger'].includes(risk);
+                const knownRoom = !['unknown','unavailable'].includes(current.toLowerCase());
+                const context = knownRisk
+                  ? `The highest reported level is <strong>${escapeHtml(risk)}</strong>, recorded in <strong>${escapeHtml(current)}</strong>.`
+                  : knownRoom ? `HI reports <strong>${escapeHtml(current)}</strong> as the source room. Its risk level is ${escapeHtml(risk.toLowerCase())}.`
+                  : `The risk level is ${escapeHtml(risk.toLowerCase())}. The source room is ${escapeHtml(current.toLowerCase())}.`;
                 const identity = JSON.stringify(['__HI_UI_REVISION_STAMP__', view.title, view.kind, entity?.entity_id || view.owner, view.reason, view.history, (view.historyEntities || []).map(item => [item.kind, item.id])]);
                 return `<template class="hi-summary-template" data-hi-binding="${escapeHtml(identity)}">
                   <style>dialog.hi-summary-details { box-sizing:border-box; width:min(520px,calc(100vw - 32px)); max-height:calc(100vh - 32px); max-height:calc(100dvh - 32px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px)); top:env(safe-area-inset-top,0px); bottom:env(safe-area-inset-bottom,0px); overflow:auto; padding:20px; border:1px solid #354762; border-radius:20px; background:#0d1522; color:#e2e8f0; text-align:left; white-space:normal; font:14px/1.6 system-ui,sans-serif; }
@@ -443,10 +479,10 @@ card:
                   <button type="button" class="hi-summary-close" aria-label="Close" title="Close" autofocus><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18"><path d="m6 6 12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
                   <h2>${escapeHtml(view.title)}</h2>
                   <p class="hi-snapshot-time"></p>
-                  <p>${escapeHtml(view.description)}</p>
                   <p>${context}</p>
-                  <p>${historyAvailable ? escapeHtml(view.historyNote) : 'No history sources were available when this snapshot was captured.'}</p>
-                  <p>Available history depends on Home Assistant Recorder and retention.</p>
+                  <p>${escapeHtml(view.description)}</p>
+                  <p>${historyAvailable ? escapeHtml(view.historyNote) : 'The history sources were unavailable when you opened this panel.'}</p>
+                  <p>Home Assistant Recorder shows the history it has kept.</p>
                   <button type="button" class="hi-summary-history" ${historyAvailable ? '' : 'disabled'}>View history</button>
                 </template>`;
               ]]]
@@ -499,11 +535,12 @@ card:
                     return {records: unique.slice(omitted), status: unique.length ? 'ok' : 'empty', omitted, invalid};
                   }
                   // HI-MODE-PALETTE:START
+                  const alertRed = '#ef4444';
                   const modeColours = Object.freeze({
                     normal: '#e5e7eb', cooking: '#38bdf8', bathroom: '#4ade80', bath: '#4ade80',
                     air_quality: '#c084fc', global_gate: '#fbbf24', away: '#5eead4', paused: '#fde68a',
                     manual_override: '#f9a8d4', disabled: '#a5b4fc', telemetry_unavailable: '#fdba74',
-                    alert: '#fb923c', danger: '#f87171', co_emergency: '#ef4444',
+                    alert: alertRed, danger: alertRed, co_emergency: alertRed,
                   });
                   const modeColour = mode => Object.hasOwn(modeColours, mode) ? modeColours[mode] : '#64748b';
                   // HI-MODE-PALETTE:END
@@ -663,7 +700,7 @@ card:
                         }
                         html += '<p class="hi-history-note">Lines join recorded values. A recorded state such as Unavailable, or a change of unit, creates a break.</p>';
                       } else if (item.kind !== 'reason') {
-                        const colors = {ok:'#4ade80',watch:'#facc15',risk:'#fb923c',danger:'#f87171',unknown:'#64748b',neutral:'#7dd3fc'};
+                        const colors = {ok:'#4ade80',watch:'#facc15',risk:alertRed,danger:alertRed,unknown:'#64748b',neutral:'#7dd3fc'};
                         const colorFor = value => {
                           if (item.kind === 'source') return sourceColor(value, document);
                           if (item.kind === 'mode') return modeColour(value);
@@ -717,7 +754,7 @@ card:
                           if (disposed || !activeVisit || timedOut || requestGeneration !== generation || !owner.isConnected || !dialog.isConnected) return;
                           content.replaceChildren();
                           const context = document.createElement('p'); context.className='hi-history-note';
-                          context.textContent = allowed.some(item=>item.kind==='numeric') ? 'Each chart shows a recorded house average. The mix of sensors can change over time. Details of that mix are unavailable for past readings. For CO emergencies, use dedicated CO safety information.' : allowed.some(item=>item.kind==='risk') ? 'Risk and room changes are recorded separately. “OK” reflects the room readings available at the time.' : 'Explore HI’s recorded modes and reasons. Each keeps its own timestamp. These records describe HI’s selected mode.';
+                          context.textContent = allowed.some(item=>item.kind==='numeric') ? 'Each chart shows a recorded house average. The mix of sensors can change over time. Details of that mix are unavailable for past readings. For CO emergencies, use dedicated CO safety information.' : allowed.some(item=>item.kind==='risk') ? 'The first chart tracks the highest reported risk. The second tracks which room reported it. Either can change on its own. “OK” applies to the rooms with readings at that time.' : 'Explore HI’s recorded modes and reasons. Each keeps its own timestamp. These records describe HI’s selected mode.';
                           content.appendChild(context);
                           const range = document.createElement('p'); range.className='hi-history-note';
                           range.textContent = `${date(start)} — ${date(end)}. “State at start” shows the value carried into this period. Its timestamp marks the start of your selected range.`;
@@ -861,7 +898,7 @@ card:
                 dialog.setAttribute('aria-label', `${variables.hi_summary.title} details`);
                 dialog.innerHTML = snapshot;
                 const captured = new Date().toLocaleString();
-                dialog.querySelector('.hi-snapshot-time').textContent = `Snapshot captured at ${captured}. Close and reopen to refresh.`;
+                dialog.querySelector('.hi-snapshot-time').textContent = `Snapshot taken at ${captured}. Reopen this panel for the latest readings.`;
                 const previousFocus = owner.shadowRoot?.activeElement || document.activeElement;
                 let observer;
                 let idleDispose;
@@ -917,6 +954,8 @@ card:
                 catch (_) { cleanup(); history(); }
               ]]]
           extra_styles: |
+            :host, #card, button { -webkit-tap-highlight-color: transparent; }
+            #card:focus:not(:focus-visible), button:focus:not(:focus-visible) { outline: none; }
             .hi-summary-open { position:absolute; inset:0; width:100%; height:100%; padding:0; border:0; border-radius:inherit; background:transparent; pointer-events:none; }
             .hi-summary-open:focus-visible { outline:2px solid #38bdf8; outline-offset:-4px; }
           styles:
@@ -953,7 +992,7 @@ card:
                   [[[
                     const r = variables.hi_risk.toLowerCase();
                     if (!r) return '2px solid rgba(148,163,184,0.22)';
-                    if (r.includes('danger') || r.includes('risk')) return '2px solid rgba(239,68,68,0.85)';
+                    if (r.includes('danger') || r.includes('risk')) return '1px solid rgba(239,68,68,0.85)';
                     if (r.includes('watch') || r.includes('elev')) return '2px solid rgba(250,204,21,0.75)';
                     if (r.includes('low') || r.includes('ok') || r.includes('safe')) return '2px solid rgba(74,222,128,0.70)';
                     return '2px solid rgba(148,163,184,0.22)';
@@ -962,12 +1001,14 @@ card:
                   [[[
                     const r = variables.hi_risk.toLowerCase();
                     if (!r) return '0 3px 8px rgba(0,0,0,0.24), inset 0 1px 0 rgba(255,255,255,0.05), 0 0 16px rgba(148,163,184,0.18)';
-                    if (r.includes('danger') || r.includes('risk')) return '0 3px 8px rgba(0,0,0,0.24), inset 0 1px 0 rgba(255,255,255,0.05), 0 0 24px rgba(239,68,68,0.22)';
+                    if (r.includes('danger') || r.includes('risk')) return '0 0 13px color-mix(in srgb, #ef4444 45%, rgba(148,163,184,0.10))';
                     if (r.includes('watch') || r.includes('elev')) return '0 3px 8px rgba(0,0,0,0.24), inset 0 1px 0 rgba(255,255,255,0.05), 0 0 24px rgba(250,204,21,0.22)';
                     if (r.includes('low') || r.includes('ok') || r.includes('safe')) return '0 3px 8px rgba(0,0,0,0.24), inset 0 1px 0 rgba(255,255,255,0.05), 0 0 24px rgba(74,222,128,0.22)';
                     return '0 3px 8px rgba(0,0,0,0.24), inset 0 1px 0 rgba(255,255,255,0.05), 0 0 16px rgba(148,163,184,0.18)';
                   ]]]
             grid:
+              - position: relative
+              - z-index: 1
               - grid-template-areas: "\"i\" \"n\" \"s\""
               - grid-template-columns: 1fr
               - grid-template-rows: 32px min-content min-content
@@ -1052,7 +1093,7 @@ card:
                 return room === 'unavailable' ? 'Unavailable' : 'Unknown';
               ]]]
             hi_summary: |
-              [[[ return {"title": "Mould", "history": "sensor.worst_room_mould", "description": "Shows the highest mould risk across rooms with available readings.", "historyNote": "Recorded risk and reported source room, on separate aligned timelines.", "kind": "risk", "historyEntities": [{"id": "sensor.worst_room_mould_risk", "label": "Highest reported risk", "kind": "risk"}, {"id": "sensor.worst_room_mould", "label": "Reported source room", "kind": "source"}], "owner": "sensor.worst_room_mould"}; ]]]
+              [[[ return {"title": "Mould", "history": "sensor.worst_room_mould", "description": "HI estimates mould risk from the room’s humidity and how close its air temperature is to the dew point.", "historyNote": "History shows the highest reported level and the room it came from on two timelines covering the same period.", "kind": "risk", "historyEntities": [{"id": "sensor.worst_room_mould_risk", "label": "Highest reported risk", "kind": "risk"}, {"id": "sensor.worst_room_mould", "label": "Reported source room", "kind": "source"}], "owner": "sensor.worst_room_mould"}; ]]]
           triggers_update:
             - sensor.worst_room_mould
             - sensor.worst_room_mould_risk
@@ -1077,12 +1118,15 @@ card:
                 const view = variables.hi_summary;
                 const escapeHtml = value => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#039;');
                 const readable = value => typeof value === 'string' && value.trim() ? value.trim() : 'Unavailable';
-                const current = readable(states['sensor.worst_room_mould']?.state);
-                const target = states[view.history];
+                const current = readable(states[view.history]?.state);
                 const historyAvailable = view.historyEntities.some(item => states[item.id]);
-                const historyName = readable(target?.attributes?.friendly_name);
                 const risk = variables.hi_risk;
-                const context = `Source: ${escapeHtml(current)}. Risk: ${escapeHtml(risk)}.`;
+                const knownRisk = ['OK', 'Watch', 'Risk', 'Danger'].includes(risk);
+                const knownRoom = !['unknown','unavailable'].includes(current.toLowerCase());
+                const context = knownRisk
+                  ? `The highest reported level is <strong>${escapeHtml(risk)}</strong>, recorded in <strong>${escapeHtml(current)}</strong>.`
+                  : knownRoom ? `HI reports <strong>${escapeHtml(current)}</strong> as the source room. Its risk level is ${escapeHtml(risk.toLowerCase())}.`
+                  : `The risk level is ${escapeHtml(risk.toLowerCase())}. The source room is ${escapeHtml(current.toLowerCase())}.`;
                 const identity = JSON.stringify(['__HI_UI_REVISION_STAMP__', view.title, view.kind, entity?.entity_id || view.owner, view.reason, view.history, (view.historyEntities || []).map(item => [item.kind, item.id])]);
                 return `<template class="hi-summary-template" data-hi-binding="${escapeHtml(identity)}">
                   <style>dialog.hi-summary-details { box-sizing:border-box; width:min(520px,calc(100vw - 32px)); max-height:calc(100vh - 32px); max-height:calc(100dvh - 32px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px)); top:env(safe-area-inset-top,0px); bottom:env(safe-area-inset-bottom,0px); overflow:auto; padding:20px; border:1px solid #354762; border-radius:20px; background:#0d1522; color:#e2e8f0; text-align:left; white-space:normal; font:14px/1.6 system-ui,sans-serif; }
@@ -1095,10 +1139,10 @@ card:
                   <button type="button" class="hi-summary-close" aria-label="Close" title="Close" autofocus><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18"><path d="m6 6 12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
                   <h2>${escapeHtml(view.title)}</h2>
                   <p class="hi-snapshot-time"></p>
-                  <p>${escapeHtml(view.description)}</p>
                   <p>${context}</p>
-                  <p>${historyAvailable ? escapeHtml(view.historyNote) : 'No history sources were available when this snapshot was captured.'}</p>
-                  <p>Available history depends on Home Assistant Recorder and retention.</p>
+                  <p>${escapeHtml(view.description)}</p>
+                  <p>${historyAvailable ? escapeHtml(view.historyNote) : 'The history sources were unavailable when you opened this panel.'}</p>
+                  <p>Home Assistant Recorder shows the history it has kept.</p>
                   <button type="button" class="hi-summary-history" ${historyAvailable ? '' : 'disabled'}>View history</button>
                 </template>`;
               ]]]
@@ -1151,11 +1195,12 @@ card:
                     return {records: unique.slice(omitted), status: unique.length ? 'ok' : 'empty', omitted, invalid};
                   }
                   // HI-MODE-PALETTE:START
+                  const alertRed = '#ef4444';
                   const modeColours = Object.freeze({
                     normal: '#e5e7eb', cooking: '#38bdf8', bathroom: '#4ade80', bath: '#4ade80',
                     air_quality: '#c084fc', global_gate: '#fbbf24', away: '#5eead4', paused: '#fde68a',
                     manual_override: '#f9a8d4', disabled: '#a5b4fc', telemetry_unavailable: '#fdba74',
-                    alert: '#fb923c', danger: '#f87171', co_emergency: '#ef4444',
+                    alert: alertRed, danger: alertRed, co_emergency: alertRed,
                   });
                   const modeColour = mode => Object.hasOwn(modeColours, mode) ? modeColours[mode] : '#64748b';
                   // HI-MODE-PALETTE:END
@@ -1315,7 +1360,7 @@ card:
                         }
                         html += '<p class="hi-history-note">Lines join recorded values. A recorded state such as Unavailable, or a change of unit, creates a break.</p>';
                       } else if (item.kind !== 'reason') {
-                        const colors = {ok:'#4ade80',watch:'#facc15',risk:'#fb923c',danger:'#f87171',unknown:'#64748b',neutral:'#7dd3fc'};
+                        const colors = {ok:'#4ade80',watch:'#facc15',risk:alertRed,danger:alertRed,unknown:'#64748b',neutral:'#7dd3fc'};
                         const colorFor = value => {
                           if (item.kind === 'source') return sourceColor(value, document);
                           if (item.kind === 'mode') return modeColour(value);
@@ -1369,7 +1414,7 @@ card:
                           if (disposed || !activeVisit || timedOut || requestGeneration !== generation || !owner.isConnected || !dialog.isConnected) return;
                           content.replaceChildren();
                           const context = document.createElement('p'); context.className='hi-history-note';
-                          context.textContent = allowed.some(item=>item.kind==='numeric') ? 'Each chart shows a recorded house average. The mix of sensors can change over time. Details of that mix are unavailable for past readings. For CO emergencies, use dedicated CO safety information.' : allowed.some(item=>item.kind==='risk') ? 'Risk and room changes are recorded separately. “OK” reflects the room readings available at the time.' : 'Explore HI’s recorded modes and reasons. Each keeps its own timestamp. These records describe HI’s selected mode.';
+                          context.textContent = allowed.some(item=>item.kind==='numeric') ? 'Each chart shows a recorded house average. The mix of sensors can change over time. Details of that mix are unavailable for past readings. For CO emergencies, use dedicated CO safety information.' : allowed.some(item=>item.kind==='risk') ? 'The first chart tracks the highest reported risk. The second tracks which room reported it. Either can change on its own. “OK” applies to the rooms with readings at that time.' : 'Explore HI’s recorded modes and reasons. Each keeps its own timestamp. These records describe HI’s selected mode.';
                           content.appendChild(context);
                           const range = document.createElement('p'); range.className='hi-history-note';
                           range.textContent = `${date(start)} — ${date(end)}. “State at start” shows the value carried into this period. Its timestamp marks the start of your selected range.`;
@@ -1513,7 +1558,7 @@ card:
                 dialog.setAttribute('aria-label', `${variables.hi_summary.title} details`);
                 dialog.innerHTML = snapshot;
                 const captured = new Date().toLocaleString();
-                dialog.querySelector('.hi-snapshot-time').textContent = `Snapshot captured at ${captured}. Close and reopen to refresh.`;
+                dialog.querySelector('.hi-snapshot-time').textContent = `Snapshot taken at ${captured}. Reopen this panel for the latest readings.`;
                 const previousFocus = owner.shadowRoot?.activeElement || document.activeElement;
                 let observer;
                 let idleDispose;
@@ -1569,6 +1614,8 @@ card:
                 catch (_) { cleanup(); history(); }
               ]]]
           extra_styles: |
+            :host, #card, button { -webkit-tap-highlight-color: transparent; }
+            #card:focus:not(:focus-visible), button:focus:not(:focus-visible) { outline: none; }
             .hi-summary-open { position:absolute; inset:0; width:100%; height:100%; padding:0; border:0; border-radius:inherit; background:transparent; pointer-events:none; }
             .hi-summary-open:focus-visible { outline:2px solid #38bdf8; outline-offset:-4px; }
           styles:
@@ -1605,7 +1652,7 @@ card:
                   [[[
                     const r = variables.hi_risk.toLowerCase();
                     if (!r) return '2px solid rgba(148,163,184,0.22)';
-                    if (r.includes('danger') || r.includes('risk')) return '2px solid rgba(239,68,68,0.85)';
+                    if (r.includes('danger') || r.includes('risk')) return '1px solid rgba(239,68,68,0.85)';
                     if (r.includes('watch') || r.includes('elev')) return '2px solid rgba(250,204,21,0.75)';
                     if (r.includes('low') || r.includes('ok') || r.includes('safe')) return '2px solid rgba(74,222,128,0.70)';
                     return '2px solid rgba(148,163,184,0.22)';
@@ -1614,12 +1661,14 @@ card:
                   [[[
                     const r = variables.hi_risk.toLowerCase();
                     if (!r) return '0 3px 8px rgba(0,0,0,0.24), inset 0 1px 0 rgba(255,255,255,0.05), 0 0 16px rgba(148,163,184,0.18)';
-                    if (r.includes('danger') || r.includes('risk')) return '0 3px 8px rgba(0,0,0,0.24), inset 0 1px 0 rgba(255,255,255,0.05), 0 0 24px rgba(239,68,68,0.22)';
+                    if (r.includes('danger') || r.includes('risk')) return '0 0 13px color-mix(in srgb, #ef4444 45%, rgba(148,163,184,0.10))';
                     if (r.includes('watch') || r.includes('elev')) return '0 3px 8px rgba(0,0,0,0.24), inset 0 1px 0 rgba(255,255,255,0.05), 0 0 24px rgba(250,204,21,0.22)';
                     if (r.includes('low') || r.includes('ok') || r.includes('safe')) return '0 3px 8px rgba(0,0,0,0.24), inset 0 1px 0 rgba(255,255,255,0.05), 0 0 24px rgba(74,222,128,0.22)';
                     return '0 3px 8px rgba(0,0,0,0.24), inset 0 1px 0 rgba(255,255,255,0.05), 0 0 16px rgba(148,163,184,0.18)';
                   ]]]
             grid:
+              - position: relative
+              - z-index: 1
               - grid-template-areas: "\"i\" \"n\" \"s\""
               - grid-template-columns: 1fr
               - grid-template-rows: 32px min-content min-content
@@ -1705,8 +1754,10 @@ card:
                   || sourceInvalid;
                 if (numeric && !blocked) {
                   const drift = Number(raw);
-                  return { kind: 'ready', text: `${drift > 0 ? '+' : ''}${drift.toFixed(1)}%`,
-                    detail: `Current drift: ${drift > 0 ? '+' : ''}${drift.toFixed(1)} percentage points.` };
+                  const points = Math.abs(drift);
+                  const detail = drift === 0 ? 'House humidity matches its seven-day average.'
+                    : `House humidity is ${points.toFixed(1)} percentage ${points === 1 ? 'point' : 'points'} ${drift > 0 ? 'above' : 'below'} its seven-day average.`;
+                  return { kind: 'ready', text: `${drift > 0 ? '+' : ''}${drift.toFixed(1)} pp`, detail };
                 }
                 const historyOnly = !numeric && attrs.reason === historyReason
                   && attrs.dependency_status === 'history_not_ready'
@@ -1720,25 +1771,25 @@ card:
                 if (historyOnly && ratiosValid) {
                   const progress = Math.min(99, Math.floor(coverage / required * 100));
                   return { kind: 'baseline', progress, text: `Baseline · ${progress}%`,
-                    detail: `Baseline progress: ${progress}%. History covers ${(coverage * 100).toFixed(1)}% of the seven-day window; ${(required * 100).toFixed(1)}% is required.` };
+                    detail: `Baseline progress is ${progress}%. Readings span ${(coverage * 100).toFixed(1)}% of the past seven days. HI needs ${(required * 100).toFixed(1)}% coverage to calculate drift.` };
                 }
                 if (historyOnly && missingRatio
                     && (coverage === undefined || (finite(coverage) && coverage >= 0 && coverage <= 1))
                     && (required === undefined || (finite(required) && required > 0 && required <= 1))) {
-                  return { kind: 'waiting', text: 'Waiting for history', detail: 'HI is waiting for enough Statistics history. Baseline progress is unavailable.' };
+                  return { kind: 'waiting', text: 'Waiting for history', detail: 'HI is waiting for more humidity history from the Statistics helper. Baseline progress is unavailable.' };
                 }
                 if (!numeric && attrs.dependency_status === 'missing' && attrs.reason === 'statistics_dependency_missing'
                     && Array.isArray(blockers) && blockers.length === 1 && blockers[0] === attrs.reason) {
-                  return { kind: 'setup', text: 'Setup needed', detail: typeof attrs.repair_summary === 'string' ? attrs.repair_summary : 'The seven-day Statistics helper is missing.' };
+                  return { kind: 'setup', text: 'Setup needed', detail: typeof attrs.repair_summary === 'string' && attrs.repair_summary.trim() ? attrs.repair_summary : 'Set up the seven-day Statistics helper so HI can calculate humidity drift.' };
                 }
                 const reasons = {
                   current_house_humidity_unavailable: 'Current house humidity is unavailable.',
                   statistics_dependency_source_not_valid: 'The Statistics helper reports an invalid humidity source.',
                   statistics_dependency_unknown: 'The Statistics helper is waiting for a usable value.',
                   statistics_dependency_unavailable: 'The Statistics helper is unavailable.',
-                  statistics_dependency_non_numeric: 'The Statistics helper needs a numeric mean to calculate drift.'
+                  statistics_dependency_non_numeric: 'HI needs a numeric average from the Statistics helper to calculate drift.'
                 };
-                return { kind: 'unavailable', text: 'Unavailable', detail: reasons[attrs.reason] || 'Drift and baseline progress are awaiting valid evidence.' };
+                return { kind: 'unavailable', text: 'Unavailable', detail: reasons[attrs.reason] || 'HI needs valid readings to show drift or baseline progress.' };
               ]]]
           state_display: |
             [[[
@@ -1770,11 +1821,12 @@ card:
                 dialog.hi-drift-details progress { width:100%; accent-color:#38bdf8; }</style>
                 <button type="button" class="hi-drift-close" aria-label="Close" title="Close" autofocus><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18"><path d="m6 6 12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
                 <h2>Seven-day humidity drift</h2>
-                <p>Compares the current house average humidity with its seven-day mean. Values above zero mean wetter than that average; values below zero mean drier. The difference is measured in percentage points.</p>
+                <p class="hi-snapshot-time"></p>
                 <p>${escapeHtml(view.detail)}</p>
+                <p>Drift compares the latest house average humidity with its average over the past seven days. A positive value means the house is more humid than usual. A negative value means it is drier. The badge shows the difference in percentage points (pp).</p>
                 ${view.kind === 'baseline' ? `<progress max="100" value="${view.progress}" aria-label="Baseline progress: ${view.progress}%"></progress>` : ''}
-                ${view.kind === 'baseline' || view.kind === 'waiting' ? '<p>HI needs enough recorded history for the seven-day comparison. Progress follows the Statistics helper’s time coverage and can change as gaps enter or leave the window.</p>' : ''}
-                <p>View history opens the recorded drift values. Available history depends on Recorder and retention; it is separate from the Statistics helper’s baseline.</p>
+                ${view.kind === 'baseline' || view.kind === 'waiting' ? '<p>HI needs enough humidity history to make the seven-day comparison. Progress measures how much time the Statistics helper’s readings cover. It can rise or fall as gaps enter or leave the seven-day window.</p>' : ''}
+                <p>View history shows the drift values kept by Home Assistant Recorder. The Statistics helper builds the baseline separately.</p>
                 <button type="button" class="hi-drift-history">View history</button>
                 </template>`;
               ]]]
@@ -1856,6 +1908,7 @@ card:
                 dialog.setAttribute('data-hi-drift-dialog', '');
                 dialog.setAttribute('aria-label', 'Seven-day humidity drift details');
                 dialog.innerHTML = snapshot;
+                dialog.querySelector('.hi-snapshot-time').textContent = `Snapshot taken at ${new Date().toLocaleString()}. Reopen this panel for the latest readings.`;
                 const previousFocus = owner.shadowRoot?.activeElement || document.activeElement;
                 let observer;
                 let idleDispose;
@@ -1906,6 +1959,8 @@ card:
           hold_action:
             action: more-info
           extra_styles: |
+            :host, #card, button { -webkit-tap-highlight-color: transparent; }
+            #card:focus:not(:focus-visible), button:focus:not(:focus-visible) { outline: none; }
             .hi-drift-open { position:absolute; inset:0; width:100%; height:100%; padding:0; border:0; border-radius:inherit; background:transparent; cursor:pointer; }
             .hi-drift-open:focus-visible { outline:2px solid #38bdf8; outline-offset:-4px; }
           styles:
@@ -1941,7 +1996,7 @@ card:
                   [[[
                     const d = variables.hi_drift.kind === 'ready' ? Number(entity.state) : NaN;
                     if (isNaN(d)) return '2px solid rgba(148,163,184,0.22)';
-                    if (Math.abs(d) >= 6.5) return '2px solid rgba(239,68,68,0.85)';
+                    if (Math.abs(d) >= 6.5) return '1px solid rgba(239,68,68,0.85)';
                     if (Math.abs(d) < 0.5) return '2px solid rgba(148,163,184,0.35)';
                     if (d > 0) return '2px solid rgba(250,204,21,0.75)';
                     return '2px solid rgba(125,211,252,0.75)';
@@ -1950,12 +2005,14 @@ card:
                   [[[
                     const d = variables.hi_drift.kind === 'ready' ? Number(entity.state) : NaN;
                     if (isNaN(d)) return '0 3px 8px rgba(0,0,0,0.24), inset 0 1px 0 rgba(255,255,255,0.05), 0 0 16px rgba(148,163,184,0.18)';
-                    if (Math.abs(d) >= 5) return '0 3px 8px rgba(0,0,0,0.24), inset 0 1px 0 rgba(255,255,255,0.05), 0 0 24px rgba(239,68,68,0.22)';
+                    if (Math.abs(d) >= 5) return '0 0 13px color-mix(in srgb, #ef4444 45%, rgba(148,163,184,0.10))';
                     if (Math.abs(d) < 0.5) return '0 3px 8px rgba(0,0,0,0.24), inset 0 1px 0 rgba(255,255,255,0.05), 0 0 18px rgba(148,163,184,0.20)';
                     if (d > 0) return '0 3px 8px rgba(0,0,0,0.24), inset 0 1px 0 rgba(255,255,255,0.05), 0 0 22px rgba(250,204,21,0.22)';
                     return '0 3px 8px rgba(0,0,0,0.24), inset 0 1px 0 rgba(255,255,255,0.05), 0 0 22px rgba(125,211,252,0.22)';
                   ]]]
             grid:
+              - position: relative
+              - z-index: 1
               - grid-template-areas: "\"i\" \"n\" \"s\""
               - grid-template-columns: 1fr
               - grid-template-rows: |
@@ -2298,11 +2355,12 @@ card:
           [[[
             const rawMode = String(states['sensor.air_control_mode']?.state || '').trim().toLowerCase();
             // HI-LIVE-MODE-PALETTE:START
+            const alertRed = '#ef4444';
             const modeColours = Object.freeze({
               normal: '#e5e7eb', cooking: '#38bdf8', bathroom: '#4ade80', bath: '#4ade80',
               air_quality: '#c084fc', global_gate: '#fbbf24', away: '#5eead4', paused: '#fde68a',
               manual_override: '#f9a8d4', disabled: '#a5b4fc', telemetry_unavailable: '#fdba74',
-              alert: '#fb923c', danger: '#f87171', co_emergency: '#ef4444',
+              alert: alertRed, danger: alertRed, co_emergency: alertRed,
             });
             const modeColour = mode => Object.hasOwn(modeColours, mode) ? modeColours[mode] : '#64748b';
             // HI-LIVE-MODE-PALETTE:END
@@ -2409,17 +2467,13 @@ card:
               const colour = modeColour(mode);
               if (mode === 'telemetry_unavailable') return ['TELEMETRY UNAVAILABLE', colour];
               if (!modeKnown) return ['UNKNOWN', colour];
-              if (red) {
-                // An independent alert or CO override retains its live warning colour.
-                const exactMode = mode === 'co_emergency' || (mode === 'alert' && !coE);
-                return ['ALERT', exactMode ? colour : '#ef4444'];
-              }
+              if (red) return ['ALERT', alertRed];
               if (gateActive) return ['GATE', colour];
               if (zone1) return ['ZONE 1', colour];
               if (zone2) return ['ZONE 2', colour];
               if (aqActive) {
                 if (mode === 'air_quality') return ['AQ', colour];
-                return ['AQ', mode === 'danger' ? '#ef4444' : '#a855f7'];
+                return ['AQ', mode === 'danger' ? alertRed : '#a855f7'];
               }
               if (ready) return ['READY', colour];
               return [mode.replace(/_/g,' ').toUpperCase(), colour];
@@ -2430,7 +2484,7 @@ card:
             out.push(chip(modeBadgeLabel, cMode, true));
             if (aqD) out.push(chip('AQ Downstairs', '#a855f7'));
             if (aqU) out.push(chip('AQ Upstairs', '#a855f7'));
-            if (coE) out.push(chip('CO EMERGENCY', '#ef4444', true));
+            if (coE) out.push(chip('CO EMERGENCY', alertRed, true));
             const alertContextId =
               Object.keys(states).find((id) => id === 'sensor.active_alert_context') ||
               Object.keys(states).find((id) => /^sensor\\..*active_alert_context$/.test(id));
@@ -2439,7 +2493,7 @@ card:
               const alertChipText = alertContext.startsWith('Humidity Danger · ')
                 ? (alertContext.replace(/\s*·\s*[^·]*\s>=\s.*$/, '').trim() || alertContext)
                 : alertContext;
-              out.push(chip(alertChipText, '#ef4444', true));
+              out.push(chip(alertChipText, alertRed, true));
             }
             if (timeGateActive) out.push(chip('Time Gate', '#f59e0b'));
             if (presenceGateActive) out.push(chip('Presence Gate', '#f59e0b'));
@@ -3076,11 +3130,12 @@ card:
                 return {records: unique.slice(omitted), status: unique.length ? 'ok' : 'empty', omitted, invalid};
               }
               // HI-MODE-PALETTE:START
+              const alertRed = '#ef4444';
               const modeColours = Object.freeze({
                 normal: '#e5e7eb', cooking: '#38bdf8', bathroom: '#4ade80', bath: '#4ade80',
                 air_quality: '#c084fc', global_gate: '#fbbf24', away: '#5eead4', paused: '#fde68a',
                 manual_override: '#f9a8d4', disabled: '#a5b4fc', telemetry_unavailable: '#fdba74',
-                alert: '#fb923c', danger: '#f87171', co_emergency: '#ef4444',
+                alert: alertRed, danger: alertRed, co_emergency: alertRed,
               });
               const modeColour = mode => Object.hasOwn(modeColours, mode) ? modeColours[mode] : '#64748b';
               // HI-MODE-PALETTE:END
@@ -3240,7 +3295,7 @@ card:
                     }
                     html += '<p class="hi-history-note">Lines join recorded values. A recorded state such as Unavailable, or a change of unit, creates a break.</p>';
                   } else if (item.kind !== 'reason') {
-                    const colors = {ok:'#4ade80',watch:'#facc15',risk:'#fb923c',danger:'#f87171',unknown:'#64748b',neutral:'#7dd3fc'};
+                    const colors = {ok:'#4ade80',watch:'#facc15',risk:alertRed,danger:alertRed,unknown:'#64748b',neutral:'#7dd3fc'};
                     const colorFor = value => {
                       if (item.kind === 'source') return sourceColor(value, document);
                       if (item.kind === 'mode') return modeColour(value);
@@ -3294,7 +3349,7 @@ card:
                       if (disposed || !activeVisit || timedOut || requestGeneration !== generation || !owner.isConnected || !dialog.isConnected) return;
                       content.replaceChildren();
                       const context = document.createElement('p'); context.className='hi-history-note';
-                      context.textContent = allowed.some(item=>item.kind==='numeric') ? 'Each chart shows a recorded house average. The mix of sensors can change over time. Details of that mix are unavailable for past readings. For CO emergencies, use dedicated CO safety information.' : allowed.some(item=>item.kind==='risk') ? 'Risk and room changes are recorded separately. “OK” reflects the room readings available at the time.' : 'Explore HI’s recorded modes and reasons. Each keeps its own timestamp. These records describe HI’s selected mode.';
+                      context.textContent = allowed.some(item=>item.kind==='numeric') ? 'Each chart shows a recorded house average. The mix of sensors can change over time. Details of that mix are unavailable for past readings. For CO emergencies, use dedicated CO safety information.' : allowed.some(item=>item.kind==='risk') ? 'The first chart tracks the highest reported risk. The second tracks which room reported it. Either can change on its own. “OK” applies to the rooms with readings at that time.' : 'Explore HI’s recorded modes and reasons. Each keeps its own timestamp. These records describe HI’s selected mode.';
                       content.appendChild(context);
                       const range = document.createElement('p'); range.className='hi-history-note';
                       range.textContent = `${date(start)} — ${date(end)}. “State at start” shows the value carried into this period. Its timestamp marks the start of your selected range.`;
@@ -3496,6 +3551,8 @@ card:
       hold_action:
         action: more-info
       extra_styles: |
+        :host, #card, button { -webkit-tap-highlight-color: transparent; }
+        #card:focus:not(:focus-visible), button:focus:not(:focus-visible) { outline: none; }
         .hi-summary-open { position:absolute; inset:0; width:100%; height:100%; padding:0; border:0; border-radius:inherit; background:transparent; pointer-events:none; }
         .hi-summary-open:focus-visible { outline:2px solid #38bdf8; outline-offset:-4px; }
       styles:
@@ -3934,6 +3991,8 @@ card:
                 catch (_) { cleanup(); history(); }
               ]]]
           extra_styles: |
+            :host, #card, button { -webkit-tap-highlight-color: transparent; }
+            #card:focus:not(:focus-visible), button:focus:not(:focus-visible) { outline: none; }
             .hi-summary-open { position:absolute; inset:0; width:100%; height:100%; padding:0; border:0; border-radius:inherit; background:transparent; pointer-events:none; }
             .hi-summary-open:focus-visible { outline:2px solid #38bdf8; outline-offset:-4px; }
           styles:
@@ -4232,6 +4291,8 @@ card:
                 catch (_) { cleanup(); history(); }
               ]]]
           extra_styles: |
+            :host, #card, button { -webkit-tap-highlight-color: transparent; }
+            #card:focus:not(:focus-visible), button:focus:not(:focus-visible) { outline: none; }
             .hi-summary-open { position:absolute; inset:0; width:100%; height:100%; padding:0; border:0; border-radius:inherit; background:transparent; pointer-events:none; }
             .hi-summary-open:focus-visible { outline:2px solid #38bdf8; outline-offset:-4px; }
           styles:
@@ -4530,6 +4591,8 @@ card:
                 catch (_) { cleanup(); history(); }
               ]]]
           extra_styles: |
+            :host, #card, button { -webkit-tap-highlight-color: transparent; }
+            #card:focus:not(:focus-visible), button:focus:not(:focus-visible) { outline: none; }
             .hi-summary-open { position:absolute; inset:0; width:100%; height:100%; padding:0; border:0; border-radius:inherit; background:transparent; pointer-events:none; }
             .hi-summary-open:focus-visible { outline:2px solid #38bdf8; outline-offset:-4px; }
           styles:
@@ -5004,11 +5067,12 @@ card:
                     return {records: unique.slice(omitted), status: unique.length ? 'ok' : 'empty', omitted, invalid};
                   }
                   // HI-MODE-PALETTE:START
+                  const alertRed = '#ef4444';
                   const modeColours = Object.freeze({
                     normal: '#e5e7eb', cooking: '#38bdf8', bathroom: '#4ade80', bath: '#4ade80',
                     air_quality: '#c084fc', global_gate: '#fbbf24', away: '#5eead4', paused: '#fde68a',
                     manual_override: '#f9a8d4', disabled: '#a5b4fc', telemetry_unavailable: '#fdba74',
-                    alert: '#fb923c', danger: '#f87171', co_emergency: '#ef4444',
+                    alert: alertRed, danger: alertRed, co_emergency: alertRed,
                   });
                   const modeColour = mode => Object.hasOwn(modeColours, mode) ? modeColours[mode] : '#64748b';
                   // HI-MODE-PALETTE:END
@@ -5168,7 +5232,7 @@ card:
                         }
                         html += '<p class="hi-history-note">Lines join recorded values. A recorded state such as Unavailable, or a change of unit, creates a break.</p>';
                       } else if (item.kind !== 'reason') {
-                        const colors = {ok:'#4ade80',watch:'#facc15',risk:'#fb923c',danger:'#f87171',unknown:'#64748b',neutral:'#7dd3fc'};
+                        const colors = {ok:'#4ade80',watch:'#facc15',risk:alertRed,danger:alertRed,unknown:'#64748b',neutral:'#7dd3fc'};
                         const colorFor = value => {
                           if (item.kind === 'source') return sourceColor(value, document);
                           if (item.kind === 'mode') return modeColour(value);
@@ -5222,7 +5286,7 @@ card:
                           if (disposed || !activeVisit || timedOut || requestGeneration !== generation || !owner.isConnected || !dialog.isConnected) return;
                           content.replaceChildren();
                           const context = document.createElement('p'); context.className='hi-history-note';
-                          context.textContent = allowed.some(item=>item.kind==='numeric') ? 'Each chart shows a recorded house average. The mix of sensors can change over time. Details of that mix are unavailable for past readings. For CO emergencies, use dedicated CO safety information.' : allowed.some(item=>item.kind==='risk') ? 'Risk and room changes are recorded separately. “OK” reflects the room readings available at the time.' : 'Explore HI’s recorded modes and reasons. Each keeps its own timestamp. These records describe HI’s selected mode.';
+                          context.textContent = allowed.some(item=>item.kind==='numeric') ? 'Each chart shows a recorded house average. The mix of sensors can change over time. Details of that mix are unavailable for past readings. For CO emergencies, use dedicated CO safety information.' : allowed.some(item=>item.kind==='risk') ? 'The first chart tracks the highest reported risk. The second tracks which room reported it. Either can change on its own. “OK” applies to the rooms with readings at that time.' : 'Explore HI’s recorded modes and reasons. Each keeps its own timestamp. These records describe HI’s selected mode.';
                           content.appendChild(context);
                           const range = document.createElement('p'); range.className='hi-history-note';
                           range.textContent = `${date(start)} — ${date(end)}. “State at start” shows the value carried into this period. Its timestamp marks the start of your selected range.`;
@@ -5426,6 +5490,8 @@ card:
                 catch (_) { cleanup(); history(); }
               ]]]
           extra_styles: |
+            :host, #card, button { -webkit-tap-highlight-color: transparent; }
+            #card:focus:not(:focus-visible), button:focus:not(:focus-visible) { outline: none; }
             .hi-summary-open { position:absolute; inset:0; width:100%; height:100%; padding:0; border:0; border-radius:inherit; background:transparent; pointer-events:none; }
             .hi-summary-open:focus-visible { outline:2px solid #38bdf8; outline-offset:-4px; }
           styles:
@@ -6346,7 +6412,10 @@ card:
                 - align-self: center
                 - justify-self: center
           extra_styles: |
-            #card:focus-visible { outline:2px solid #a78bfa; outline-offset:-3px; }
+            :host, #card, button { -webkit-tap-highlight-color: transparent; }
+            #card:focus:not(:focus-visible), button:focus:not(:focus-visible) { outline: none; }
+            #card > ha-ripple { display:none; }
+            #card:focus-visible { outline:2px solid #e2e8f0; outline-offset:-3px; }
             .hi-stability-interactive { position:relative; width:82px; height:82px; }
             .hi-stability-display-label, .hi-stability-presentation-overlay { display:none; }
             :host([data-hi-stability-feedback="yes"]) .hi-stability-backend-label { display:none; }
@@ -7031,6 +7100,8 @@ card:
             - text-align: left
             - overflow: visible
       extra_styles: |
+        :host, #card, button { -webkit-tap-highlight-color: transparent; }
+        #card:focus:not(:focus-visible), button:focus:not(:focus-visible) { outline: none; }
         .hi-ui-revision {
           box-sizing: border-box; display: flex; align-items: center; flex-wrap: wrap; gap: 2px 8px;
           width: 100%; min-height: 44px; padding: 4px 2px; border: 0; background: transparent; pointer-events: auto;

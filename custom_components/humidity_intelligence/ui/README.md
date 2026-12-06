@@ -1,5 +1,13 @@
 # Humidity Intelligence V2 UI
 
+V2.2.0 retains the final RC1 exports. It uses Mobile and Tablet revision **66**, with stamp schema
+**1** and generator contract **1**. The logo shows **Target humidity** with the profile and percentage range. The second logo line appears when there is a useful detail to show. The logo reflects active alerts
+and the majority response across included rooms. A confirmed opening that needs closing takes precedence. An optional single line shows where warming or cooling could help during a temperature hold. Swipe sideways to read long estimates, and the Whole house details show the complete sentence. To update saved cards at revision 65 or earlier,
+refresh the mappings, export each layout and replace the complete saved card.
+When guidance is enabled, the **HI Ventilation Guidance** compact card (`ventilation_mini`) shares the same pause
+and alert messages. Re-export an older compact card to pick up the updated dialogs. The final RC1 compact card remains compatible. Its logo opens the compact graph and its body opens full guidance.
+See [Ventilation guidance](../../../docs/ventilation-guidance.md).
+
 Both v2.1.3 layouts use revision **27**, stamp schema **1** and generator
 contract **1**. Revision 26 and earlier require fresh exports and complete
 saved-card replacement. VOC index chips verify the owning entry in feed schema 2.
@@ -187,11 +195,21 @@ score payload needs valid evidence.
 
 ### Current Air Control
 
-The card brings the active response, environmental readings and backend reason
-together. These examples show normal monitoring and an air-quality response.
+When Ventilation Guidance is enabled in v2.2, tap the centred HI logo on Mobile or Tablet to compare the whole house or an individual room. Below it, the status chip and reason explain the equipment response.
 
-<img src="../../../assets/ui/v2.1/normal-monitoring.png" width="320" alt="Normal monitoring with environmental readings and Stability score">
-<img src="../../../assets/ui/v2.1/air-quality-response.png" width="320" alt="Air-quality response with the selected lane and reason">
+| Mobile · Everyday monitoring | Tablet · Window and equipment advice |
+| --- | --- |
+| <a href="../../../assets/ui/v2.2/mobile-dashboard.jpg"><img src="../../../assets/ui/v2.2/mobile-dashboard.jpg" width="320" alt="Mobile dashboard showing most rooms on target and the Ready monitoring state."></a> | <a href="../../../assets/ui/v2.2/tablet-dashboard.png"><img src="../../../assets/ui/v2.2/tablet-dashboard.png" width="270" alt="Tablet dashboard advising that the bathroom window could be closed while air-quality control is active."></a> |
+
+An alert turns the logo red. When a contact reports an open window, the advice line can remind you to recheck humidity before closing it. [See the full humidity-alert dashboard](../../../assets/ui/v2.2/alert-dashboard.jpg)
+
+### HI Ventilation Guidance
+
+On the standalone card, tap the logo for the indoor target graph. Tap the readings or headline to open the full panel and compare rooms.
+
+<img src="../../../assets/ui/v2.2/standalone.png" width="450" alt="Standalone HI Ventilation Guidance card with house and outdoor readings">
+
+[Setup, colour guide and card gestures](../../../docs/ventilation-guidance.md)
 
 For humidity alerts, operating gates and humidification, browse the
 [UI Gallery](https://github.com/senyo888/humidity-intelligence/wiki/UI-Gallery).
@@ -285,8 +303,8 @@ Temperature chips:
 - show room slope chips only for configured temperature slope sources or provided slope sensors
 - resolve calculated slope chips through diagnostics/backend slope mapping so Home Assistant registry-assigned entity IDs stay truthful
 
-Current humidity context uses backend target and high-risk bounds. The beta.12 autumn
-default is inclusive 50–60%: above 60% is above target, and 64% or higher is high risk.
+Current humidity context uses backend target and high-risk bounds. The autumn
+band is inclusive 50–60% RH. All four seasonal profiles reach high risk at 68% RH.
 Custom profiles retain their existing derivation; a custom 50–60% band gives 67.5%
 high risk. These profile boundaries are not universal safe cutoffs.
 Missing or invalid high-risk bounds leave the affected humidity context neutral.

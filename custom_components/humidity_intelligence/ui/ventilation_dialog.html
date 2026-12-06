@@ -1,0 +1,379 @@
+<style>
+  :host { display:flow-root; min-width:0; color:inherit; font:inherit; text-align:center; white-space:normal; }
+  #logo { display:block; width:61.6px; height:61.6px; margin:auto; padding:0; border:0; border-radius:50%; background:transparent; cursor:pointer; touch-action:pan-y; -webkit-tap-highlight-color:transparent; }
+  #logo:focus, #logo:active { outline:none; box-shadow:none; background:transparent; }
+  .hi-logo-art { --hi-logo-image:url("data:image/png;base64,__HI_LOGO__"); display:block; background:var(--hi-logo-image) center / contain no-repeat; pointer-events:none; }
+  #logo .hi-logo-art { width:100%; height:100%; }
+  :host([tone="gold"]) .hi-logo-art { filter:sepia(1) saturate(2.4); }
+  :host([tone="teal"]) .hi-logo-art { filter:sepia(.8) saturate(2.2) hue-rotate(108deg); }
+  :host([tone="teal"]) #logo { position:relative; }
+  :host([tone="teal"]) .hi-open-symbol { display:block; }
+  .hi-open-symbol { display:none; position:absolute; right:0; bottom:0; width:19px; height:19px; padding:2px; box-sizing:border-box; border-radius:50%; color:#c8ffec; background:#15483f; pointer-events:none; }
+  :host([tone="rust"]) .hi-logo-art { filter:sepia(1) saturate(3) hue-rotate(330deg) brightness(.9); }
+  :host([tone="red"]) .hi-logo-art { background:#ef4444; forced-color-adjust:none;
+    -webkit-mask:var(--hi-logo-image) center / contain no-repeat; mask:var(--hi-logo-image) center / contain no-repeat; }
+  :host([tone="grey"]) .hi-logo-art { filter:grayscale(1); }
+  :host([tone="purple"]) .hi-logo-art { filter:sepia(1) saturate(3.2) hue-rotate(255deg); }
+  #logo { -webkit-touch-callout:none; user-select:none; }
+  .hi-pause-notice { position:fixed; inset:auto 0 max(20px,env(safe-area-inset-bottom)); margin:0 auto; box-sizing:border-box;
+    width:max-content; max-width:min(420px,calc(100vw - 24px)); padding:12px 16px; border:1px solid #776580;
+    border-radius:14px; background:#292033; color:#fbf2ff; font:500 15px/1.45 system-ui; pointer-events:none; }
+  .hi-pause-controls { margin:10px 0 0; font-size:13px; color:var(--sub); }
+  .hi-pause-controls p { margin:5px 0; }
+  .hi-pause-button { min-height:44px; border:1px solid var(--seam); border-radius:12px; background:#233b45; color:var(--ink); padding:5px 12px; }
+  #logo:not([data-pointer-focus]):focus-visible { filter:drop-shadow(0 0 2px white) drop-shadow(0 0 3px #d8e6e4); }
+  @media (prefers-reduced-motion:no-preference) {
+    @keyframes hi-logo-bounce { 45% { transform:translateY(-2px) scale(1.035); } }
+    @media (hover:hover) { #logo:hover .hi-logo-art { animation:hi-logo-bounce 230ms ease-out; } }
+    #logo:is(:active,[data-hi-pressed]) .hi-logo-art { animation:none; transform:scale(.96); }
+  }
+  @media (forced-colors:active) { #logo:not([data-pointer-focus]):focus-visible { outline:2px solid Highlight; } }
+  .face-lines { container-type:inline-size; }
+  :host([data-hi-dashboard]) .face-lines { padding-bottom:8px; }
+  .face { margin:.22em 0; overflow-wrap:anywhere; }
+  #caption { display:block; }
+  .secondary { font-size:.85em; color:var(--secondary-text-color,inherit); }
+
+  #thermal { margin:.32em .25em; font-size:.85em; font-weight:500; line-height:1.35; }
+  .advice-line { overflow-x:auto; overflow-y:hidden; overscroll-behavior-x:contain; pointer-events:auto; scrollbar-width:thin; white-space:nowrap; }
+  @media (pointer:coarse) {
+    /* Keep the native scrollbar from taking taps on this single line. */
+    .advice-line { scrollbar-width:none; }
+    .advice-line::-webkit-scrollbar { display:none; }
+  }
+  .advice-line span { display:block; width:max-content; }
+  :host([data-hi-dashboard]) .advice-line span { margin-inline:auto; }
+  #target { font-size:clamp(.73em,4.5cqi,.85em); }
+  @container (max-width:19.5rem) {
+    #caption { margin-inline:-8px; font-size:.84em; letter-spacing:-.015em; }
+    #source { font-size:.76em; }
+    /* Use the card’s side padding to fit the profile and decimal range on one line. */
+    #target { margin-inline:-12px; font-size:.74em; letter-spacing:-.035em; }
+  }
+  dialog {
+    --ink:#eef7ff; --sub:#b0cbd4; --seam:#36535e; --aqua:#7bebe0; --honey:#f4c687;
+    --hi-top:calc(8px + max(env(safe-area-inset-top,0px),var(--safe-area-inset-top,0px)));
+    --hi-bottom:calc(8px + max(env(safe-area-inset-bottom,0px),var(--safe-area-inset-bottom,0px)));
+    --hi-left:calc(8px + max(env(safe-area-inset-left,0px),var(--safe-area-inset-left,0px)));
+    --hi-right:calc(8px + max(env(safe-area-inset-right,0px),var(--safe-area-inset-right,0px)));
+    --hi-header-fill:radial-gradient(ellipse at 13% 0%,#92e3df13,transparent 72%),linear-gradient(110deg,#264550,#192e3a);
+    --hi-header-seam:#9cc6ce25;
+    --hi-width:418px;
+    box-sizing:border-box; width:min(var(--hi-width),calc(100% - var(--hi-left) - var(--hi-right))); max-width:none;
+    max-height:calc(100dvh - var(--hi-top) - var(--hi-bottom));
+    position:fixed; inset:var(--hi-top) var(--hi-right) var(--hi-bottom) var(--hi-left);
+    margin:auto; padding:0; border:0; border-radius:22px; overflow:auto;
+    overscroll-behavior:contain; color-scheme:dark; text-align:left; text-transform:none; white-space:normal;
+    font:14px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; color:var(--ink); background:#122630;
+    box-shadow:0 14px 38px #03141966; overflow-wrap:anywhere;
+  }
+  dialog::backdrop { background:#0714216b; backdrop-filter:blur(4px); }
+  dialog *, dialog *::before, dialog *::after { box-sizing:border-box; }
+  dialog [hidden] { display:none!important; }
+  .hi-window { padding:14px 20px 13px; min-height:100%; border:1px solid #3e5966; border-radius:22px;
+    background:radial-gradient(ellipse at 14% -20%,#2e5360 0%,transparent 57%),linear-gradient(154deg,#192e3a,#101d27 86%); }
+  dialog header, .hi-eff-head, .hi-eff-row { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+  .hi-window-mark { width:38px; height:38px; flex:none; }
+  .hi-dialog-heading { flex:1; min-width:0; }
+  .hi-dialog-heading small, .hi-dialog-heading span, .hi-window p { color:var(--sub); font-size:12px; }
+  .hi-dialog-heading small, .hi-dialog-heading span { display:block; }
+  .hi-window h2 { margin:0; font-size:22px; line-height:1.2; font-weight:600; letter-spacing:-.035em; }
+  .hi-window h3 { margin:0; font-size:15px; letter-spacing:-.012em; }
+  dialog button, dialog select { color:inherit; font:inherit; cursor:pointer; }
+  dialog :focus-visible { outline:2px solid var(--aqua); outline-offset:2px; }
+  #close { flex:none; }
+  .hi-location { margin:4px 0 7px; }
+  .hi-location select { max-width:100%; padding:6px; min-height:36px; background:#1b343f; border:1px solid #46636d; border-radius:10px; }
+  .hi-airing-callout { margin:0 0 10px; padding:5px 0 9px; border-bottom:1px solid var(--seam); }
+  .hi-airing-callout p, .hi-find p, .hi-history { margin:2px 0; }
+  .hi-lens { width:min(100%,318px); height:213px; position:relative; margin:2px auto 0; color:var(--sub); }
+  .hi-axis { position:absolute; font-size:12px; line-height:1.2; }
+  .hi-n,.hi-s { left:50%; transform:translateX(-50%); }
+  .hi-n { top:0; } .hi-s { bottom:0; }
+  .hi-w,.hi-e { top:50%; transform:translateY(-50%); }
+  .hi-w { right:calc(50% + 94px); } .hi-e { left:calc(50% + 94px); }
+  .hi-plate { position:absolute; width:176px; height:176px; left:50%; top:50%; transform:translate(-50%,-50%);
+    border-radius:50%; border:1px solid #89bdc1b8; box-shadow:inset 3px 4px 11px #a5e8ff20,inset -6px -9px 14px #03101f9c,0 0 18px #83ffea09;
+    background:linear-gradient(135deg,#c8e9eb12,transparent 35%,#d3fffe09 50%,transparent 56%),radial-gradient(ellipse at 35% 20%,#25414f,#182f3b 65%,#1b3944); }
+  .hi-grid,.hi-orbit,.hi-target { position:absolute; border-radius:50%; }
+  .hi-grid { inset:0; background:linear-gradient(to right,transparent calc(50% - .5px),#a7cdda26 50%,transparent calc(50% + .5px)),linear-gradient(to bottom,transparent calc(50% - .5px),#a7cdda26 50%,transparent calc(50% + .5px)); }
+  .hi-orbit { inset:12%; border:1px solid #9bd6db11; }
+  .hi-target { inset:27%; border:1px solid #90d5c582; background:radial-gradient(ellipse at 32% 22%,#8ad4b82e,#5eb69a1c 78%); box-shadow:inset 1px 2px 7px #c0f9e614; }
+  .hi-bead { position:absolute; transform:translate(-50%,-50%); border-radius:50%; }
+  .hi-in { width:13px; height:13px; z-index:2; border:1px solid #85e8df; box-shadow:0 2px 4px #04141bbd,inset -2px -2px 3px #0c6c83; background:radial-gradient(circle at 30% 23%,#fff 0%,#ecffff 9%,#a8f9e9 15%,#57d6ca 39%,#479caa 65%,#a3ede4 92%); }
+  .hi-out { width:25px; height:25px; z-index:1; border:1.8px solid #e9c180; box-shadow:inset 1px 1px 1px #fff2cb88,inset -2px -2px 4px #ecc08844,0 2px 4px #031117a6; background:radial-gradient(ellipse at 26% 18%,#fff9ea 0 4%,#fff1cc75 6%,#d4a46e0a 28%,#06101922 60%,#e7c29046 84%); }
+  .hi-band { text-align:center; font-size:12px; font-weight:500; color:var(--ink); margin:7px 0 12px; }
+  .hi-pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; padding:10px 0; border-block:1px solid var(--seam); }
+  .hi-kicker { display:flex; align-items:center; gap:7px; color:var(--sub); font-size:12px; letter-spacing:.03em; }
+  .hi-dot,.hi-ring { flex:none; width:9px; height:9px; border-radius:50%; }
+  .hi-dot { background:var(--aqua); } .hi-ring { border:1.8px solid var(--honey); }
+  .hi-target-view[data-last-reported] :is(.hi-out,.hi-ring) { border-color:#c0c0c0; filter:grayscale(1); opacity:.78; }
+  .hi-last-reported { display:block; margin-top:2px; color:var(--sub); font-size:12px; }
+  .hi-target-view:not([data-last-reported]) .hi-last-reported { display:none; }
+  .hi-pair strong { display:block; font-size:18px; font-weight:540; letter-spacing:-.02em; font-variant-numeric:tabular-nums; }
+  .hi-path, .hi-effort { border-top:1px solid var(--seam); padding:10px 0; }
+  .hi-path dl { margin:5px 0; font-size:13px; }
+  .hi-path dt { color:var(--aqua); font-weight:600; margin-top:6px; }
+  .hi-path dd { margin:2px 0; }
+  .hi-path p, dialog details p { margin:6px 0; }
+  .hi-find { padding:10px 0; }
+  .hi-find strong { font-size:15px; }
+  .hi-coverage { display:block; margin-top:8px; font-size:13px; font-weight:550; }
+  .hi-room-table { width:100%; border-collapse:collapse; margin:5px 0 7px; font-size:13px; line-height:1.35; }
+  .hi-room-table th,.hi-room-table td { padding:7px 4px; text-align:left; vertical-align:middle; border-bottom:1px solid var(--seam); }
+  .hi-room-table th:first-child { padding-left:0; }
+  .hi-room-table thead th { color:var(--sub); font-size:12px; font-weight:550; }
+  .hi-room-table thead th:nth-child(2), .hi-room-table thead th:nth-child(3) { white-space:nowrap; }
+  .hi-room-table tbody th { min-width:8ch; font-weight:600; }
+  .hi-room-table td[data-reading] { font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .hi-room-table small { display:block; color:var(--sub); font-size:11px; }
+  .hi-room-link { display:block; width:100%; min-height:36px; padding:0; border:0; background:transparent;
+    color:var(--aqua); font:inherit; text-align:left; overflow-wrap:anywhere; text-decoration:underline;
+    text-decoration-color:var(--seam); text-underline-offset:3px; cursor:pointer; -webkit-tap-highlight-color:transparent; }
+  .hi-room-link:focus-visible { outline:2px solid var(--aqua); outline-offset:1px; border-radius:3px; }
+  .hi-clock-notes { margin:5px 0; padding-inline-start:1.2em; color:var(--ink); font-size:13px; }
+  .hi-options-verdict { display:block; margin:4px 0; color:var(--ink); }
+  .hi-room-table td:last-child { padding-right:0; }
+  .hi-room-table [data-verdict="conditional"] { color:var(--honey); }
+  .hi-room-table [data-verdict="adverse"] { color:#eab49d; }
+  .hi-room-table [data-verdict="steady"] { color:var(--aqua); }
+  .hi-room-table[hidden],.hi-room-overview[hidden] { display:none; }
+  .hi-room-outside { color:var(--sub); font-size:13px; }
+  .hi-window details { padding:10px 0; font-size:13px; }
+  .hi-window summary { cursor:pointer; color:var(--aqua); }
+  .hi-eff-head span, .hi-gauge-legend { font-size:11.5px; color:var(--sub); }
+  #hi-gauges { margin:6px 0; padding:5px 9px; min-height:36px; border:1px solid var(--seam); border-radius:9px; color:var(--sub); background:#19343f; }
+  .hi-eff-measure { padding:6px 0; border-top:1px solid #536e7838; }
+  .hi-eff-row { font-size:13px; line-height:1.6; }
+  .hi-eff-row b { color:var(--aqua); white-space:nowrap; }
+  .hi-eff-gauge,.hi-gauge-legend { display:none; }
+  [data-view="gauges"] .hi-eff-measures { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+  [data-view="gauges"] .hi-eff-row { display:block; min-height:2.7em; line-height:1.35; }
+  [data-view="gauges"] .hi-eff-row b { position:absolute; clip-path:inset(50%); width:1px; height:1px; overflow:hidden; }
+  [data-view="gauges"] .hi-eff-gauge { display:block; width:100%; max-width:146px; margin:3px auto 0; }
+  [data-view="gauges"] .hi-gauge-legend { display:block; }
+  .hi-eff-gauge path { fill:none; stroke-width:7; } .hi-gap-arc { stroke:#b0cbd4; stroke-dasharray:1 1.7; }
+  .hi-known-arc { stroke:#506e7b; } .hi-active-arc { stroke:var(--aqua); }
+  [data-measure="fan"] .hi-active-arc { stroke:var(--honey); }
+  .hi-eff-gauge text { fill:var(--sub); font-size:10px; } .hi-eff-gauge .number { fill:var(--ink); font-size:17px; font-weight:600; }
+  .hi-fold { display:grid; grid-template-columns:minmax(0,1fr); }
+  .hi-fold-title, .hi-fold-toggle { grid-area:1 / 1; }
+  .hi-fold-title { align-self:center; padding-right:26px; }
+  .hi-fold-toggle {
+      display:flex; align-items:center; justify-content:flex-end; width:100%; min-height:44px;
+      padding:0 6px; border:0; border-radius:6px; background:transparent; color:var(--aqua);
+      -webkit-tap-highlight-color:transparent;
+    }
+  .hi-fold-toggle::after {
+      content:""; width:8px; height:8px; margin-right:3px; border:solid currentColor;
+      border-width:0 1.5px 1.5px 0; transform:rotate(45deg);
+    }
+  .hi-fold-toggle[aria-expanded="true"]::after { transform:rotate(225deg); }
+  .hi-fold-toggle[aria-expanded="false"] + .hi-fold-body { display:none; }
+  .hi-path { padding-bottom:0; }
+  @media (width < 720px), (height < 520px) {
+    #hi-full header { position:sticky; top:0; z-index:2; padding-block:4px; }
+    #hi-full header::before {
+      content:""; position:absolute; z-index:-1; pointer-events:none; inset:-14px -20px -3px;
+      background:var(--hi-header-fill); border-radius:20px 20px 0 0; border-bottom:1px solid var(--hi-header-seam);
+    }
+    .hi-airing-callout { margin-bottom:8px; padding:0; }
+    .hi-airing-callout .reason { margin:0 0 8px; }
+    .hi-detail { display:grid; gap:6px; }
+    .hi-detail > .hi-fold { padding:0 10px; border:1px solid var(--seam); border-radius:9px; }
+    .hi-detail .hi-fold-body { padding-bottom:8px; }
+  }
+  @media(min-width:720px) and (min-height:520px) {
+    .hi-detail .hi-fold, .hi-airing-callout:not([data-house]) { display:block; }
+    .hi-detail .hi-fold-toggle, .hi-airing-callout:not([data-house]) .hi-fold-toggle { display:none; }
+    .hi-detail .hi-fold-toggle[aria-expanded] + .hi-fold-body,
+    .hi-airing-callout:not([data-house]) .hi-fold-toggle[aria-expanded] + .hi-fold-body { display:block; }
+    dialog { --hi-width:760px; }
+    .hi-window { padding:20px 24px; }
+    .hi-body { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:24px; }
+    .hi-detail { padding-left:20px; border-left:1px solid var(--seam); }
+  }
+  @media(max-width:360px) {
+    .hi-window { padding:9px 12px; } .hi-window h2 { font-size:20px; }
+    #hi-full header::before { inset:-9px -12px -3px; }
+  }
+  @media(pointer:coarse) { .hi-location select,#hi-gauges { min-height:44px; } }
+  .hi-plot-wrap { position:relative; }
+  .hi-zoom { position:absolute; inset:0; margin:auto; width:min(100%,318px); border:0; border-radius:18px; background:transparent; cursor:zoom-in; -webkit-tap-highlight-color:transparent; }
+  .hi-quick { --hi-width:396px; }
+  .hi-quick .hi-window { display:grid; padding:6px 12px 12px; }
+  .hi-quick-content { grid-area:1/1; min-width:0; padding-top:22px; }
+  .hi-quick .hi-zoom { display:none; }
+  .hi-quick .hi-pair { border-bottom:0; }
+  .hi-close-quick { grid-area:1/1; place-self:start end; position:sticky; top:4px; z-index:1; }
+  #close,.hi-close-quick {
+    display:grid; place-items:center; box-sizing:border-box; width:44px; height:44px;
+    padding:0; border:1px solid var(--seam); border-radius:50%; background:#192e3a;
+    color:var(--ink); cursor:pointer; touch-action:manipulation;
+  }
+  :is(#close,.hi-close-quick) svg { display:block; pointer-events:none; }
+  .hi-trends { border-top:1px solid var(--seam); margin-top:6px; }
+  .hi-trends summary { padding:5px 0; font-weight:550; }
+  .hi-trends section { margin-top:8px; padding:14px clamp(8px,2vw,16px); background:linear-gradient(153deg,#213e48,#122833 77%); border:1px solid var(--seam); border-radius:15px; }
+  .hi-trend-head,.hi-metrics,.hi-trend-key { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  .hi-trend-head { justify-content:space-between; }
+  .hi-trend-head span,.hi-trend-key { color:var(--sub); font-size:12px; }
+  .hi-metrics { margin:10px 0 3px; gap:3px; }
+  .hi-metrics button,.hi-retry { border:1px solid transparent; background:transparent; border-radius:9px; min-height:36px; padding:5px 11px; color:var(--sub); }
+  .hi-metrics button[aria-pressed=true],.hi-retry { background:#2c4c55; border-color:#547579; color:var(--ink); }
+  .hi-trend-chart { display:block; width:100%; height:175px; overflow:visible; }
+  .hi-trend-chart text { fill:var(--sub); font:11px sans-serif; font-variant-numeric:tabular-nums; }
+  .hi-trend-chart .grid { stroke:#829ea240; stroke-dasharray:2 4; }
+  .hi-trend-key { justify-content:space-between; align-items:start; }
+  .hi-trend-key span::before { content:""; display:inline-block; width:17px; margin-right:5px; vertical-align:middle; border-top:2px solid var(--aqua); }
+  .hi-trend-key .hi-out-line::before { border-top:2px dashed var(--honey); }
+  .hi-trend-key b { display:block; font-variant-numeric:tabular-nums; font-weight:500; color:var(--ink); }
+  @media(pointer:coarse) { .hi-metrics button,.hi-retry,.hi-trends summary { min-height:44px; } }
+
+  /* The full HI cards carry the dashboard's slate, sky and warm corner light into both dialogs. */
+  :host([data-hi-dashboard]) dialog {
+    --ink:#f1f5f9; --sub:#b7c8dc; --seam:#35455b; --aqua:#7dd3fc; --honey:#f6ce87;
+    --hi-header-fill:radial-gradient(ellipse at 13% 0%,#38bdf819,transparent 72%),linear-gradient(110deg,#192a3c,#202837);
+    --hi-header-seam:#94a3b818;
+    --hi-window-fill:radial-gradient(ellipse 85% 40% at 18% 0%,#38bdf824,transparent 78%),
+      radial-gradient(ellipse 68% 36% at 92% 0%,#facc1512,transparent 76%),
+      linear-gradient(155deg,#172237,#0f172a 66%,#101a2a);
+    background:#0f172a; box-shadow:0 18px 58px #0206178c,0 0 30px #38bdf814;
+  }
+  :host([data-hi-dashboard]) .hi-window {
+    background:var(--hi-window-fill); border-color:#475569;
+    box-shadow:inset 0 1px 0 #e0f2fe16;
+  }
+  :host([data-hi-dashboard]) :is(.hi-location select,.hi-pause-button,#hi-gauges,#close,.hi-close-quick) {
+    background:#1d2d43; border-color:#425571;
+  }
+  :host([data-hi-dashboard]) .hi-trends section { background:linear-gradient(150deg,#1c3048,#111c2e 78%); }
+  :host([data-hi-dashboard]) :is(.hi-metrics button[aria-pressed=true],.hi-retry) { background:#25425b; border-color:#50708c; }
+  /* All light is painted behind the plotted markers. Their coordinates and hit area stay in the flat plot. */
+  :host([data-hi-dashboard]) .hi-plate {
+    border-color:#9dbbd4b8;
+    background:radial-gradient(ellipse 76% 44% at 33% 13%,#e0f2fe24,transparent 76%),
+      radial-gradient(ellipse 84% 78% at 34% 28%,#34526b 0%,#233a52 38%,#17283f 69%,#0c1628 91%,#213449 100%);
+    box-shadow:inset 1px 2px 2px #dbeafe42,inset -3px -6px 11px #050d206e,
+      inset 0 -1px 2px #67b5dd5c,0 5px 12px #02061770;
+  }
+  :host([data-hi-dashboard]) .hi-plate::before {
+    content:""; position:absolute; inset:2px; border-radius:50%; pointer-events:none;
+    background:radial-gradient(ellipse 39% 14% at 38% 10%,#e0f2fe19,transparent 85%);
+  }
+  :host([data-hi-dashboard]) .hi-orbit { border-color:#b8d5ee26; }
+  :host([data-hi-dashboard]) .hi-target {
+    border-color:#abc2e28a; background:radial-gradient(ellipse at 32% 22%,#a4bbec30,#799bca16 78%);
+    box-shadow:inset 1px 1px 5px #ccddff19;
+  }
+  .hi-lens[data-indoor-in-target] .hi-target {
+    border:2px solid var(--aqua);
+    box-shadow:0 0 7px color-mix(in srgb,var(--aqua) 35%,transparent),
+      inset 0 0 12px color-mix(in srgb,var(--aqua) 19%,transparent);
+  }
+  :host([data-hi-dashboard]) .hi-in {
+    border-color:#b8e8ff; background:radial-gradient(circle at 32% 26%,#f0f9ff 5%,#a3e1ff 23%,#56bce8 54%,#3679a5 80%,#98d8fc);
+    box-shadow:0 2px 4px #020617b3,inset -1px -2px 3px #17597c;
+  }
+</style>
+<button id="logo" type="button" aria-haspopup="dialog" aria-label="Open indoor and outdoor air" aria-describedby="target"><span class="hi-logo-art" aria-hidden="true"></span><svg class="hi-open-symbol" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 4h15v16H4z M6 4l8-2v20l-8-2z M14 12h5"/></svg></button>
+<div class="face-lines">
+  <p class="face"><strong id="caption" class="advice-line" dir="ltr"><span></span></strong></p><p class="face secondary advice-line" id="source" dir="ltr" role="region" aria-label="Guidance detail" hidden><span></span></p>
+  <p class="face advice-line" id="thermal" dir="ltr" role="region" aria-label="Warming and cooling advice" hidden><span></span></p>
+  <p class="face secondary" id="target">Target humidity · <span id="target-value"></span></p>
+</div>
+<div class="hi-pause-notice" role="status" aria-live="polite" popover="manual"></div>
+
+<dialog id="hi-full" aria-labelledby="heading">
+  <div class="hi-window">
+    <header><span class="hi-logo-art hi-window-mark" aria-hidden="true"></span><div class="hi-dialog-heading">
+      <small>Ventilation guidance</small><h2 id="heading">Indoor and outdoor air</h2>
+      <span data-field="houseTone"></span></div><button id="close" type="button" aria-label="Close"><svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20"><path d="m6 6 12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></header>
+    <div class="hi-location"><select aria-label="Location"></select></div>
+    <section class="hi-airing-callout hi-fold">
+      <strong id="hi-guidance-status" class="scope hi-fold-title" data-field="scope" aria-live="polite"></strong>
+      <button class="hi-fold-toggle" type="button" aria-labelledby="hi-guidance-status" aria-controls="hi-guidance-reason" aria-expanded="false"></button>
+      <div id="hi-guidance-reason" class="hi-fold-body">
+        <p class="reason" data-field="reason"></p>
+        <p data-field="thermalAdvice" hidden></p>
+        <div class="hi-room-overview" data-field="roomOverview" hidden>
+          <p class="hi-room-outside" data-field="outsideSummary"></p>
+          <table class="hi-room-table" aria-label="Room readings and ventilation advice">
+            <thead><tr><th scope="col">Room</th><th scope="col">Temp.</th><th scope="col">RH</th><th scope="col">Venting</th></tr></thead>
+            <tbody data-field="roomRows"></tbody>
+          </table>
+        </div>
+      </div>
+      <p data-field="correction" hidden></p>
+    </section>
+    <div class="hi-body"><div class="hi-readings">
+      <div class="hi-target-view"><div class="hi-plot-wrap"><div class="hi-lens" role="img" aria-label="Reported temperature and humidity against the indoor target">
+        <div class="hi-plate"><div class="hi-grid"></div><div class="hi-orbit"></div><div class="hi-target"></div><i class="hi-bead hi-in" hidden></i><i class="hi-bead hi-out" hidden></i></div>
+        <span class="hi-axis hi-n">Warmer</span><span class="hi-axis hi-s">Colder</span><span class="hi-axis hi-w">Lower RH</span><span class="hi-axis hi-e">Higher RH</span>
+      </div>
+      <button class="hi-zoom" type="button" aria-label="Open indoor target graph" aria-haspopup="dialog"></button></div>
+      <div class="hi-band" data-field="band"></div>
+      <div class="hi-pair"><div><span class="hi-kicker"><i class="hi-dot"></i><span data-field="where"></span></span><strong class="indoor" data-field="indoor"></strong></div>
+        <div><span class="hi-kicker"><i class="hi-ring"></i>Outdoors</span><strong class="outdoor" data-field="outdoor"></strong><small class="hi-last-reported">Last reported</small></div></div>
+      </div><details><summary>Outdoor moisture at indoor temperature</summary><p data-field="incoming"></p>
+        <table class="hi-room-table" data-field="estimates" aria-label="Outdoor air at each room’s temperature" hidden>
+          <thead><tr><th scope="col">Room</th><th scope="col">Room temp.</th><th scope="col">Incoming RH</th></tr></thead>
+          <tbody data-field="estimateRows"></tbody>
+        </table></details>
+      <details id="hi-evidence"><summary>Calculation and sample evidence</summary>
+        <div data-field="clockEvidence" hidden><strong>At the last check</strong><ul class="hi-clock-notes" data-field="clockNotes"></ul></div>
+        <p data-field="sample"></p>
+        <p data-field="timingBasis"></p></details>
+    </div><div class="hi-detail">
+      <section class="hi-path hi-fold">
+        <h3 id="hi-options-title" class="hi-fold-title">Compare room options</h3>
+        <button class="hi-fold-toggle" type="button" aria-labelledby="hi-options-title" aria-controls="hi-options-body" aria-expanded="false"></button>
+        <div class="hi-fold-body" id="hi-options-body">
+          <strong class="hi-options-verdict" data-field="optionsVerdict" hidden></strong>
+          <p data-field="optionsNote"></p>
+          <dl data-field="positions" hidden><dt>Windows and exterior doors</dt><dd data-field="opening" style="overflow-wrap:anywhere"></dd></dl>
+          <dl data-field="options" hidden><dt>Venting</dt><dd data-field="airing"></dd>
+            <dt>Warming</dt><dd data-field="warming"></dd><dt>Cooling</dt><dd data-field="cooling"></dd><dt>Waiting</dt><dd data-field="waiting"></dd></dl>
+          <div class="hi-find"><strong data-field="comparison"></strong><p data-field="airQuality"></p><p data-field="thermal"></p>
+            <span class="hi-coverage details" data-field="coverage"></span></div>
+        </div>
+      </section>
+      <section class="hi-effort hi-fold" data-view="numbers" hidden>
+        <div class="hi-eff-head hi-fold-title"><h3 id="hi-effort-title">System effort</h3><span>Whole house · Last hour</span></div>
+        <button class="hi-fold-toggle" type="button" aria-labelledby="hi-effort-title" aria-controls="hi-effort-body" aria-expanded="false"></button>
+        <div class="hi-fold-body" id="hi-effort-body">
+          <button type="button" id="hi-gauges" aria-pressed="false" aria-controls="measures">Gauge view</button>
+          <div id="measures" class="hi-eff-measures"></div><p class="hi-gauge-legend">Colour shows active time. Grey shows observed time. Dots show missing time.</p>
+          <p class="hi-history" data-field="effortNote"></p>
+        </div>
+      </section>
+    </div></div>
+    <div class="hi-pause-controls"><button type="button" class="hi-pause-button">Pause ventilation advice</button>
+      <p data-field="pauseNote" role="status"></p></div>
+    <details class="hi-trends">
+      <summary>Graphs</summary>
+      <section aria-label="Recorded house and outdoor readings">
+        <div class="hi-trend-head"><h3>House average and outdoors</h3><span>Last 24 hours</span></div>
+        <div class="hi-metrics" role="group" aria-label="History graph">
+          <button type="button" data-metric="temperature" aria-pressed="true">Temperature</button>
+          <button type="button" data-metric="humidity" aria-pressed="false">Humidity</button></div>
+        <p class="hi-trend-status" role="status"></p>
+        <svg class="hi-trend-chart" role="img" hidden></svg>
+        <div class="hi-trend-key" hidden><span class="hi-house-line">House average<b></b></span><span class="hi-out-line">Outdoors<b></b></span></div>
+        <button class="hi-retry" type="button" hidden>Try again</button>
+      </section>
+    </details>
+  </div>
+</dialog>
+<dialog class="hi-quick" aria-label="Indoor target graph">
+  <div class="hi-window"><button class="hi-close-quick" type="button" aria-label="Close graph"><svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20"><path d="m6 6 12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button><div class="hi-quick-content"></div></div>
+</dialog>
+<template>
+  <div class="hi-eff-measure"><div class="hi-eff-row"><span></span><b></b></div>
+    <svg class="hi-eff-gauge" viewBox="0 0 120 77" aria-hidden="true" focusable="false">
+      <path class="hi-gap-arc" pathLength="60" d="M9 59 A51 51 0 0 1 111 59"/>
+      <path class="hi-known-arc" pathLength="60" d="M9 59 A51 51 0 0 1 111 59"/>
+      <path class="hi-active-arc" pathLength="60" d="M9 59 A51 51 0 0 1 111 59"/>
+      <text class="number" x="60" y="52" text-anchor="middle"></text><text x="6" y="73">0</text><text x="114" y="73" text-anchor="end">60 min</text>
+    </svg><p class="hi-history"></p></div>
+</template>

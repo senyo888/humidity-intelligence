@@ -23,6 +23,15 @@ separately. See the [compatibility guide](home-assistant-2026.11.md) for these c
 | Adaptive Outputs header | Expand or collapse locally | Evidence, monitoring and controls buttons open their named details |
 | Adaptive entity/source links | Open Home Assistant more-info | Device controls remain owned by Home Assistant |
 
+With [ventilation guidance](ventilation-guidance.md) enabled, the centred logo
+opens the live room selector. The logo gives a small bounce on hover or press
+and once when guidance turns gold. Reduced motion keeps it still. Press feedback
+stays within the selected chip. Only the leading control status (Ready, Zone,
+AQ or Alert) receives a blue tap outline. The Stability Score badge opens without
+a touch outline. Alert uses red on the live chip and recorded mode ribbon. Status and measurement chips own native tap and
+hold. The caption and reason have no activation action. A swipe starting on the
+closed logo scrolls the dashboard.
+
 HI detail buttons support keyboard focus and activation. Embedded history keeps
 Back, range selection, source selection and native-details handoff available. Close,
 Escape and offered backdrop dismissal remain immediate. Reopening begins a new

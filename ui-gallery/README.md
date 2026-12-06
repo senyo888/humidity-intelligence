@@ -25,6 +25,21 @@ This repository directory remains the canonical source for gallery YAML, preview
 
 ## Available Layouts
 
+### The v2.2 dashboard on Mobile and Tablet
+
+| Mobile · Everyday monitoring | Tablet · Window and equipment advice |
+| --- | --- |
+| <a href="../assets/ui/v2.2/mobile-dashboard.jpg"><img src="../assets/ui/v2.2/mobile-dashboard.jpg" width="320" alt="Mobile dashboard with most rooms on target and HI monitoring the available readings."></a> | <a href="../assets/ui/v2.2/tablet-dashboard.png"><img src="../assets/ui/v2.2/tablet-dashboard.png" width="270" alt="Tablet dashboard with a rust logo advising closure of the bathroom window and a purple air-quality response."></a> |
+
+Tap either photo to see the full dashboard. On Mobile, most rooms are within their humidity target. On Tablet, the logo suggests closing the bathroom window because the outdoor air is too cold. The reason below the purple AQ chip explains why HI is still requesting an air-quality response. [See the dashboard during a humidity alert](../assets/ui/v2.2/alert-dashboard.jpg)
+
+### HI Ventilation Guidance in v2.2
+
+![Standalone ventilation card showing example indoor and outdoor readings](../assets/ui/v2.2/standalone.png)
+
+Tap the logo for the indoor target graph or the card body for the room comparison. Enable guidance and export the card for your own entry. Mobile and Tablet can also open the full panel from their logos. [Guidance and setup](../docs/ventilation-guidance.md)
+
+
 ### Default V2 Mobile AQ
 
 - Style: mobile-first V2 control surface with air-quality lane active state
@@ -33,9 +48,7 @@ This repository directory remains the canonical source for gallery YAML, preview
 - Source template: `custom_components/humidity_intelligence/ui/cards/v2_mobile.yaml`
 - Required custom cards: `card-mod`, `button-card`, `mod-card`, `apexcharts-card`
 
-[![Air-quality response](../assets/ui/v2.1/air-quality-response.png)](../assets/ui/v2.1/air-quality-response.png)
-
-- [View air-quality response](../assets/ui/v2.1/air-quality-response.png)
+- [Historical air-quality response](../legacy/assets/ui/v2.1/air-quality-response.png)
 - [Historical Mobile layout preview](default-v2-mobile-aq/preview.png)
 - [Card YAML](default-v2-mobile-aq/card.yaml)
 - [Example notes](default-v2-mobile-aq/README.md)
@@ -54,7 +67,7 @@ This repository directory remains the canonical source for gallery YAML, preview
 
 ### Default V1 Mobile (Deprecated)
 
-- Status: deprecated for new dashboards; still exportable in the v2.1 candidate
+- The older layout is still available to export in v2.2.0. Choose V2 Mobile for a new dashboard.
 - Replacement: Default V2 Mobile AQ /
   `custom_components/humidity_intelligence/ui/cards/v2_mobile.yaml`
 - Style: legacy-compatible mobile layout with comfort band and humidity constellation
@@ -69,7 +82,7 @@ This repository directory remains the canonical source for gallery YAML, preview
 - [Card YAML](default-v1-mobile/card.yaml)
 - [Example notes](default-v1-mobile/README.md)
 
-The V1 example remains available for existing users in this candidate, including the
+The V1 example remains available for existing users in v2.2.0, including the
 dynamic-text HTML-escaping fix. Do not use it for new dashboard installations.
 Removal requires a separately approved migration.
 

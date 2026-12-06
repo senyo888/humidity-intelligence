@@ -180,7 +180,7 @@ test('telemetry retains opening snapshot and inactivity deadline, equal-text ret
   source.innerHTML += 'changed source';
   h.flushObservers();assert.equal(h.dialogs()[0],d);assert.equal(h.document.activeElement,focus);
   assert.deepEqual([...h.timers.keys()],deadline);assert.equal(d.querySelector('.hi-snapshot-time').textContent,captured);
-  assert.match(captured,/Snapshot captured at .*reopen to refresh/);assert.doesNotMatch(d.innerHTML,/changed source/);
+  assert.match(captured,/Snapshot taken at .*Reopen this panel for the latest readings/);assert.doesNotMatch(d.innerHTML,/changed source/);
   source.setAttribute('data-hi-binding','changed entry or source');
   h.flushObservers();assert.equal(h.dialogs().length,0);assert.equal(h.observers.size,0);
 });
@@ -204,8 +204,11 @@ function rendererBody(source,title,key){
  const text=fs.readFileSync(path.join(ROOT,source),'utf8');
  const titleAt=text.indexOf(`name: ${title}\n`);
  const begin=key==='hi_reason_html' ? text.indexOf('hi_reason_html: &hi_reason_html |') :
-   key==='hi_summary'?text.lastIndexOf('hi_summary: |',titleAt):text.indexOf(`${key}: |`,titleAt);
+   ['hi_summary','hi_humidity'].includes(key)?text.lastIndexOf(`${key}: |`,titleAt):text.indexOf(`${key}: |`,titleAt);
  const start=text.indexOf('[[[',begin);return text.slice(start+3,text.indexOf(']]]',start));
+}
+function humidityReading(source,entity,states={}){
+ return new Function('entity','states',rendererBody(source,'Humidity','hi_humidity'))(entity,states);
 }
 test('renderer escapes dynamic risk, reason and history labels and qualifies existing routes',()=>{
  for(const source of SURFACES)for(const title of TITLES){
@@ -215,10 +218,10 @@ test('renderer escapes dynamic risk, reason and history labels and qualifies exi
   const entity={state:hostile,attributes:{risk:hostile}};
   const states={[config.history]:{state:hostile,attributes:{friendly_name:hostile}},'sensor.air_control_reason':{state:'Inspect <valve> & confirm'}};
   const presentReason=new Function('states',rendererBody(source,title,'hi_reason_html'));
-  const html=render(entity,{hi_summary:config,hi_risk:'Danger',hi_mode:hostile,hi_reason_html:presentReason(states)},states);
+  const html=render(entity,{hi_summary:config,hi_humidity:humidityReading(source,entity,states),hi_risk:'Danger',hi_mode:hostile,hi_reason_html:presentReason(states)},states);
   if(config.kind==='mode') assert.equal(html.split('Reason: Inspect &lt;valve&gt; &amp; confirm').length,2,title);
-  assert.ok(!html.includes(hostile),title);if(title !== 'Humidity') assert.match(html,/&lt;img/);assert.match(html,/Recorder and retention/);
-  const absent=render(undefined,{hi_summary:config,hi_risk:'Unavailable',hi_mode:'Unavailable',hi_reason_html:presentReason({})},{});assert.match(absent,/when this snapshot was captured/);assert.match(absent,/disabled/);assert.match(absent,/Unavailable/);
+  assert.ok(!html.includes(hostile),title);if(title !== 'Humidity') assert.match(html,/&lt;img/);assert.match(html,/Home Assistant Recorder/);
+  const absent=render(undefined,{hi_summary:config,hi_humidity:humidityReading(source),hi_risk:'Unavailable',hi_mode:'Unavailable',hi_reason_html:presentReason({})},{});assert.match(absent,/when (this snapshot was captured|you opened this panel)/);assert.match(absent,/disabled/);assert.match(absent,/unavailable/i);
  }
 });
 test('compact badges preserve color expressions and icons are removed only from four cards',()=>{
@@ -253,13 +256,62 @@ test('humidity summary accepts strict finite numeric strings and rejects malform
   const config=new Function(rendererBody(source,'Humidity','hi_summary'))();
   const render=new Function('entity','variables','states',rendererBody(source,'Humidity','summary'));
   for(const value of ['NaN','Infinity','-Infinity','bad','48bad','',' ','unknown','unavailable','true','0x10',true,false,48,NaN,Infinity,null,undefined]){
-   const html=render({state:value},{hi_summary:config},{});
-   assert.match(html,/Humidity: Unavailable\./,String(value));
+   const html=render({state:value},{hi_summary:config,hi_humidity:humidityReading(source,{state:value})},{});
+   assert.match(html,/house humidity reading is unavailable\./,String(value));
   }
-  for(const value of ['0','-2.5','48','48.5','+1','.5','1e2']){
-   const html=render({state:value},{hi_summary:config},{});
-   assert.ok(html.includes(`Humidity: ${value}%.`),value);
+  for(const value of ['0','100','48','48.5','+1','.5','1e2']){
+   const html=render({state:value},{hi_summary:config,hi_humidity:humidityReading(source,{state:value})},{});
+   assert.ok(html.includes(`Average humidity across the house is <strong>${value}%</strong>.`),value);
   }
+ }
+});
+
+test('out-of-range house humidity retains the reported value without a comfort colour',()=>{
+ for(const source of SURFACES){
+  const config=new Function(rendererBody(source,'Humidity','hi_summary'))();
+  const detail=new Function('variables','states','entity',rendererBody(source,'Humidity','summary'));
+  const label=new Function('variables',rendererBody(source,'Humidity','summary_open'));
+  const face=new Function('variables',rendererBody(source,'Humidity','state_display'));
+  const states={'sensor.house_humidity_state':{state:'in_target'}};
+  for(const value of ['-2.5','100.1','1e3']){
+   const vars={hi_summary:config,hi_humidity:humidityReading(source,{state:value},states)};
+   assert.equal(vars.hi_humidity.bandState,'');
+   assert.equal(face(vars),'Check RH');
+   assert.ok(label(vars).includes(value+'%, outside 0–100%'));
+   assert.ok(detail(vars,states,{state:value}).includes(value+'%</strong> is outside 0–100%. This reading is unreliable.'));
+  }
+  for(const value of ['0','100']){
+   const reading=humidityReading(source,{state:value},states);
+   assert.equal(reading.bandState,'in_target');
+   assert.equal(face({hi_humidity:reading}),value+'%');
+  }
+ }
+});
+
+test('humidity details retain the configured target and distinguish partial or invalid bands',()=>{
+ for(const source of SURFACES){
+  const config=new Function(rendererBody(source,'Humidity','hi_summary'))();
+  const render=new Function('entity','variables','states',rendererBody(source,'Humidity','summary'));
+  const range=(low,high)=>render({state:'52'},{hi_summary:config,hi_humidity:humidityReading(source,{state:'52'})},{
+   'sensor.house_humidity_target_low':{state:low},'sensor.house_humidity_target_high':{state:high}
+  });
+  assert.match(range('48.5','61'),/Target humidity is 48.5–61%/);
+  assert.match(range('48.5','unavailable'),/lower target is 48.5%. The upper target is unavailable/);
+  assert.match(range(undefined,'61'),/upper target is 61%. The lower target is unavailable/);
+  for(const [low,high] of [['65','50'],['bad','unknown'],['',''],[null,'0x40']]){
+   assert.match(range(low,high),/target humidity range is unavailable/);
+  }
+ }
+});
+
+test('risk details keep a confirmed room named unknown distinct from missing evidence',()=>{
+ for(const source of SURFACES)for(const title of ['Condensation','Mould']){
+  const config=new Function(rendererBody(source,title,'hi_summary'))();
+  const render=new Function('entity','variables','states',rendererBody(source,title,'summary'));
+  const detail=(risk,room)=>render(null,{hi_summary:config,hi_risk:risk},{[config.history]:{state:room}});
+  assert.match(detail('Watch','unknown'),/Watch<\/strong>, recorded in <strong>unknown/);
+  assert.match(detail('Unknown','Studio'),/Studio<\/strong> as the source room. Its risk level is unknown/);
+  assert.match(detail('Unavailable','unavailable'),/risk level is unavailable. The source room is unavailable/);
  }
 });
 
@@ -267,7 +319,7 @@ test('each summary provides an escaped native keyboard button without intercepti
  for(const source of SURFACES)for(const title of TITLES){
   const config=new Function(rendererBody(source,title,'hi_summary'))();
   const render=new Function('entity','variables',rendererBody(source,title,'summary_open'));
-  const html=render({state:'<bad "value">'},{hi_summary:config});
+  const html=render({state:'<bad "value">'},{hi_summary:config,hi_humidity:humidityReading(source,{state:'<bad "value">'})});
   assert.match(html,/<button type="button" class="hi-summary-open"/);assert.match(html,/aria-label=/);assert.match(html,/Open details/);
   assert.ok(!html.includes('<bad'));
   const text=fs.readFileSync(path.join(ROOT,source),'utf8');

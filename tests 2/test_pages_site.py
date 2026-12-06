@@ -119,12 +119,16 @@ class PagesSiteTests(unittest.TestCase):
         self.assertIn('<h1 id="hero-title">Humidity Intelligence</h1>', hero)
         self.assertIn('class="hero-logo" src="assets/logo.png"', hero)
         self.assertNotIn('release_banner/', hero)
-        self.assertIn('02 / The bigger picture', stability)
-        self.assertIn('src="assets/release_banner/v2.1_release.png"', stability)
-        self.assertIn('class="led-layer"', stability)
-        self.assertIn('class="pause-motion"', stability)
-        self.assertEqual(html.count('class="led-layer"'), 1)
-        self.assertLess(html.index('<section class="hero"'), html.index('id="harmonization"'))
+        self.assertIn('href="guides/stability-score/"', stability)
+        archive = (SITE / "guides/stability-score/index.html").read_text(encoding="utf-8")
+        self.assertIn('src="../../assets/release_banner/v2.1_release.png"', archive)
+        self.assertIn('class="pause-motion"', archive)
+        self.assertEqual(archive.count('class="led-layer"'), 1)
+        self.assertNotIn('class="led-layer"', html)
+        release_art = html.index('src="assets/release_banner/v2.2_ventilation-guidance.jpg"')
+        self.assertLess(html.index('<section class="hero"'), release_art)
+        self.assertLess(release_art, html.index('id="ventilation"'))
+        self.assertLess(html.index('id="ventilation"'), html.index('id="harmonization"'))
         self.assertLess(html.index('id="harmonization"'), html.index('id="stability"'))
 
     def test_pages_site_has_search_discovery_structured_data(self) -> None:
@@ -143,6 +147,17 @@ class PagesSiteTests(unittest.TestCase):
             json.dumps(payload),
         )
         self.assertIn(PAGES_URL, json.dumps(payload))
+
+    def test_gallery_displays_full_mobile_and_tablet_cards(self) -> None:
+        html, _ = parse_index()
+        gallery = html.split('id="dashboards"', 1)[1].split("</section>", 1)[0]
+        visible = PageParser()
+        visible.feed(gallery.split("<details", 1)[0])
+        for layout, extension in (("mobile", "jpg"), ("tablet", "png")):
+            asset = f"assets/ui/v2.2/{layout}-dashboard.{extension}"
+            with self.subTest(layout=layout):
+                self.assertIn(asset, visible.images)
+                self.assertIn(asset, visible.links)
 
     def test_pages_site_routes_to_canonical_public_sources(self) -> None:
         html, parser = parse_index()
@@ -172,7 +187,7 @@ class PagesSiteTests(unittest.TestCase):
         self.assertIn("assets/logo.png", parser.images)
         self.assertIn("assets/site/github-pages-hero.png", assets)
         self.assertIn("assets/first-interaction-welcome.png", assets)
-        self.assertIn("assets/release_banner/v2.1_release.png", parser.images)
+        self.assertIn("assets/release_banner/v2.2_ventilation-guidance.jpg", parser.images)
         self.assertIn("Home Assistant 2026.11 Harmonization", html)
         self.assertIn("v2.1.3 · Current Stable", html)
         # Publication updates the release labels while preserving product identity.
