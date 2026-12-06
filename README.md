@@ -14,7 +14,7 @@
 [![Sponsor](https://img.shields.io/badge/Sponsor-GitHub%20Sponsors-ea4aaa?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/senyo888)
 [![Star Humidity Intelligence](https://img.shields.io/badge/Star%20%2F%20Support-Humidity%20Intelligence-2ea44f?logo=github&logoColor=white)](https://github.com/senyo888/humidity-intelligence)
 
-**Coming in v2.2 · Ventilation Guidance.** Would opening a window help a humid room, or just make it colder? HI compares the air on both sides and explains what could help. The release candidate is v2.2.0-rc.1. The published Stable package is v2.1.3. [What changes on the dashboard](#ventilation-guidance)
+**v2.2 · Ventilation Guidance.** Would opening a window help a humid room, or just make it colder? HI compares the air on both sides and explains what could help. The v2.2.0 source is ready for release review. The published Stable package is v2.1.3. [What changes on the dashboard](#ventilation-guidance)
 
 ## Contents
 
@@ -67,7 +67,7 @@ restart Home Assistant. Refresh the HI mappings and re-export each V2 layout you
 Mobile and Tablet both use **revision 27**. For each saved card at **revision 26 or earlier**,
 replace its entire Manual-card YAML with the new export. Restarting clears in-memory
 Stability history. [Updating and rollback](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.1.3#updating-and-rollback)
-[RC1 card compatibility](docs/releases/v2.2.0-rc.1.md#updating-and-rollback)
+[Moving to v2.2.0 and revision 66](docs/releases/v2.2.0.md#updating-and-rollback)
 
 Check [GitHub Releases](https://github.com/senyo888/humidity-intelligence/releases/latest)
 for publication status and confirm the version offered by Marketplace or HACS
@@ -474,9 +474,9 @@ must be reviewable from tracked repository files.
 
 ## Current Release Highlights
 
-**V2.2 RC1** adds optional window and exterior-door advice. Tap the HI logo to see which rooms could benefit from outdoor air. When a mapped opening is already open, HI follows the room’s response and can explain when to close it. [Ventilation guidance](docs/ventilation-guidance.md)
+**V2.2.0** adds optional window and exterior-door advice. Tap the HI logo to see which rooms could benefit from outdoor air. When a mapped opening is already open, HI follows the room’s response and can explain when to close it. [Ventilation guidance](docs/ventilation-guidance.md)
 
-RC1 uses **revision 66** for Mobile and Tablet, superseding 1–65. To update either layout or the compact HI Ventilation Guidance card, run `refresh_ui`, export it with `view_cards` or `dump_cards`, and replace the complete saved card. [RC1 card compatibility and rollback](docs/releases/v2.2.0-rc.1.md#updating-and-rollback)
+V2.2.0 uses **revision 66** for Mobile and Tablet, superseding 1–65. For older layouts, run `refresh_ui`, export each one you use with `view_cards` or `dump_cards`, and replace the complete saved card. The final RC1 exports, including its compact HI Ventilation Guidance card, remain compatible. [Card compatibility and rollback](docs/releases/v2.2.0.md#updating-and-rollback)
 
 **[v2.1.3 — Air Quality in Focus](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.1.3)** was published on 24 November 2026.
 Mobile and Tablet can display each monitor’s VOC index alongside the house concentration
@@ -493,7 +493,7 @@ This includes cards saved from the final release candidate. [Upgrade and rollbac
 
 ## Installation
 
-For the v2.2 release candidate, use the [RC1 upgrade steps](docs/releases/v2.2.0-rc.1.md#updating-and-rollback). Mobile and Tablet use revision 66. After restarting, refresh the mappings, re-export each layout in use and replace its complete saved YAML. Include your standalone Ventilation Guidance card if you use it.
+For v2.2.0, see the [upgrade steps for your saved cards](docs/releases/v2.2.0.md#updating-and-rollback), including Mobile, Tablet and the standalone Ventilation Guidance card.
 
 ### Option A - Marketplace or HACS (Recommended)
 
@@ -799,11 +799,11 @@ CO emergency pressure. Details are in
 
 ## Release Notes
 
-### v2.2.0-rc.1 (Unpublished release candidate)
+### v2.2.0 — Ventilation Guidance (Stable release preparation)
 
 ![Humidity Intelligence v2.2 Ventilation Guidance release illustration](assets/release_banner/v2.2_ventilation-guidance.jpg)
 
-The optional **HI Ventilation Guidance** card shows room and outdoor conditions at a glance. Tap its logo for the humidity target graph or its body for room details and history. RC1 includes the local HI backup fixes from the final beta. [RC1 notes and card compatibility](docs/releases/v2.2.0-rc.1.md)
+The optional **HI Ventilation Guidance** card shows room and outdoor conditions at a glance. Tap its logo for the humidity target graph or its body for room details and history. Mapped windows and exterior doors help HI explain when to keep venting or consider closing. Final RC1 cards remain compatible. [What’s new, card upgrades and rollback](docs/releases/v2.2.0.md)
 
 <a id="v213--air-quality-in-focus-stable-release-preparation"></a>
 
@@ -827,6 +827,10 @@ and Tablet cards at **revision 26 or earlier**, including cards from the final R
 under Previous Releases; CHANGELOG.md retains the complete detailed history. -->
 <details>
 <summary>Previous Releases</summary>
+
+### v2.2.0-rc.1 (Earlier unpublished candidate)
+
+RC1 introduced revision 66 and corrected combined-room readings and backup reporting. [RC1 notes](docs/releases/v2.2.0-rc.1.md)
 
 ### v2.2.0-beta.6 — V2.2 Beta 6 (Earlier unpublished candidate)
 
