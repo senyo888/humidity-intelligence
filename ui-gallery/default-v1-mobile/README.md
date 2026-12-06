@@ -1,6 +1,6 @@
 # Default V1 Mobile (Deprecated)
 
-- The older layout is still available to export in v2.2 RC1. Choose V2 Mobile for a new dashboard.
+- The older layout is still available to export in v2.2.0. Choose V2 Mobile for a new dashboard.
 - Replacement: V2 Mobile
   (`custom_components/humidity_intelligence/ui/cards/v2_mobile.yaml`)
 - Style: legacy-compatible mobile layout with comfort band and humidity constellation
@@ -15,7 +15,7 @@
 
 This example preserves the V1-style mobile presentation while using the V2
 integration's canonical generated entities and semantics. It remains available for
-existing users in this candidate, but new dashboards should use V2 Mobile. Its dynamic
+existing users in v2.2.0, but new dashboards should use V2 Mobile. Its dynamic
 room, target-profile, condensation, and mould text is escaped before HTML insertion.
 
 The YAML is copied from the canonical generated card template and should be treated as

@@ -6,7 +6,13 @@ All notable changes to Humidity Intelligence will be documented in this file.
 
 This project follows a practical changelog format for Home Assistant and HACS users. Add new entries under a fresh `Unreleased` section before publishing a future release.
 
-## v2.2.0-rc.1 (unpublished release candidate)
+## v2.2.0 — Ventilation Guidance (Stable release preparation)
+
+- Optional room and whole-house guidance compares indoor and outdoor air for window and exterior-door advice, alongside HI’s automated equipment response. The indoor target graph, guidance history and standalone card use the same room evidence.
+- Stable uses the final RC1 card exports. Mobile and Tablet retain revision 66, stamp schema 1 and generator contract 1. Existing settings carry forward. [Upgrade and rollback](docs/releases/v2.2.0.md#updating-and-rollback)
+- The admin release check and controller package builder recognise the final version and the same required guidance files as RC1.
+
+## v2.2.0-rc.1 (earlier unpublished release candidate)
 
 - Combined rooms now accept a complete mean when a template reports its sensor count as text. An incomplete helper or a mismatched count still withholds the full-room average.
 - HI reports a saved backup separately from any cleanup warning. Guidance retries temporary observer and MQTT failures, checks opening positions before naming the first window and counts only the rooms affected by a temperature hold. The controller packager and admin release check now recognise the RC1 version.
