@@ -34,7 +34,7 @@ House review must assess these authority boundaries as well as internal consiste
 
 ## Canonical Version Model
 
-- `2.2.0` is the Stable preparation source. **UI unchanged and compatible** against merged RC1 (`1918ecf`). Mobile and Tablet retain revision 66, stamp schema 1 and generator contract 1. The matching compact export remains compatible. The controller package and admin release check admit the exact final version. Tag and publication follow the hard release gates below. [Upgrade and rollback](releases/v2.2.0.md#updating-and-rollback)
+- `2.2.0` was published on 6 December 2026. **UI unchanged and compatible** against merged RC1 (`1918ecf`). Mobile and Tablet retain revision 66, stamp schema 1 and generator contract 1. The matching compact export remains compatible. The controller package and admin release check admit the exact final version. [Upgrade and rollback](releases/v2.2.0.md#updating-and-rollback)
 
 - `2.2.0-rc.1` is the preceding source candidate. **UI revision advanced** to 66 against final Beta 6 (`f665217`) and the initial RC1 export. Stamp schema and generator contract remain 1. Refresh and replace saved Mobile, Tablet and compact cards to pick up the guidance fixes. The package builder and admin release check accept the exact RC1 version. [RC1 compatibility and rollback](releases/v2.2.0-rc.1.md#updating-and-rollback)
 
@@ -93,9 +93,11 @@ must remain aligned with the
 `custom_components/humidity_intelligence/manifest.json` version contained in the
 published GitHub Release/tag.
 
-Current Stable is **[v2.1.3](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.1.3)**, published on 24 November 2026. See the [card upgrade and rollback instructions](releases/v2.1.3.md#updating-and-rollback).
+Current Stable is **[v2.2.0](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.2.0)**, published on 6 December 2026. See the [card upgrade and rollback instructions](releases/v2.2.0.md#updating-and-rollback).
 
-The previous Stable release was **[v2.1.2](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.1.2)**,
+Earlier Stable **[v2.1.3](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.1.3)**, published on 24 November 2026. See the [card upgrade and rollback instructions](releases/v2.1.3.md#updating-and-rollback).
+
+The earlier Stable release was **[v2.1.2](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.1.2)**,
 published on 8 November 2026 at 21:52:07 UTC. Its tag resolves to
 `7b578f5e1c862a798f9f7d90a0ea9b1c86c06c05`. The verified 80-file asset has SHA-256
 `e0460d79d673e0e21e5d0490044abbfaf133e68e819d5e1a8583bbc18155b407`.

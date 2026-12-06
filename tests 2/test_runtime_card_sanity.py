@@ -3912,12 +3912,12 @@ def test_readme_keeps_current_stable_visible_with_older_releases_collapsed():
     release_notes = readme_source.split("## Release Notes", 1)[1]
     visible_notes, previous_releases = release_notes.split("<details>", 1)
 
-    assert "### v2.2.0 — Ventilation Guidance (Stable release preparation)" in visible_notes
+    assert "### v2.2.0 — Ventilation Guidance (Current Stable)" in visible_notes
     assert "### v2.2.0-rc.1" not in visible_notes
     assert "### v2.2.0-rc.1 (Earlier unpublished candidate)" in previous_releases
     assert "### v2.2.0-beta.6" not in visible_notes
     assert "### v2.2.0-beta.6" in previous_releases
-    assert "### v2.1.3 — Air Quality in Focus (Current Stable)" in visible_notes
+    assert "### v2.1.3 — Air Quality in Focus (Previous Stable)" in previous_releases
     assert "### v2.1.3-rc.1" not in visible_notes
     assert "### v2.1.3-rc.1 (Earlier unpublished candidate)" in previous_releases
     assert "### v2.1.3-beta.1" not in visible_notes
@@ -3982,8 +3982,8 @@ def test_v21_publication_preserves_stable_and_candidate_history():
     notes = readme.split("## Release Notes", 1)[1].split("<details>", 1)[0]
     changelog = (ROOT / "CHANGELOG.md").read_text()
     governance = (ROOT / "docs/release-governance.md").read_text()
-    assert "Published 24 November 2026" in notes
-    assert "releases/tag/v2.1.3" in notes
+    assert "Published 24 November 2026" in readme
+    assert "releases/tag/v2.2.0" in notes
     assert "published 8 November 2026" in readme
     assert "releases/tag/v2.1.2" in readme
     assert "published 24 October 2026" in readme
@@ -3991,7 +3991,7 @@ def test_v21_publication_preserves_stable_and_candidate_history():
     assert "published 12 October 2026" in readme
     assert "releases/tag/v2.1.0" in readme
     assert "publication pending" not in notes
-    assert "### v2.1.3 — Air Quality in Focus (Current Stable)" in notes
+    assert "### v2.2.0 — Ventilation Guidance (Current Stable)" in notes
     assert "### v2.1.1" not in notes
     assert "### v2.1.0" not in notes
     assert "## v2.1.2 — Stable (2026-11-08)" in changelog
@@ -4017,8 +4017,8 @@ def test_v21_publication_preserves_stable_and_candidate_history():
     highlights = readme.split("## Current Release Highlights", 1)[1].split("## Installation", 1)[0]
     assert "`refresh_ui`" in highlights and "`view_cards`" in highlights and "`dump_cards`" in highlights
     assert "revision 66" in highlights and "superseding 1–65" in highlights
-    assert "**revision 27**" in highlights and "**revision 26 or earlier**" in highlights
-    assert "**revision 27**" in notes
+    assert "**revision 27**" in previous and "**revision 26 or earlier**" in previous
+    assert "Final RC1 cards remain compatible" in notes
     assert "**revision 16**" in previous
     stable_history = previous.split("### v2.1.1 (Previous Stable)", 1)[1].split("### ", 1)[0]
     assert "Revision **13**" in stable_history and "compatible with beta.4/RC.1" in stable_history
