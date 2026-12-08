@@ -73,15 +73,15 @@ tests, review, CI, version governance and maintainer decisions govern release.
 
 ## Ventilation Guidance
 
-**On the HI Mobile or Tablet dashboard, tap the centred HI logo to open the Ventilation Guidance panel.** It opens at **Whole house**. Choose a room for its window advice.
+**On the HI Mobile or Tablet dashboard, tap the centred HI logo to open the Ventilation Guidance panel.** It opens at **Whole house**. Choose a room for its window advice. **Press and hold the logo**, then release to pause window advice across the HI cards. Hold and release again to resume.
 
-After a shower, the extractor may already be running. Would opening a window help too? Even on a damp winter day, cold outside air can carry less moisture than warm bathroom air. HI estimates the incoming air’s relative humidity at room temperature and checks the room’s comfort limits. The reason panel explains the equipment response.
+After a shower, the extractor may already be running. Would opening a window help too? Even on a damp winter day, cold outside air can carry less moisture than warm bathroom air. HI estimates the incoming air’s relative humidity at room temperature and checks the room’s comfort limits. The reason panel explains the equipment response. **Window and exterior-door contact sensors are optional.** Room advice works from qualifying indoor and outdoor readings. A contact adds the reported position of a particular opening.
 
 When guidance is enabled, the logo takes the place of the **Current Air Control** icon and heading. Read its headline for the advice, the line beneath for the room, opening or reason, and **Target humidity** for the active profile. Longer advice scrolls with your finger. When local conditions support it, an extra line explains how warming or cooling could help.
 
 <p align="center"><a href="assets/ui/v2.2/logo-guide.png"><img src="assets/ui/v2.2/logo-guide.png" width="620" alt="Eight examples of the HI logo, including opening a window, watching an open contact, holding off, closing an exterior door, reaching target, uncertainty, an alert and paused advice."></a></p>
 
-Gold suggests venting. The small window badge on the teal logo marks an opening in use. Rust suggests waiting or closing a named opening. Blue means all or most included rooms are on target. Grey can mean the moisture levels are too similar, rooms disagree or readings are missing. Red gives an alert priority. Hold the logo to pause advice across the cards. Paused advice appears pink-purple once any alert clears. [How HI chooses the headline](docs/ventilation-guidance.md#reading-the-dashboard)
+Gold suggests venting. The small window badge on the teal logo marks an opening in use. Rust suggests waiting or closing a named opening. Blue means all or most included rooms are on target. Grey can mean the moisture levels are too similar, rooms disagree or readings are missing. Red gives an alert priority. Paused advice appears pink-purple once any alert clears. [How HI chooses the headline](docs/ventilation-guidance.md#reading-the-dashboard)
 
 ## Standalone HI Ventilation Guidance card
 
