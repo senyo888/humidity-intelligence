@@ -65,13 +65,15 @@ An active HI alert keeps the logo red. When ordinary guidance is available, a co
 
 Otherwise, the logo shows the response shared by more than half the included guidance rooms. A combined space counts once. A room waiting for fresh or aligned readings remains in the total. For example, if eight of nine rooms are too cool to vent and their humidity is high, the logo can show **Cold limits venting** and **8 of 9 rooms above target**. If the remaining room can benefit from opening a window, the second line shows its window advice.
 
-| Colour | What the qualified readings say |
+| Logo colour | What the headline means |
 | --- | --- |
 | Rust | **Cold limits venting** or **Heat limits venting** means most rooms meet that temperature hold. When the detail reports high humidity, it also gives the number affected by the temperature limit if those counts differ. **Hold off on venting** covers an adverse majority with no common cause shared by most rooms. **Consider closing** applies to openings that HA currently reports open. |
 | Gold | **Window ventilation advised** means outdoor air could move room humidity towards target. Check outdoor conditions before opening a window. |
-| Teal | **Window open**, **Exterior door open** or **Openings in use** acknowledges the reported positions. **Humidity improving** means the measured room trend is on course to reach target. |
+| Teal with a small window badge | **Window open**, **Exterior door open** or **Openings in use** acknowledges the reported positions. **Humidity improving** means the measured room trend is on course to reach target. |
 | Blue | Most included rooms are on target. **No need to vent** applies when the whole-house comparison qualifies and all rooms agree. |
 | Frosted grey | **No clear venting benefit** means comparable moisture readings give most rooms no clear benefit. **Check temperature target** identifies a missing temperature band that prevents advice in most rooms. **Advice varies by room** means the rooms have no majority response. **Limited room coverage** means unresolved readings prevent a majority. When every comparison is unavailable, HI shows the measurement or setup detail it needs. |
+| Red | **HI alert active** takes priority. A moisture alert can still show brief venting advice for the affected room. **CO emergency active** shows **Follow the CO alert**. |
+| Pink-purple | **Ventilation advice paused** appears when window advice is paused and there is no active alert. **Hold logo to resume** restores advice across the cards. |
 
 When **Cold limits venting** leads, the logo can suggest warming a humid room within 0.4 °C of its lower temperature target. When **Heat limits venting** leads, it can suggest cooling a dry room within 0.3 °C of its upper temperature target. Both distances include the endpoint on either side of the target. For a 20–22 °C band, those windows are 19.6–20.4 °C for warming and 21.7–22.3 °C for cooling.
 
