@@ -98,22 +98,32 @@
         <img class="release-cover" src="assets/release_banner/v2.2_ventilation-guidance.jpg" width="1774" height="887" alt="Ventilation Guidance v2.2 release illustration. The HI logo projects the indoor target graph from a phone.">
         <div class="release-lede"><div><p class="eyebrow">v2.2.0 · Ventilation Guidance</p>
           <h2 id="release-heading">Would opening a window help?</h2>
-          <p>After a shower, it can feel damp on both sides of the bathroom window. Cold outside air can still carry less moisture. HI estimates its relative humidity at bathroom temperature and checks how close the room is to its comfort limits. In the full guidance panel, select the bathroom to see whether opening its window could help while the extractor runs.</p></div>
+          <p>After a shower, it can feel damp on both sides of the bathroom window. Cold outside air can still carry less moisture. HI estimates its relative humidity at bathroom temperature and checks how close the room is to its comfort limits. In the full guidance panel, select the bathroom to see whether opening its window could help while the extractor runs. <strong>Window and exterior-door contact sensors are optional.</strong> With a contact, HI can tell when the bathroom window is already open, follow the humidity trend and suggest closing that window when the readings favour it.</p></div>
           <div class="hero-actions"><a class="button primary" href="#ventilation">Read the guidance</a><a class="button secondary" href="#start">Install v2.2.0</a></div>
         </div></div></section>
 
       <section class="section" id="ventilation" aria-labelledby="vent-title"><div class="wrap">
-        <div class="section-heading"><h2 id="vent-title">One logo, room by room.</h2><p class="section-lede">On Mobile and Tablet, the logo sits above the equipment reason. The headline gives the advice. The next line names an opening, explains why or picks out a room with different needs. Your active humidity target stays in view.</p></div>
-        <div class="vg-examples"><figure><a href="assets/ui/v2.2/whole-house.png"><img src="assets/ui/v2.2/whole-house.png" loading="lazy" alt="Expanded Ventilation Guidance with eight of nine rooms ready, the indoor target graph and the system effort panel."></a><figcaption>Tap the main HI logo to compare rooms. Here, eight of nine rooms have usable readings. Expand the headline to see their individual results.</figcaption></figure>
+        <div class="section-heading"><h2 id="vent-title">Open Ventilation Guidance on Mobile or Tablet</h2><p class="section-lede"><strong>Tap the centred HI logo above the equipment reason to open the Ventilation Guidance panel.</strong> Choose a room from <strong>Whole house</strong> for its advice. <strong>Press and hold the logo</strong>, then release to pause window advice across the HI cards. Hold and release again to resume.</p></div>
+        <div class="vg-examples"><figure><a href="assets/ui/v2.2/whole-house.png"><img src="assets/ui/v2.2/whole-house.png" loading="lazy" alt="Expanded Ventilation Guidance with eight of nine rooms ready, the indoor target graph and the system effort panel."></a><figcaption>Here, eight of nine rooms have usable readings. Expand the headline to see their individual results.</figcaption></figure>
           <div><h3>A card just for ventilation</h3><p>The standalone <strong>HI Ventilation Guidance</strong> card brings the house and outdoor readings together. Tap its logo for the indoor target graph or its body for the full panel.</p>
           <img src="assets/ui/v2.2/standalone.png" loading="lazy" alt="Compact HI Ventilation Guidance card">
           <p>The graph reads from drier to more humid across, and colder to warmer upwards. The centre ring lights up when the indoor reading meets both targets. A grey outdoor ring labelled <strong>Last reported</strong> shows the previous pair while HI waits for usable readings.</p>
           <p><a href="assets/ui/v2.2/on-target.png">See a house average inside the target ring.</a> The panel can still say <strong>House coverage incomplete</strong> while it waits for confirmation that the outdoor exposure represents the home.</p>
           <a class="text-link" href="https://github.com/senyo888/humidity-intelligence/wiki/Ventilation-Guidance">Read the room and sensor guide ↗</a></div></div>
         <details class="technical-note"><summary>See the logo colours and what they mean</summary><div class="detail-body">
-          <p>Gold suggests venting. Look for the small window badge on the teal logo when a window or exterior door is in use. Rust gives a reason to wait or close an opening. Blue means all or most included rooms are on target. Grey can mean similar moisture levels, different room needs or missing readings. Red gives priority to an alert. Hold the logo to pause advice across the cards. Pink-purple shows the pause once any alert clears.</p>
+          <p>Gold suggests venting. Look for the small window badge on the teal logo when a window or exterior door is in use. Rust gives a reason to wait or close an opening. Blue means all or most included rooms are on target. Grey can mean similar moisture levels, different room needs or missing readings. Red gives priority to an alert. Pink-purple shows the pause once any alert clears.</p>
           <a href="assets/ui/v2.2/logo-guide.png"><img width="820" loading="lazy" src="assets/ui/v2.2/logo-guide.png" alt="Eight v2.2.0 dashboard examples with colour names, advice headlines and reasons, including a named door closure."></a></div></details>
       </div></section>
+
+      <section class="about-section section" id="about" aria-labelledby="about-title">
+        <div class="wrap about-grid">
+          <div><p class="eyebrow">The integration</p><h2 id="about-title">About Humidity Intelligence</h2></div>
+          <div class="about-copy">
+            <p>Humidity Intelligence is a Home Assistant integration for managing humidity and air quality. It uses your configured room sensors to assess conditions, including condensation and mould risk, and coordinate ventilation, air purifiers, humidifiers and dehumidifiers.</p>
+            <p>Its control decisions follow defined priorities and the active humidity profile. The dashboard brings readings, device status and the reason for each response together, making the system straightforward to understand and troubleshoot.</p>
+          </div>
+        </div>
+      </section>
 
       <section class="stable-section section" id="harmonization" aria-labelledby="release-title"><div class="wrap stable-grid">
         <div class="harmonization-points">
@@ -135,16 +145,6 @@
         <p class="context-note">For v2.1.2, thanks to <a href="https://github.com/Slaybcn">@Slaybcn</a> for the report and logs, and <a href="https://github.com/Thorsten1982">@Thorsten1982</a> for confirming the Marketplace installation problem in <a href="https://github.com/senyo888/humidity-intelligence/issues/145">#145</a>.</p>
       </div></section>
 
-      <section class="about-section section" id="about" aria-labelledby="about-title">
-        <div class="wrap about-grid">
-          <div><p class="eyebrow">The integration</p><h2 id="about-title">About Humidity Intelligence</h2></div>
-          <div class="about-copy">
-            <p>Humidity Intelligence is a Home Assistant integration for managing humidity and air quality. It uses your configured room sensors to assess conditions, including condensation and mould risk, and coordinate ventilation, air purifiers, humidifiers and dehumidifiers.</p>
-            <p>Its control decisions follow defined priorities and the active humidity profile. The dashboard brings readings, device status and the reason for each response together, making the system straightforward to understand and troubleshoot.</p>
-          </div>
-        </div>
-      </section>
-
       <section class="section" id="stability" aria-labelledby="stability-title"><div class="wrap">
         <h2 id="stability-title">How steady has your home been?</h2><p class="section-lede">Ventilation Guidance helps with today’s decision. Stability Score puts it alongside 72 hours of humidity, room balance, moisture risk and recovery. Tap the badge to see what contributed and where monitoring has gaps.</p>
         <a class="text-link" href="guides/stability-score/">Understand Stability Score and explore its v2.1 history ↗</a></div></section>
@@ -165,7 +165,7 @@
       <section class="gallery section" id="dashboards" aria-labelledby="gallery-title"><div class="wrap">
         <div class="section-heading">
           <h2 id="gallery-title">The HI dashboard on Mobile and Tablet</h2>
-          <p class="section-lede">The logo gives you window advice. Just below it, the status chip and reason explain what your equipment is doing. Select a screenshot to see the card at full size.</p>
+          <p class="section-lede">The logo shows the window advice and your active humidity target. The line below the headline names an opening, gives a reason or picks out a room with different needs. Just below the logo, the status chip and reason explain what your equipment is doing. Select a screenshot to see the card at full size.</p>
         </div>
         <div class="dashboard-gallery">
           <figure>
