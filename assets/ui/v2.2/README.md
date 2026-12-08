@@ -1,6 +1,6 @@
 # v2.2 Ventilation Guidance examples
 
-These dashboard screenshots retain the supplied readings, colours and framing. The Tablet window-advice screenshot has two equipment names masked in the reason field. The logo guide illustrates eight possible states. The [release illustration](../../release_banner/v2.2_ventilation-guidance.jpg) is the artwork for the release.
+These dashboard screenshots retain the supplied readings, colours and framing. The Tablet window-advice screenshot has two equipment names masked in the reason field. The logo guide uses the v2.2.0 dashboard header with eight example sensor scenarios. Each panel labels the colour above the headline and detail shown by the card. The [release illustration](../../release_banner/v2.2_ventilation-guidance.jpg) is the artwork for the release.
 
 | Example | What to look for |
 | --- | --- |
