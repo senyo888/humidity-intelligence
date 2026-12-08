@@ -128,7 +128,8 @@ class PagesSiteTests(unittest.TestCase):
         release_art = html.index('src="assets/release_banner/v2.2_ventilation-guidance.jpg"')
         self.assertLess(html.index('<section class="hero"'), release_art)
         self.assertLess(release_art, html.index('id="ventilation"'))
-        self.assertLess(html.index('id="ventilation"'), html.index('id="harmonization"'))
+        self.assertLess(html.index('id="ventilation"'), html.index('id="about"'))
+        self.assertLess(html.index('id="about"'), html.index('id="harmonization"'))
         self.assertLess(html.index('id="harmonization"'), html.index('id="stability"'))
 
     def test_pages_site_has_search_discovery_structured_data(self) -> None:
