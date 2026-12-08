@@ -49,13 +49,13 @@
 
 ## TL;DR
 
-Humidity Intelligence is a domestic environmental control engine for Home Assistant. It watches the conditions inside a home, decides which environmental problem needs attention first, and explains that decision in plain Home Assistant entities and dashboard text.
+Humidity Intelligence coordinates humidity and air quality control in Home Assistant. It also helps you decide whether to open a window. With an outside temperature and humidity sensor, HI compares the incoming air with each room and shows where venting could help, where to wait and when to consider closing a reported opening.
 
-It reads humidity, temperature, air quality, condensation, mould-risk, carbon monoxide (CO), presence, time, pause, and override signals, then resolves **one explainable control decision per evaluation cycle**.
+For equipment control, HI weighs indoor readings, moisture risks, carbon monoxide (CO), presence, time, pauses and overrides to make **one explainable control decision per evaluation cycle**.
 
 It gives you:
 
-- seasonal humidity targets and optional, room-by-room window or exterior-door advice in v2.2
+- seasonal humidity targets
 - deterministic lane priority
 - safe degraded behavior when inputs are missing
 - exported Lovelace Manual-card YAML backed by runtime truth
@@ -73,13 +73,13 @@ tests, review, CI, version governance and maintainer decisions govern release.
 
 ## Ventilation Guidance
 
-After a shower, the extractor may already be running. The new logo can tell you whether opening a window would also help. HI compares the moisture in the room with the air outdoors and checks how venting could affect the room’s comfort. You decide whether to open the window. The reason panel below still explains what HI is doing with your equipment.
+After a shower, the extractor may already be running. Would opening a window help too? Even on a damp winter day, cold outside air can carry less moisture than warm bathroom air. HI estimates the incoming air’s relative humidity at room temperature and checks the room’s comfort limits. The logo gives you the advice. The reason panel explains the extractor’s response.
 
 On Mobile and Tablet, enabling guidance replaces the old **Current Air Control** icon and heading with a centred HI logo. Read its headline for the advice, the line beneath for the room, opening or reason, and **Target humidity** for the active profile. Longer advice scrolls with your finger. When local conditions support it, an extra line explains how warming or cooling could help.
 
 <p align="center"><a href="assets/ui/v2.2/logo-guide.png"><img src="assets/ui/v2.2/logo-guide.png" width="620" alt="Eight examples of the HI logo, including opening a window, watching an open contact, holding off, closing an exterior door, reaching target, uncertainty, an alert and paused advice."></a></p>
 
-Gold suggests opening a window. Teal acknowledges an opening in use. Rust advises holding off or considering a named opening for closure. Blue means humidity is on target in all or most included rooms. Grey asks you to check the readings or individual rooms. An alert takes the logo red. Hold the logo to pause advice across the cards, shown in pink-purple once any active alert clears. [How HI chooses the headline](docs/ventilation-guidance.md#reading-the-dashboard)
+Gold suggests venting. The small window badge on the teal logo marks an opening in use. Rust suggests waiting or closing a named opening. Blue means all or most included rooms are on target. Grey can mean the moisture levels are too similar, rooms disagree or readings are missing. Red gives an alert priority. Hold the logo to pause advice across the cards. Paused advice appears pink-purple once any alert clears. [How HI chooses the headline](docs/ventilation-guidance.md#reading-the-dashboard)
 
 ## Standalone HI Ventilation Guidance card
 
@@ -137,9 +137,9 @@ repository source, release notes, GitHub releases, and
 
 ## What Is Humidity Intelligence
 
-Humidity Intelligence is designed to help stabilise the environment inside a home using real sensor telemetry and carefully coordinated smart-home control.
+Humidity Intelligence uses room sensors and seasonal targets to coordinate your home’s fans, purifiers and humidity equipment. It tracks temperature drift, air quality, condensation and mould risk, then shows which condition took priority and why.
 
-Most Home Assistant dashboards show readings. Humidity Intelligence turns those readings into a single, explainable control decision. It watches humidity, temperature, temperature drift, air quality, condensation risk, mould risk, and seasonal comfort patterns, then uses configured devices to guide the home back toward a more stable state.
+Optional Ventilation Guidance adds the decision you make yourself. Using temperature and relative humidity from the same outside instrument, HI shows whether opening a window or exterior door could move a particular room closer to target. A mapped contact lets it follow the room while the opening is in use.
 
 With configured sensors, Humidity Intelligence can control devices such as:
 
@@ -150,19 +150,14 @@ With configured sensors, Humidity Intelligence can control devices such as:
 - ventilation systems
 - smart lighting alerts
 
-The system works as a coordinated environmental control layer for everyday household conditions. For example:
+Common situations include the following.
 
 - rising bathroom humidity can trigger extractor and ventilation behaviour before condensation settles
 - poor air quality from cooking or occupancy can activate configured purification or ventilation zones
 - unstable overnight humidity can be corrected gradually to improve comfort and reduce moisture stress
 - dangerous conditions such as mould-risk humidity or carbon monoxide escalation can trigger higher-priority safety responses
 
-Humidity Intelligence is intentionally deterministic. Decisions follow visible
-telemetry, environmental rules and priority logic. The aim is lasting environmental
-stability, comfort and property protection.
-
-You can see why HI is acting, what triggered the response and which zone is active.
-Seasonal context, comfort targets, alerts and backend reasons stay visible in the UI.
+The dashboard shows the active zone, seasonal targets, alerts and reason for the equipment response.
 
 ## V2 UI Example
 
@@ -176,7 +171,7 @@ The main cards keep window advice, the equipment response and Stability Score to
 
 <p align="center"><a href="assets/ui/v2.2/whole-house.png"><img src="assets/ui/v2.2/whole-house.png" width="680" alt="Expanded Ventilation Guidance panel showing whole-house coverage, the indoor target graph and system effort."></a></p>
 
-Here, eight of nine rooms have usable comparisons. Expand the Whole house headline for the room table or select a room to see its own evidence. The **indoor target graph** places temperature vertically and relative humidity horizontally. Its centre ring lights up when the indoor reading meets both targets. The outdoor ring shows where the outside air sits today. HI estimates separately what that air’s humidity would be at room temperature. [See an on-target house average when whole-house coverage is incomplete.](assets/ui/v2.2/on-target.png)
+Here, eight of nine rooms have usable comparisons. Expand **Whole house** for the room table or select a room for its readings. The **indoor target graph** shows temperature vertically and relative humidity horizontally. The centre ring lights up when the indoor reading meets both targets. The outdoor ring shows the measured pair. **Last reported** marks readings still waiting to qualify. [See an on-target house average with incomplete house coverage.](assets/ui/v2.2/on-target.png)
 
 ### Conditions and response
 
@@ -322,7 +317,7 @@ The result should feel steady in a domestic environment: readable, conservative,
 
 ## Architecture Overview
 
-Humidity Intelligence operates across three defined layers. Each layer has a clear job: turn readings into meaning, decide which lane has authority, and show the result without inventing extra logic.
+HI interprets sensor readings, selects one ventilation lane and shows the equipment response alongside any window advice.
 
 ### 1) Intelligence Layer - Environmental Physics
 
@@ -335,6 +330,7 @@ This layer turns raw telemetry into structured environmental signals:
 - mould risk normalization
 - worst-room detection
 - binary danger states
+- optional room-by-room comparison of indoor moisture with outside air at room temperature
 - observational Stability Score, combining valid backend samples over 72 hours
   with explained deductions, evidence coverage and safety ceilings
 
@@ -343,9 +339,7 @@ New V2 installs also need the
 for drift; an existing helper can be retained. Until real history is ready, drift
 remains not ready or unavailable.
 
-This layer models risk and environmental consistency. Stability Score supplies
-context for review; it is never an input to lane selection or output writes.
-Control happens in the deterministic priority engine.
+The [Ventilation Guidance observer](ARCHITECTURE.md#outdoor-moisture-guidance) supplies window advice when the readings qualify. Stability Score records how well the home stays on target. The priority engine alone selects the equipment’s ventilation lane.
 
 ### 2) Control Layer - Deterministic Priority Engine
 
@@ -434,7 +428,7 @@ This layer explains what HI is doing:
 - humidifier demand and the output state Home Assistant can observe
 - Stability Score, its evidence and deductions, recent movement and recorded history
 
-HI decides; the cards explain that decision.
+You choose whether to open or close a window. The equipment reason explains the response HI selected.
 
 The Air Control Reason entity supplies the final wording shown by V2 cards. The cards
 display that backend-authored text instead of rebuilding control logic in the
