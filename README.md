@@ -51,7 +51,7 @@
 
 Humidity Intelligence coordinates humidity and air quality control in Home Assistant. It also helps you decide whether to open a window. With an outside temperature and humidity sensor, HI compares the incoming air with each room and shows where venting could help, where to wait and when to consider closing a reported opening.
 
-For equipment control, HI weighs indoor readings, moisture risks, carbon monoxide (CO), presence, time, pauses and overrides to make **one explainable control decision per evaluation cycle**.
+Each cycle, HI selects **one ventilation response** using indoor readings, moisture risks, carbon monoxide (CO), presence, time, pauses and overrides. It evaluates humidifier demand separately.
 
 It gives you:
 
@@ -73,7 +73,7 @@ tests, review, CI, version governance and maintainer decisions govern release.
 
 ## Ventilation Guidance
 
-After a shower, the extractor may already be running. Would opening a window help too? Even on a damp winter day, cold outside air can carry less moisture than warm bathroom air. HI estimates the incoming air’s relative humidity at room temperature and checks the room’s comfort limits. The logo gives you the advice. The reason panel explains the extractor’s response.
+After a shower, the extractor may already be running. Would opening a window help too? Even on a damp winter day, cold outside air can carry less moisture than warm bathroom air. HI estimates the incoming air’s relative humidity at room temperature and checks the room’s comfort limits. Tap the logo and select the bathroom for its window advice. The reason panel explains the equipment response.
 
 On Mobile and Tablet, enabling guidance replaces the old **Current Air Control** icon and heading with a centred HI logo. Read its headline for the advice, the line beneath for the room, opening or reason, and **Target humidity** for the active profile. Longer advice scrolls with your finger. When local conditions support it, an extra line explains how warming or cooling could help.
 
@@ -171,7 +171,7 @@ The main cards keep window advice, the equipment response and Stability Score to
 
 <p align="center"><a href="assets/ui/v2.2/whole-house.png"><img src="assets/ui/v2.2/whole-house.png" width="680" alt="Expanded Ventilation Guidance panel showing whole-house coverage, the indoor target graph and system effort."></a></p>
 
-Here, eight of nine rooms have usable comparisons. Expand **Whole house** for the room table or select a room for its readings. The **indoor target graph** shows temperature vertically and relative humidity horizontally. The centre ring lights up when the indoor reading meets both targets. The outdoor ring shows the measured pair. **Last reported** marks readings still waiting to qualify. [See an on-target house average with incomplete house coverage.](assets/ui/v2.2/on-target.png)
+Here, eight of nine rooms have usable comparisons. Expand **Whole house** for the room table or select a room for its readings. The **indoor target graph** shows temperature vertically and relative humidity horizontally. The centre ring lights up when the indoor reading meets both targets. The outdoor ring shows the measured pair. **Last reported** marks readings HI can display but cannot use for this comparison. Stale or incomplete readings need fresh sensor reports. [See an on-target house average with incomplete house coverage.](assets/ui/v2.2/on-target.png)
 
 ### Conditions and response
 
