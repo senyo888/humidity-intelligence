@@ -73,9 +73,11 @@ tests, review, CI, version governance and maintainer decisions govern release.
 
 ## Ventilation Guidance
 
-After a shower, the extractor may already be running. Would opening a window help too? Even on a damp winter day, cold outside air can carry less moisture than warm bathroom air. HI estimates the incoming air’s relative humidity at room temperature and checks the room’s comfort limits. Select the bathroom in the full guidance panel for its window advice. The reason panel explains the equipment response.
+**On the HI Mobile or Tablet dashboard, tap the centred HI logo to open the Ventilation Guidance panel.** It opens at **Whole house**. Choose a room for its window advice.
 
-On Mobile and Tablet, enabling guidance replaces the old **Current Air Control** icon and heading with a centred HI logo. Read its headline for the advice, the line beneath for the room, opening or reason, and **Target humidity** for the active profile. Longer advice scrolls with your finger. When local conditions support it, an extra line explains how warming or cooling could help.
+After a shower, the extractor may already be running. Would opening a window help too? Even on a damp winter day, cold outside air can carry less moisture than warm bathroom air. HI estimates the incoming air’s relative humidity at room temperature and checks the room’s comfort limits. The reason panel explains the equipment response.
+
+When guidance is enabled, the logo takes the place of the **Current Air Control** icon and heading. Read its headline for the advice, the line beneath for the room, opening or reason, and **Target humidity** for the active profile. Longer advice scrolls with your finger. When local conditions support it, an extra line explains how warming or cooling could help.
 
 <p align="center"><a href="assets/ui/v2.2/logo-guide.png"><img src="assets/ui/v2.2/logo-guide.png" width="620" alt="Eight examples of the HI logo, including opening a window, watching an open contact, holding off, closing an exterior door, reaching target, uncertainty, an alert and paused advice."></a></p>
 
@@ -85,7 +87,7 @@ Gold suggests venting. The small window badge on the teal logo marks an opening 
 
 <p align="center"><img src="assets/ui/v2.2/standalone.png" width="460" alt="The standalone card shows a blue logo, the house verdict, a room that could benefit from venting, and indoor and outdoor readings."></p>
 
-Add this compact card where you usually check the weather or room temperatures. Tap its **logo** for the indoor target graph and readings. Tap the **rest of the card** for the whole-house panel, room comparison and 24-hour graphs. On Mobile or Tablet, the main logo opens the full panel directly. [Setup, gestures and sensor requirements](docs/ventilation-guidance.md)
+Add this compact card where you usually check the weather or room temperatures. Tap its **logo** for the indoor target graph and readings. Tap the **rest of the card** for the whole-house panel, room comparison and 24-hour graphs. [Setup, gestures and sensor requirements](docs/ventilation-guidance.md)
 
 <a id="v21--stability-score"></a>
 
