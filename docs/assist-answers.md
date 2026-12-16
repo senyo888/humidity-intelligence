@@ -1,6 +1,6 @@
 # Ask Humidity Intelligence in Assist
 
-The unpublished v2.3.0-beta.20 candidate offers six read-only tools to a
+The unpublished v2.3.0-beta.21 candidate offers six read-only tools to a
 compatible Home Assistant conversation
 agent. Access starts off. It works independently of the [MCP Server](mcp-answers.md) and
 [local household devices](household-answers.md). No personal MCP setup is needed.

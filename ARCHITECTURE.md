@@ -610,6 +610,12 @@ not command success or physical-device proof. Registry invalidations remain
 quarantined across orderly reload until later relevant state evidence arrives.
 Custody persistence is best effort, not crash durability.
 
+Home Assistant changes the Output Status entity ID in place. Its single
+subscription follows the sensor object across ID changes, including while
+evidence is unavailable. Disabling or removing a running sensor stops its
+current observer. HI's monitoring option controls setup on later loads. This applies to the status sensor itself. Source identity and
+quarantine checks still apply to monitored devices.
+
 Structured options stage explicit confirmations and per-association context-only
 retirement before the existing options save. Native presentation remains available
 without the custom frontend. Export transforms preserve surrounding card content

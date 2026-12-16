@@ -475,10 +475,10 @@ V2.2.0 uses **revision 66** for Mobile and Tablet, superseding 1–65. For older
 
 For v2.2.0, see the [upgrade steps for your saved cards](docs/releases/v2.2.0.md#updating-and-rollback), including Mobile, Tablet and the standalone Ventilation Guidance card.
 
-**v2.3.0-beta.20 (unpublished)** requires Home Assistant **2026.12.2** or newer for every
+**v2.3.0-beta.21 (unpublished)** requires Home Assistant **2026.12.2** or newer for every
 installation method. Upgrade Core first. After a package update restart Home
-Assistant. Refresh the exports and replace each complete Mobile or Tablet card
-with [revision 71](docs/releases/v2.3.0-beta.20.md). Saved cards do not update automatically.
+Assistant. Beta 20's [revision 71](docs/releases/v2.3.0-beta.21.md) remains compatible.
+Refresh and replace older layouts and any saved card using a former entity ID.
 [Read-only MCP answers](docs/mcp-answers.md) and shared access default to off.
 
 [Household explanations](docs/household-answers.md) require separate setup.
@@ -796,16 +796,16 @@ CO emergency pressure. Details are in
 
 ## Release Notes
 
-### v2.3.0-beta.20 — Current Air Control on busy dashboards (Unpublished candidate)
+### v2.3.0-beta.21 — Keep Output Status connected after a rename (Unpublished candidate)
 
-Current Air Control checks the sources it needs on busy dashboards. AQ stays
-first if air quality controls ventilation. A separate amber warning can name
-a room when HI can verify the source. Read the reason for any skipped boost,
-even if the warning is absent.
+Changing the Output Status entity ID now keeps monitoring connected. The next
+source update appears under the new ID. Disabling or removing a running sensor
+stops its current observer. Turn off output monitoring in HI to keep it off.
+Equipment control is unchanged.
 
-Requires Home Assistant 2026.12.2 or newer. Replace the full Mobile and Tablet
-cards with revision 71. The standalone ventilation card is unchanged.
-[Upgrade and rollback](docs/releases/v2.3.0-beta.20.md)
+Requires Home Assistant 2026.12.2 or newer. Mobile and Tablet stay at revision
+71. Replace saved cards that reference the former ID.
+[Upgrade and rollback](docs/releases/v2.3.0-beta.21.md)
 
 ### v2.2.0 — Ventilation Guidance (Current Stable)
 
@@ -819,6 +819,17 @@ The optional **HI Ventilation Guidance** card shows room and outdoor conditions 
 under Previous Releases; CHANGELOG.md retains the complete detailed history. -->
 <details>
 <summary>Previous Releases</summary>
+
+### v2.3.0-beta.20 — Current Air Control on busy dashboards (Earlier unpublished candidate)
+
+Current Air Control checks the sources it needs on busy dashboards. AQ stays
+first if air quality controls ventilation. A separate amber warning can name
+a room when HI can verify the source. Read the reason for any skipped boost,
+even if the warning is absent.
+
+Requires Home Assistant 2026.12.2 or newer. Replace the full Mobile and Tablet
+cards with revision 71. The standalone ventilation card is unchanged.
+[Upgrade and rollback](docs/releases/v2.3.0-beta.20.md)
 
 ### v2.3.0-beta.19 — When automatic control is on hold (Earlier unpublished candidate)
 

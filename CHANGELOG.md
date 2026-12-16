@@ -6,7 +6,13 @@ All notable changes to Humidity Intelligence will be documented in this file.
 
 This project follows a practical changelog format for Home Assistant and HACS users. Add new entries under a fresh `Unreleased` section before publishing a future release.
 
-## Unreleased — v2.3.0-beta.20
+## Unreleased — v2.3.0-beta.21
+
+- Keep Output Status subscribed when its entity ID changes. Preserve unavailable readings and normal cleanup on disable or removal. Equipment control and monitoring permissions are unchanged.
+- Cover repeated ID changes with the production sensor, native storage and a Home Assistant entity platform. Check diagnostic serialization, configuration saves and clean interpreter shutdown in CI.
+- Keep Mobile and Tablet revision 71. Replace any saved card that still uses an old entity ID. [Upgrade and rollback](docs/releases/v2.3.0-beta.21.md).
+
+## v2.3.0-beta.20 (unpublished)
 
 - Use entry-specific sources for Current Air Control alert state, context and humidity differences. Read current values directly and ignore identifiers reused by unrelated entities.
 - Keep the selected response first in Current Air Control. Show a separate amber warning when a configured alert coexists with another response. Keep CO emergency and selected alert emphasis.

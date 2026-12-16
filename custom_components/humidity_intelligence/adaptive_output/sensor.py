@@ -5,6 +5,7 @@ import logging
 
 from homeassistant.components.sensor import SensorEntity
 from homeassistant.const import EntityCategory
+from homeassistant.core import callback
 from homeassistant.helpers.device_registry import DeviceInfo
 
 from ..const import DOMAIN
@@ -53,6 +54,11 @@ class HIOutputStatusSensor(SensorEntity):
     async def async_added_to_hass(self):
         await super().async_added_to_hass()
         self.async_on_remove(self.observer.subscribe(self.async_write_ha_state))
+
+    @callback
+    def async_entity_id_changed(self, old_entity_id: str) -> None:
+        """Opt into in-place renames. The observer subscribes to the entity object."""
+        super().async_entity_id_changed(old_entity_id)
 
     async def async_will_remove_from_hass(self):
         if self.observer.active:

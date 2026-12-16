@@ -1,5 +1,11 @@
 # Rendered UI revision
 
+**v2.3.0-beta.21 (unpublished).** UI unchanged and compatible with Beta 20.
+Mobile and Tablet retain revision 71, stamp schema 1 and generator contract 1.
+The standalone ventilation card is unchanged. If you rename the Output Status
+entity ID, replace saved cards that contain its former ID.
+[Upgrade and rollback](releases/v2.3.0-beta.21.md).
+
 **v2.3.0-beta.20 (unpublished).** UI revision advanced against Beta 19.
 Mobile and Tablet revision 71 supersedes 68 and earlier candidate layouts 69 and 70. Stamp schema 1 and generator
 contract 1 retain their existing meaning. Refresh and replace each complete
