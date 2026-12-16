@@ -32,6 +32,8 @@ from .helpers.level_labels import (
     resolve_level_label_details,
     resolve_level_labels,
 )
+from .helpers.assist_agents import choices as assist_choices
+from .helpers.conversation import room_choices
 from .helpers.setup_assist import advisory_text as setup_assist_advisory_text
 from .helpers.setup_assist import setup_assist_suggestion
 from .helpers.zone_validation import detect_zone_mapping_duplicates, summarize_zone_mapping_duplicates
@@ -61,6 +63,13 @@ from .const import (
     DEFAULT_ALERT_HANDLING_ENABLED,
     CONF_SHOW_TEMPERATURE_CHIPS,
     DEFAULT_SHOW_TEMPERATURE_CHIPS,
+    CONF_MCP_READ_ONLY,
+    CONF_ASSIST_AGENTS,
+    CONF_MCP_SHARED,
+    CONF_HOUSEHOLD,
+    CONF_CONNECTIONS,
+    ANSWER_OPTION_KEYS,
+    ROOM_OPTIONS,
     CONF_SHOW_OUTPUT_ENTITY_DETAILS,
     DEFAULT_SHOW_OUTPUT_ENTITY_DETAILS,
     CONF_LEVEL_LABELS,
@@ -1732,7 +1741,9 @@ class HumidityIntelligenceOptionsFlow(VentilationGuidanceEditor, VocIndexEditor,
 
     def __init__(self, entry: config_entries.ConfigEntry) -> None:
         self._entry = entry
-        self._options = dict(entry.options) if entry.options else {}
+        self._initial_options = dict(entry.options or {})
+        self._options = deepcopy(self._initial_options)
+        self._submitted_access = set()
         self._pending_telemetry_index: Optional[int] = None
         self._pending_zone_key: Optional[str] = None
         self._pending_humidifier_level: Optional[str] = None
@@ -1890,9 +1901,105 @@ class HumidityIntelligenceOptionsFlow(VentilationGuidanceEditor, VocIndexEditor,
                 "options_alerts",
                 "options_slope",
                 "options_output_observation",
+                "options_assist",
+                "options_answer_rooms",
+                "options_mcp",
+                "options_household",
                 "options_dependencies",
                 "options_done",
             ],
+        )
+
+    async def async_step_options_answer_rooms(self, user_input=None):
+        """Share only explicitly reviewed HI guidance labels, scoped by destination."""
+        runtime = self.hass.data.get(DOMAIN, {}).get(self._entry.entry_id, {})
+        publication = runtime.get("guidance_publication")
+        rows = publication[1].attributes.get("rooms", ()) if publication and publication[1] else ()
+        fields = {}
+        for channel in ROOM_OPTIONS:
+            choices = room_choices(rows, channel)
+            saved = self._options.get(channel, [])
+            if user_input is not None:
+                selected = user_input.get(channel, [])
+                self._submitted_access.add(channel)
+                self._options[channel] = [key for key in choices if key in selected]
+            elif choices:
+                fields[vol.Optional(channel, default=[key for key in choices if key in saved])] = (
+                    selector.SelectSelector(selector.SelectSelectorConfig(
+                        options=[{"value": key, "label": label} for key, label in choices.items()],
+                        multiple=True, mode=selector.SelectSelectorMode.LIST,
+                    ))
+                )
+        if user_input is not None:
+            return await self.async_step_init()
+        return self.async_show_form(step_id="options_answer_rooms", data_schema=vol.Schema(fields))
+
+    async def async_step_options_assist(self, user_input=None):
+        """Grant only selected conversation entities, independently of MCP and shared devices."""
+        agents = assist_choices(self.hass)
+        fields = {}
+        if user_input is not None:
+            selected = user_input.get(CONF_ASSIST_AGENTS, [])
+            self._submitted_access.add(CONF_ASSIST_AGENTS)
+            allowed = [key for key in agents if key in selected]
+            if allowed or CONF_ASSIST_AGENTS in self._options:
+                self._options[CONF_ASSIST_AGENTS] = allowed
+            return await self.async_step_init()
+        if agents:
+            saved = self._options.get(CONF_ASSIST_AGENTS, [])
+            approved = [key for key in agents if key in saved]
+            fields[vol.Optional(CONF_ASSIST_AGENTS, default=approved)] = selector.SelectSelector(
+                selector.SelectSelectorConfig(
+                    options=[{"value": key, "label": name} for key, name in agents.items()],
+                    multiple=True,
+                    mode=selector.SelectSelectorMode.LIST,
+                )
+            )
+        return self.async_show_form(step_id="options_assist", data_schema=vol.Schema(fields))
+
+    async def async_step_options_household(self, user_input=None):
+        """Only the HA options flow can approve specific verified, live connections."""
+        runtime = self.hass.data.get(DOMAIN, {}).get(self._entry.entry_id, {})
+        host = runtime.get("household")
+        choices = host.connections() if host else {}
+        if user_input is not None:
+            self._submitted_access.update((CONF_HOUSEHOLD, CONF_CONNECTIONS))
+            enabled = user_input.get(CONF_HOUSEHOLD) is True
+            selected = user_input.get(CONF_CONNECTIONS, []) if enabled else []
+            self._options[CONF_HOUSEHOLD] = enabled
+            self._options[CONF_CONNECTIONS] = [key for key in choices if key in selected]
+            return await self.async_step_init()
+        fields = {
+            vol.Required(CONF_HOUSEHOLD, default=self._options.get(CONF_HOUSEHOLD) is True):
+                selector.BooleanSelector(),
+        }
+        if choices:
+            approved = [key for key in choices if key in self._options.get(CONF_CONNECTIONS, [])]
+            fields[vol.Optional(CONF_CONNECTIONS, default=approved)] = selector.SelectSelector(
+                selector.SelectSelectorConfig(
+                    options=[{"value": key, "label": name} for key, name in choices.items()],
+                    multiple=True,
+                    mode=selector.SelectSelectorMode.LIST,
+                )
+            )
+        return self.async_show_form(step_id="options_household", data_schema=vol.Schema(fields))
+
+    async def async_step_options_mcp(self, user_input=None):
+        """Stage read-only access until the normal options save."""
+        if user_input is not None:
+            self._submitted_access.update((CONF_MCP_READ_ONLY, CONF_MCP_SHARED))
+            enabled = user_input.get(CONF_MCP_READ_ONLY) is True
+            self._options[CONF_MCP_READ_ONLY] = enabled
+            self._options[CONF_MCP_SHARED] = enabled and user_input.get(CONF_MCP_SHARED) is True
+            return await self.async_step_init()
+        return self.async_show_form(
+            step_id="options_mcp",
+            data_schema=vol.Schema({
+                vol.Required(CONF_MCP_READ_ONLY, default=self._options.get(CONF_MCP_READ_ONLY) is True):
+                    selector.BooleanSelector(),
+                vol.Required(CONF_MCP_SHARED, default=self._options.get(CONF_MCP_SHARED) is True):
+                    selector.BooleanSelector(),
+            }),
         )
 
     async def async_step_options_dependencies(self, user_input: Optional[Dict[str, Any]] = None):
@@ -3556,6 +3663,28 @@ class HumidityIntelligenceOptionsFlow(VentilationGuidanceEditor, VocIndexEditor,
         )
 
     async def async_step_options_done(self, user_input: Optional[Dict[str, Any]] = None):
+        # HA replaces all options. An older editor must not restore a withdrawn grant.
+        current = self._entry.options or {}
+        for key in ANSWER_OPTION_KEYS:
+            if key in self._submitted_access:
+                if self._initial_options.get(key) != current.get(key):
+                    return self.async_abort(reason="answer_access_changed")
+            elif key in current:
+                self._options[key] = current[key]
+            else:
+                self._options.pop(key, None)
+        # A grant-only save overlays the latest settings, even when another editor
+        # changed controls while this form was open. Never replay an old threshold.
+        if self._submitted_access:
+            def controls(values):
+                return {k: v for k, v in values.items() if k not in ANSWER_OPTION_KEYS}
+
+            initial = controls(self._initial_options)
+            if controls(self._options) == initial:
+                submitted = {k: self._options[k] for k in self._submitted_access if k in self._options}
+                return self.async_create_entry(title="", data={**current, **submitted})
+            if controls(current) != initial:
+                return self.async_abort(reason="answer_access_changed")
         self._options["alerts"] = _sanitize_alert_rules(self._section("alerts", []))
         pin_indoor_sources(self.hass, self._effective_config(), self._options)
         return self.async_create_entry(title="", data=self._options)

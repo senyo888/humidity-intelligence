@@ -62,6 +62,14 @@ enabled per-level AQ conditions and saved thresholds; current runtime and CO tru
 Missing live required humidity/target/condensation/mould truth suppresses a historic
 score immediately. Required values must be finite and valid. Unknown is never healthy.
 
+Risk inputs use the [published bands](../ARCHITECTURE.md#published-room-risks)
+calculated before display rounding. A corrected band can change a new sample,
+the current or recent Danger limit, the 24-hour Risk condition and recovery time.
+A missing required risk invalidates the sample. The weighting, limits and
+collection rules stay the same. Previously recorded observations retain their
+original meaning. A change after an upgrade alone cannot establish that a
+room became wetter or drier.
+
 | Component | Weight | Accepted calculation |
 | --- | --- | --- |
 | Target adherence | 30% | Fraction of valid samples inside inclusive bounds captured with each sample |
@@ -323,10 +331,17 @@ scored, **Recent score movement** explains the bounded comparison, recorded refe
 and latest-update colour using backend detail. Outside collection, the tally is
 explicitly labelled
 **Rolling-window coverage: N of 432 valid samples**, using backend expected samples.
-A visible sticky Close control, native Escape and backdrop activation dismiss the
-dialog and restore focus. Only one Stability dialog is open at a time. Navigation
-or removal of the owning card cleans it up. Telemetry refresh must not replace an
-open snapshot or detach its Close control; reopen to see updated evidence.
+The current V2 templates keep the title and one 44 px Close button above the
+scrolling details. After score and supporting text, show movement and LED help
+before the calculation, evidence and history. Keep collection progress separate.
+Valid calculations retain the caption, row names and signed values under
+Contribution and Points. The visible calculation heading also identifies a
+missing breakdown outside collection. No new score facts or timing are inferred.
+Close, Escape, intentional backdrop activation and idle dismissal return focus
+to the invoking control on the same active view. Only one Stability dialog is
+open at a time. Navigation, replacement, disconnection or losing the owner
+discards the old return target. A telemetry refresh alone must not replace an
+open snapshot or detach its Close control. Reopen to see updated evidence.
 The existing badge remains keyboard-focusable. Enter and a short Space press perform
 the normal tap; pressing and holding Space performs the same hold action. If native `showModal` is unavailable, tap falls
 back to Home Assistant's Diagnostics more-info. The readable Diagnostics
@@ -411,3 +426,20 @@ separately restore saved dashboard/Manual-card YAML. Keep package backups outsid
 `custom_components`. Package rollback alone does not restore pasted cards. Restart
 resets Stability history. Lab observation is advisory and is never a mandatory
 promotion or release gate.
+
+### Unreleased recorded explanations
+
+The optional `reading` field originates with the score publication. Its
+timestamp, score, warning reasons, applied ceiling, reference and two changes
+must agree with the recorded facts. The closed badge gives approximate timing.
+Both the detailed score payload and the human-readable Stability Score attribute
+are live only for new publications. Recorder keeps the compact Diagnostics
+summary and existing history. Opened details and readable Diagnostics use
+minutes and seconds, omitting zero
+units and preserving fractional uncertainty. A shifted reference is labelled.
+The sign of the latest change can differ from the overall movement. No new
+comparison is inferred during collection, at a baseline or after evidence loss.
+The warning precedes the movement figures and qualifies the calculation result
+so a reader entering at either heading retains the limitation. Carbon monoxide
+history cannot establish the current alarm state. See [read-only answers](mcp-answers.md)
+for the separate, optional movement query.

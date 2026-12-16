@@ -99,12 +99,14 @@ def main():
         when = at - timedelta(minutes=2 - index)
         movement = backend._recent_score_movement(movement_runtime, previous, score, when)
         previous = {**poor[score], 'published_at': when.isoformat(), 'movement': movement}
+    previous['reading'] = {**backend.prepare_reading(previous), 'headline': previous['reading']['headline']}
     stability_cases['recent_poor'] = previous
     for minutes in range(10, 71, 10):
         when = at + timedelta(minutes=minutes)
         movement = backend._recent_score_movement(movement_runtime, previous, 52, when)
         previous = {**previous, 'published_at': when.isoformat(), 'movement': movement,
             'score_history': {**previous['score_history'], 'current': {'at': when.isoformat(), 'score': 52}}}
+    previous['reading'] = {**backend.prepare_reading(previous), 'headline': previous['reading']['headline']}
     stability_cases['recent_expired'] = previous
     result = {'layouts': layouts, 'mapping': mapping,
               'metadata': hass.data[register.DOMAIN][ENTRY_ID]['ui_revision'],

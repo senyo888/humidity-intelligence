@@ -82,8 +82,12 @@ history is unavailable, not proof of zero failures. The history resets on restar
 reload and never advances baseline progress or changes scoring or control.
 
 Whole-badge tap/keyboard opens detached native dialog details as an explicitly labelled
-snapshot, outside the button-card gesture handlers. Close, Escape and backdrop dismiss;
-focus restores, and navigation or owner removal cleans up the single active dialog.
+snapshot, outside the button-card gesture handlers. V2 Mobile and Tablet keep
+the title and Close fixed above independently scrolling details. A modal-only
+vertical scroll rule lives with that dialog. Normal dismissal returns to the
+same badge when safe. Navigation and ownership loss dispose of the old snapshot
+before native close can restore stale focus. The dashboard owns the next
+destination. See [Stability keyboard and scroll behaviour](docs/ui-interactions.md#stability-score-details).
 The existing badge is keyboard-focusable: Enter and a short Space press retain
 normal tap behavior; pressing and holding Space performs the same hold action.
 Clients without native dialog support fall back to Diagnostics more-info. Partial
@@ -184,6 +188,34 @@ missing or invalid.
 Temperature comfort display follows the same principle: UI colors and chips should use
 backend comfort truth instead of card-only assumptions.
 
+### Published room risks
+
+The room sensors and the controller use one unrounded Magnus dew point in
+Celsius. Classify the spread before rounding for display. The same verified
+pair and resolved profile must yield the same band. The badge retains the first
+room at the highest band. Alert selection still uses the controller’s own
+ranking, eligibility and active hold. Neither room label proves equipment use.
+
+For published condensation and mould risk, require a finite numeric pair,
+explicit Celsius or Fahrenheit and humidity above zero through 100% RH.
+Reject conflicting device classes, restored or assumed states and unsupported
+units. See [risk input compatibility](docs/support.md#checking-condensation-and-mould-readings).
+This publication policy does not change control input parsing, the standalone
+humidity or drift calculations, or outdoor guidance. The controller retains
+its legacy unit fallback. Its recorded decision can differ from a verified
+current reading. Undefined dew-point arithmetic yields no spread.
+
+A room with only one configured channel is outside the paired calculation.
+A duplicate channel or a room label shared across levels cannot supply a
+verified pair. Never resolve that ambiguity by choosing the last reading.
+When a configured pair loses evidence, retain any verified Watch, Risk or Danger
+from other rooms. Withhold a household OK and its source until coverage returns.
+Danger binary sensors are on for a verified Danger, unknown during incomplete
+pair coverage otherwise, and off for a complete non-Danger result. No usable
+pair means unknown. An authorised named answer can still use its own verified
+pair when a different pair suppresses the aggregate. Keep the incomplete flag
+on summaries and recheck the same inputs and access at delivery.
+
 ## UI Truth Contract
 
 Generated dashboards are presentation surfaces, not decision engines.
@@ -209,6 +241,41 @@ Current Air Control chips are display surfaces only. They must not create, reord
 alter lane decisions. Red control-row styling is reserved for selected alert or CO
 runtime truth; environmental risk readings may still show risk colors in telemetry
 chips without implying a selected command lane.
+
+From revision 70, the leading chip and border use the published mode and
+preserve the CO emergency indication. A configured alert switch can be on
+before HI decides whether a boost is possible. Its separate amber Warning
+chip may include source context only for a matching configured alert,
+trigger, index and degraded source summary. Suppress a leftover switch on
+stand-down or during a CO emergency. AQ level flags are secondary
+indicators as well. None of those switches selects the leading response.
+The reason panel retains the backend explanation for a skipped candidate.
+The ventilation logo retains its independent guidance priority.
+
+Revision 71 recognises explicit runtime modes, including the legacy bath
+and danger aliases. Before an automatic decision the mode may be unknown.
+A restored AQ flag alone cannot establish that AQ is in control. Independent
+CO evidence remains visible. A selected alert can name a source only when
+its context matches a non-degraded first telemetry row. In normal monitoring,
+zone or AQ mode an active configured alert switch without matching evidence
+can show a generic warning. Missing mode or stand-down suppresses that warning.
+HI retains the published reason even when no warning chip can be shown.
+
+The live Diagnostics attribute `current_air_sources` lists this entry’s
+configured alert switches, alert context and room humidity differences.
+Revision 71 includes the CO switch. Registry events refresh these identifiers.
+A new platform instance rebuilds the configured set. The export contains
+fallback identifiers for loss of Diagnostics. Reads of these four source
+types check the `hi_air_source` entry and role. Recorder excludes both
+attributes. They confer no new permissions. The mapping stores no readings.
+A missing, disabled or differently owned required alert context at export
+prevents both V2 revision advertisements. A missing reading on a valid
+binding does not.
+
+The humidity and temperature strips check Diagnostics ownership before
+using room configuration. Ordinary telemetry, mode, reason, output bindings
+and the alert context in ventilation guidance still depend on saved IDs.
+Refresh and replace affected exports after those mappings change.
 
 The existing Current Air Control Reason entity may expose the additive
 `display_reason` attribute using the exact `hi.reason.v1` schema. That object is the
@@ -596,7 +663,19 @@ Indoor and incoming RH that match to one decimal place at the room temperature g
 
 The observer can offer window advice alongside a current zone or air-quality
 decision. A native alert takes priority. A paused, disabled or unverified
-decision withholds routine advice. Global gates own the logo first. A confirmed open window or exterior door with adverse room advice then takes precedence. Otherwise the logo reflects a response shared by more than half the included guidance rooms. A dominant cold or heat hold can also surface a room-scoped in-band temperature projection from the same room options shown in the dialog. Each combined space counts once. Unqualified comparisons stay in the denominator. A qualified but inconclusive moisture comparison and a missing temperature target are distinct grey responses. The observer records which rooms actually met a cold or hot hold before the logo can name either cause. A minority opening opportunity stays visible on the second line. Whole-house coverage and the engine's output decision are evaluated independently of the logo.
+decision withholds routine advice. A time hold or uncertain presence also
+blocks routine comparisons. When all configured sources explicitly report
+away, the equipment gate still selects its usual output response. The
+engine separately checks required telemetry and observes configured and
+built-in moisture risks without selecting another lane. Only a matching,
+unexpired completed decision with no such risk can allow the observer to
+compare rooms during that hold. Readers recheck the decision and current
+inputs. Disabled alert handling prevents this exception. The comparison
+expires no later than the end of an enabled time window. A comparison
+that would span a UTC offset change in that window is withheld. The internal
+deadline and presence details stay out of
+resident answers. Combining the answers can distinguish the type of
+hold. The logo reflects any remaining priority first. A confirmed open window or exterior door with adverse room advice then takes precedence. Otherwise the logo reflects a response shared by more than half the included guidance rooms. A dominant cold or heat hold can also surface a room-scoped in-band temperature projection from the same room options shown in the dialog. Each combined space counts once. Unqualified comparisons stay in the denominator. A qualified but inconclusive moisture comparison and a missing temperature target are distinct grey responses. The observer records which rooms actually met a cold or hot hold before the logo can name either cause. A minority opening opportunity stays visible on the second line. Whole-house coverage and the engine's output decision are evaluated independently of the logo.
 
 Both full guidance views can request 24 hours of recorded temperature or humidity.
 They use Home Assistant's permission-filtered Recorder API and the current registry
@@ -626,3 +705,236 @@ and advisory status are the support-diagnostics surface. Source IDs, exposures
 and individual room readings stay out of those exports.
 
 [Configuration and measurement requirements](docs/ventilation-guidance.md)
+
+## Optional read-only explanations
+
+The [five live MCP answers](docs/mcp-answers.md) use an opt-in Home Assistant LLM
+API for the built-in MCP Server. The API owns no transport, controller or
+publication schedule. The default opt-in requires a dedicated read-only HI
+selection. A second opt-in permits HI’s read-only tools when the
+server exposes all APIs, selects HI alongside others or permits actions.
+Home Assistant owns discovery, merging, namespacing and the global tool filter.
+HI never reconfigures the server, calls other tools or relaxes their access
+requirements. At discovery and invocation it checks selection, the server's
+administrator restriction, the active user, entry and source read permissions.
+An HI discovery error withdraws HI tools so Core can still list other APIs.
+Only the completed evaluation can associate a reason with fresh humidifier
+observations. A pending decision withdraws that association. Guidance expires
+by the earlier of the observation deadline and the next heartbeat. Output
+monitoring requires the active observer's matching payload. No tool calls a
+service or recalculates Stability. Disabling or unloading HI invalidates its
+old tool instances.
+
+The additional [dashboard guide](docs/mcp-answers.md#explain-the-hi-dashboard)
+separates public, versioned definitions from household evidence. The **Humidity Intelligence**
+API in a conversation exposes only this guide and can explain controls without
+an individual user. Its resolver accepts a question and display hints. It
+has no state or service access. An authenticated MCP invocation can separately
+resolve a current question using the applicable live source checks and the
+same publication as the corresponding answer. The display hints never grant
+access. No tool reads arbitrary entities, replays a gesture or retrieves
+history. Recheck definitions, navigation and colour thresholds when the V2
+revision or standalone renderer changes.
+
+### Environmental and control evidence
+
+The existing dashboard question can also resolve current top badges and
+Current Air Control. The sensor retains its evaluated room metrics and input
+state references in memory. The reader checks publication identity, freshness,
+units and coverage before reporting the house average, target band, risk levels
+or signed difference from the seven-day mean. Named risk requires the current
+channel’s approved room, matching guidance identity and pinned indoor pair.
+Signed-in reads check the required publications and, for a named room, the
+individual pair. Recheck at delivery. Shared access uses its own grant.
+No input state references or individual raw measurements leave this reader.
+
+A completed evaluation records observed alerts, zone and air quality checks
+and a visual request separately. A skipped check cannot prove absence of
+demand. The answer never equates selection with equipment operation, notification
+delivery or alarm clearance. These observations cannot select another lane.
+
+### Room comparisons and equipment explanations
+
+The offline candidate extends the existing dashboard question. A room list
+uses the evaluated, approved pairs for each requested condition. Filter
+permissions and channel grants before grouping by severity. Match the active
+profile, source identities and states across the requested badges. The inputs
+must be fresh and span at most ten minutes. Withhold disputed names. Keep
+Watch separate from Risk and Danger. A low result covers only the shared
+readings checked. No room comparison proves clearance or changes an alert.
+
+A combined question reads the last completed control decision separately.
+Keep holds, limitations and higher warnings. Do not attach a room of origin
+to a decision from a risk list. Preserve the CO response on its own. A
+private selection retains registry references for one evaluation. Only an
+entirely verified, readable selection can support a function. The initial
+adapter recognises filtration through a loaded VeSync provider's purifier
+inventory, matching entity, device and configuration entry. Ordinary fans,
+mixed or changed identities and missing provider evidence give a generic
+answer. A function cannot establish room coverage, command success, physical
+operation or drying. None of these references is a public state attribute.
+
+The first spoken reply groups adjacent risk bands only when the approved
+rooms match. A short decision comes from the current structured evidence.
+Keep every alert and any missing equipment mapping. Holds, faults beyond
+that single mapping gap, critical control alerts, requested visual warnings
+and timed runs retain the full control explanation first. The equipment
+question can defer routine selection details to a fresh request for detail.
+An uncomplicated automatic hold can use a short hold notice before a device
+explanation. Keep the same evidence and permission checks at both lengths.
+Never truncate the room list or cut a safety notice to meet a word limit.
+
+Use the original score, airing, humidification and monitoring contracts for
+those questions. A fan selection cannot explain a score change, establish
+airing suitability, prove humidifier operation or identify an output in an
+aggregate report. Recheck evidence on follow-ups and at household handoff.
+The extension adds no tool, action, writable setting, output or alert route.
+
+### Stability publication
+
+The Stability publication can include an additive schema-1 `reading` under
+schema 3. Scoring and control rules are unchanged. This supplies the recorded
+warning, approximate closed timing and the precise comparison for accessible
+details. Existing consumers can continue to read the legacy movement fields.
+
+## Signed-in Assist explanations
+
+The [Assist provider](docs/assist-answers.md) is an independent, default-off
+Home Assistant LLM API. HI binds grants to the conversation registry row and
+its owning entry and subentry. The agent must also select the API. Discovery
+and every invocation check the current authenticated WebSocket and active chat.
+Cached tools are bound to the original user, normal login, agent registry row
+and grant lifetime. An inherited connection context alone cannot prove that
+the socket is open. Recheck the authentication subscription on Core upgrades.
+When both APIs are selected, the signed-in provider handles dashboard help for
+that turn. The older API retains its general guide outside that route.
+
+Without display hints the shared question resolver accepts whole topic choices,
+including bounded spelling corrections. A general HI check-in routes to the
+latest control decision. It cannot assert whole-system health. A neutral
+monitoring check or a simple automatic hold can include the independently
+authorised badge summary. A denied summary contributes no readings. For an
+automatic hold with only the generic system block, no evaluated demand and
+no other warning, focus on the requested panel item. Only the unassessed
+zone or air quality lead can be rephrased with a mandatory hold notice.
+Unknown alerts remain unknown. Additional limitations retain the full reply. Signed-in Assist
+can also give the current displayed score for a status request, only after the
+Diagnostics permission and publication checks. Household and external MCP score
+projections remain comparison-only. Verified collecting counts can be rephrased
+while the score remains unavailable.
+
+The six empty-argument tools resolve the current chat question and use the same
+source permissions and bounded publication checks as the personal household
+reader. No shared grant, transport, raw state, user-supplied evidence or control
+is involved. The provider can receive a status, reason, fallback and typed
+facts. An ordinary answer can be explained conversationally. Protected
+answers require exact delivery. Each Assist result states its delivery mode,
+including denials and replies without facts. The conversation client owns
+final speech and display. A compatible client can call `async_render_answer`
+before emitting text to bypass generation for protected replies. Ordinary
+drafts must retain mandatory precautions and notices once. For an explicit
+output count, a complete set of linked readings can support a short answer
+despite separate setup or maintenance notices. Each notice remains mandatory.
+Pending checks, missing reports and safety or fault notices retain full
+protection. The optional writer checks count digits against the fallback. The helper cannot verify every
+factual claim. HI does not intercept a provider’s stream or modify its chat
+log. Verify final transcripts separately from tool results.
+Focused panel questions distinguish selected, not selected and not assessed.
+A notification request cannot establish delivery. For a verified moisture
+decision without other control limitations, Assist may separate the short
+required notice from a conversational answer. CO, faults, holds and general
+critical control explanations retain their full wording. Two calls in one
+turn cannot establish a previous answer. Only a digest of the full notice
+and the routing selection can carry this context to the next turn. A matching
+fresh publication allows a shorter follow-up which retains the priority,
+all danger alerts and any visual request limitation. A named alert enquiry
+always uses the full list. Neither the digest nor a past reply grants access.
+
+A short-lived subject is local to the chat API, agent and login. It retains
+routing metadata for the immediately following turn, with a two-minute limit.
+A temporary reading gap can retain the topic and a recognised room
+selector. No reading or permission carries over. Denial clears the topic.
+Each request rechecks permissions and reads the current publication.
+
+A counted group must be unique in both results. Local, order-independent
+digests bind each room to its identity, label, name-sharing status, decision
+and cautions. HI can follow the same group across fresh readings even when
+the publication timestamp changes. A reassigned room, a new hold or a changed
+precaution invalidates the reference. A current priority alert takes precedence.
+The digests never leave the chat provider or supply answer content.
+
+When two different advice groups each contain one room and no other
+subgroup shares that count, Assist can ask which reason the resident
+means. It binds these choices to the complete authorised comparison.
+Only a digest and a routing selection survive the turn. Each selection
+or comparison requires a new read. A changed comparison, stale result,
+withdrawn permission, intervening topic or expired chat invalidates the
+choice. Priority results supersede it. A conditions question while the
+choice is open explains both possibilities separately. Room labels still
+require explicit sharing. This dialogue state is exclusive to Assist.
+
+The common publication reader validates bindings, priority, current readings
+and the publication deadline. Room comparisons use approved evaluator codes,
+never sensor prose or a model calculation. The three optional room lists bind
+a recognised name to the room key and destination. They default to empty and existing selections survive an upgrade.
+A route can name only its own approved rooms. A selected room receives only
+its own comparison and precautions after house-wide priority checks.
+The agent receives only the permitted projection for that question.
+It may send that information to a cloud model or retain it. Withdrawal invalidates
+cached handles and leaves an empty provider for existing selections while HI is
+loaded. Existing answers can remain in a conversation. Remove the selection
+before uninstalling HI. A conversation client controls tool choice and delivery.
+
+### Room and quantity resolution
+
+A complete room question resolves to the ventilation publication. The
+resolver normalises common spelling slips against a fixed vocabulary.
+The approved room set comes only from the current channel and publication.
+Room numbers are retained. An anonymous or unmatched room cannot widen
+a request to other rooms. Short quantity follow-ups in Assist bind to the
+preceding topic before reading fresh evidence. External clients supply
+the topic in the current request. This adds no data source or control path.
+
+A moisture alert without matching equipment can coexist with a selected
+zone or air quality response. The panel explanation uses the completed
+decision for both facts and keeps the mapping warning protected. A digest
+of the preceding turn can shorten repeated background only. Each turn
+rechecks access and reads the current publication. No previous answer,
+equipment operation or notification delivery is inferred from that digest.
+
+## Optional local household answers
+
+[Household interface v1](docs/household-answers.md) is an independent, default-off
+in-process API. A trusted local adapter supplies a direct, current resident
+session or a dedicated mutually authenticated connection selected through HA
+options. The shared grant belongs to a specific live connection and both entry
+lifetimes. A saved selection cannot authenticate a replacement. Disabling,
+revoking or unloading invalidates pending delivery. No new network listener,
+service, control evaluation or public entity attribute is involved.
+
+The optional [household adapter](tools/household_adapter/README.md) lives outside
+HI's package. Its own config entry manages a local mutual TLS listener and checks
+the provisioned certificate list. Only HI can approve the current connection,
+authorise the answer or extend display access up to its original expiry. A shared
+endpoint cannot act as a personal fallback. Removing the adapter closes its
+connections independently of HI control, score collection and authenticated MCP.
+
+The household route and dashboard guide share a bounded English question
+matcher. The matcher selects one subject and has no telemetry access. Selected
+items, layout and revision constraints still apply. A current question needs
+its own authorised publication. The optional client may finish and discard a
+cancelled display read under its original deadline before releasing the turn.
+It cannot carry a selection across connections.
+
+The five live answers and dashboard follow-ups use the same publication checks
+as MCP with a narrower household projection. A private overshoot flag comes
+from the evaluator’s existing response samples and expires with that exact
+guidance publication. No frontend or client recomputes the decision.
+An incomplete window publication can carry an optional
+`outdoor_coverage_unconfirmed` flag alongside its primary cause. The read-only
+answers use the flag from that same publication, never a display string,
+a separate settings lookup or a count of qualified rooms. A
+definition needs no live evidence. The adapter owns identity verification,
+local presentation and clearing the display. The host checks access, freshness
+and publication identity again at handoff. Ordinary explanations confer no
+permission to operate equipment or configure the integration.

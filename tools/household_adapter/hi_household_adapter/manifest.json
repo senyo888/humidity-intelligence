@@ -1,0 +1,14 @@
+{
+  "domain": "hi_household_adapter",
+  "name": "HI Household Adapter",
+  "after_dependencies": ["humidity_intelligence"],
+  "codeowners": ["@senyo888"],
+  "config_flow": true,
+  "documentation": "https://github.com/senyo888/humidity-intelligence/tree/main/tools/household_adapter",
+  "import_executor": true,
+  "integration_type": "service",
+  "iot_class": "local_push",
+  "requirements": [],
+  "single_config_entry": true,
+  "version": "0.1.0"
+}

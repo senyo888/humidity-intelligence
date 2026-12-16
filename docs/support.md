@@ -102,7 +102,7 @@ for the separate package, restart, and registration checks.
 
 The historical `v205_release_check` service name is unchanged. Its accepted manifest
 range and result wording cover v2.0.5-v2.0.12 plus v2.1.0-v2.1.2 beta/rc/stable and the
-exact versions v2.1.3-beta.1, v2.1.3-rc.1, v2.1.3, v2.2.0-beta.1, v2.2.0-beta.2, v2.2.0-beta.3, v2.2.0-beta.4, v2.2.0-beta.5, v2.2.0-beta.6, v2.2.0-rc.1 and v2.2.0. The service remains
+exact versions v2.1.3-beta.1, v2.1.3-rc.1, v2.1.3, v2.2.0-beta.1, v2.2.0-beta.2, v2.2.0-beta.3, v2.2.0-beta.4, v2.2.0-beta.5, v2.2.0-beta.6, v2.2.0-rc.1, v2.2.0, v2.3.0-beta.1, v2.3.0-beta.2, v2.3.0-beta.3, v2.3.0-beta.4, v2.3.0-beta.5, v2.3.0-beta.6, v2.3.0-beta.7, v2.3.0-beta.8, v2.3.0-beta.9, v2.3.0-beta.10, v2.3.0-beta.11, v2.3.0-beta.12, v2.3.0-beta.13, v2.3.0-beta.14, v2.3.0-beta.15, v2.3.0-beta.16, v2.3.0-beta.17, v2.3.0-beta.18, v2.3.0-beta.19 and v2.3.0-beta.20. The service remains
 admin-only and runtime/device read-only, writes under
 `<config>/humidity_intelligence/exports/`, and cannot prove physical moisture output.
 Treat its entity-bearing report as local/private until reviewed or sanitized.
@@ -130,6 +130,37 @@ domain. Preserve rollback copies before correcting duplicate discovery, then ver
 the loaded payload and generated card after the authorized restart. See
 [Stability testing](stability-testing.md#authorized-installation-and-client-checks)
 for validation limits and separate package/dashboard rollback requirements.
+
+## Checking condensation and mould readings
+
+If a risk badge shows Unknown, check the mapped temperature and humidity
+entities in Home Assistant. Both need a current numeric state and a unit.
+Temperature accepts °C, C, degC, Celsius and their Fahrenheit equivalents.
+Humidity accepts %, % RH, RH%, percent or percentage, above 0 and up to 100.
+Capitalisation does not matter. A conflicting device class, a restored value
+or an assumed state cannot supply the pair. For a Kelvin or unitless sensor,
+supply a correctly converted reading with the matching unit before using
+it for HI. Changing only the label leaves the value incorrect. Review any
+remapping separately because control can use the same inputs.
+
+Use one temperature and one humidity source per room. Give rooms on different
+levels distinct labels. Ambiguous mappings cannot supply a verified risk.
+
+HI keeps warnings from rooms it can assess. If a configured pair is missing,
+an unknown Danger sensor means HI cannot establish clearance. A verified room
+can still answer a named question when the household result is unavailable.
+The controller retains its existing interpretation of legacy inputs. Use
+Current Air Control to see the actual decision made during the last cycle.
+
+For upgrades from earlier calculations, a risk band, leading room or score can
+change at the same readings. Review rules that watch the risk, room attributes,
+Danger flags or Stability Score. Check freshness separately before
+relying on an off state. The badges and flags use the latest reported states.
+A current risk answer also needs readings less than 15 minutes old, taken
+no more than 10 minutes apart. Unknown and unavailable cannot confirm clearance.
+No card regeneration or entity migration is required for this calculation change.
+Restart or reload begins
+a new [score collection window](stability-score-accepted-baseline.md).
 
 ## Humidifier Demand/Output Troubleshooting
 

@@ -1299,6 +1299,41 @@ def test_house_humidity_drift_7d_preserves_valid_statistics_calculation():
     assert drift._attr_extra_state_attributes == {}
 
 
+def _unmapped_alert_case():
+    """A humidity warning has no mapped zone while air quality can respond."""
+    config = _base_entry_data()
+    config["zones"]["zone1"]["rooms"] = ["Hallway"]
+    config["zones"]["zone2"]["rooms"] = ["Bedroom"]
+    config["humidifiers"] = {}
+    config["alerts"] = [
+        {
+            "enabled": True,
+            "trigger_type": "humidity_danger",
+            "room": "Kitchen",
+            "lights": [],
+        }
+    ]
+    entry = SimpleNamespace(
+        entry_id=ENTRY_ID,
+        data=config,
+        options={},
+    )
+    hass = _FakeHass(
+        entry,
+        {
+            "sensor.kitchen_h": _FakeState(90),
+            "sensor.hall_h": _FakeState(45),
+            "sensor.bed_h": _FakeState(45),
+            "sensor.kitchen_t": _FakeState(23),
+            "sensor.hall_t": _FakeState(22),
+            "sensor.bed_t": _FakeState(21),
+            "sensor.l1_iaq": _FakeState(70),
+            "sensor.co_val": _FakeState(4, {"unit_of_measurement": "ppm"}),
+        },
+    )
+    return entry, hass
+
+
 async def _run_runtime_assertions(engine_mod) -> None:
     HIAutomationEngine = engine_mod.HIAutomationEngine
 
@@ -1801,36 +1836,7 @@ async def _run_runtime_assertions(engine_mod) -> None:
 
     # Unmapped alert candidates should be reported, skipped for boost, and
     # allow the next eligible lane to run.
-    entry_unmapped_alert_data = _base_entry_data()
-    entry_unmapped_alert_data["zones"]["zone1"]["rooms"] = ["Hallway"]
-    entry_unmapped_alert_data["zones"]["zone2"]["rooms"] = ["Bedroom"]
-    entry_unmapped_alert_data["humidifiers"] = {}
-    entry_unmapped_alert_data["alerts"] = [
-        {
-            "enabled": True,
-            "trigger_type": "humidity_danger",
-            "room": "Kitchen",
-            "lights": [],
-        }
-    ]
-    entry_unmapped_alert = SimpleNamespace(
-        entry_id=ENTRY_ID,
-        data=entry_unmapped_alert_data,
-        options={},
-    )
-    hass_unmapped_alert = _FakeHass(
-        entry_unmapped_alert,
-        {
-            "sensor.kitchen_h": _FakeState(90),
-            "sensor.hall_h": _FakeState(45),
-            "sensor.bed_h": _FakeState(45),
-            "sensor.kitchen_t": _FakeState(23),
-            "sensor.hall_t": _FakeState(22),
-            "sensor.bed_t": _FakeState(21),
-            "sensor.l1_iaq": _FakeState(70),
-            "sensor.co_val": _FakeState(4, {"unit_of_measurement": "ppm"}),
-        },
-    )
+    entry_unmapped_alert, hass_unmapped_alert = _unmapped_alert_case()
     engine_unmapped_alert = HIAutomationEngine(hass_unmapped_alert, entry_unmapped_alert)
     await engine_unmapped_alert._evaluate()
     unmapped_data = hass_unmapped_alert.data["humidity_intelligence"][ENTRY_ID]
@@ -2605,18 +2611,18 @@ def _contains_v2_status_chip_and_border_guards(yaml_text: str) -> bool:
         "const zone1 =",
         "const zone2 =",
         "const aqActive =",
-        "if (red) return ['ALERT', alertRed]",
+        "if (red) return [mode === 'danger' && !emergency ? 'DANGER' : 'ALERT', alertRed]",
         "if (gateActive) return ['GATE', colour]",
         "if (zone1) return ['ZONE 1', colour]",
         "if (zone2) return ['ZONE 2', colour]",
-        "if (mode === 'air_quality') return ['AQ', colour]",
+        "if (aqActive) return ['AQ', colour]",
     ]
     border_tokens = [
         "if (red) return '1px solid rgba(239,68,68",
         "if (gateActive) return '1px solid rgba(245,158,11",
         "if (zone1) return '1px solid rgba(56,189,248",
         "if (zone2) return '1px solid rgba(74,222,128",
-        "if (aqActive) return '1px solid rgba(168,85,247",
+        "if (mode === 'air_quality') return '1px solid rgba(168,85,247",
     ]
     return all(token in yaml_text for token in chip_tokens) and all(
         token in yaml_text for token in border_tokens
@@ -2863,7 +2869,7 @@ async def _run_card_assertions(register_mod) -> None:
         assert "alertContext.startsWith('Humidity Danger · ')" in card
         assert ".cv-chip-stack{" not in card
         assert "activeAlertNames.forEach" not in card
-        assert "if (alertLaneActive && alertContext" in card
+        assert "if (alertLaneActive && sameSource && first.degraded === false && !emergency)" in card
         assert "states['binary_sensor.humidity_danger']?.state === 'on'" not in card
         assert "states['binary_sensor.condensation_danger']?.state === 'on'" not in card
         assert "states['binary_sensor.mould_danger']?.state === 'on'" not in card
@@ -2876,7 +2882,9 @@ async def _run_card_assertions(register_mod) -> None:
         assert "displayReason.lines.map((line) => escapeHtml(line.text))" in card
         assert "Stage:" not in _v2_reason_block(card)
         assert "Engine:" not in _v2_reason_block(card)
-        assert "(!gateActive && anyAlertActive)" in card
+        assert "(!gateActive && anyAlertActive)" not in card
+        assert "const red = alertLaneActive || emergency" in card
+        assert "const aqActive = mode === 'air_quality';" in card
         assert "states['sensor.air_control_mode']?.state || 'normal'" not in card
         assert "entity.state || 'normal'" not in card
         assert "'telemetry_unavailable'," in card
@@ -5882,7 +5890,7 @@ def test_v205_release_check_service_is_documented_and_registered():
     assert "wiki/Services-Reference" in readme_source
     assert "wiki/Release-Validation-for-Users" in readme_source
     assert "humidity_intelligence_v205_release_check.json" in services_yaml
-    assert manifest["version"] == "2.2.0"
+    assert manifest["version"] == "2.3.0-beta.20"
 
 
 def test_owned_ui_path_discovery_and_legacy_cleanup_guidance_is_explicit():
@@ -7167,8 +7175,29 @@ def test_release_check_rejects_unsupported_or_malformed_v21_versions():
     assert services._release_check_manifest_status("2.2.0-beta.6")[0] == "pass"
     assert services._release_check_manifest_status("2.2.0-rc.1")[0] == "pass"
     assert services._release_check_manifest_status("2.2.0")[0] == "pass"
+    assert services._release_check_manifest_status("2.3.0-beta.1")[0] == "pass"
+    assert services._release_check_manifest_status("2.3.0-beta.5")[0] == "pass"
+    assert services._release_check_manifest_status("2.3.0-beta.20")[0] == "pass"
+    assert services._release_check_manifest_status("2.3.0-beta.19")[0] == "pass"
+    assert services._release_check_manifest_status("2.3.0-beta.18")[0] == "pass"
+    assert services._release_check_manifest_status("2.3.0-beta.17")[0] == "pass"
+    assert services._release_check_manifest_status("2.3.0-beta.16")[0] == "pass"
+    assert services._release_check_manifest_status("2.3.0-beta.15")[0] == "pass"
+    assert services._release_check_manifest_status("2.3.0-beta.14")[0] == "pass"
+    assert services._release_check_manifest_status("2.3.0-beta.13")[0] == "pass"
+    assert services._release_check_manifest_status("2.3.0-beta.12")[0] == "pass"
+    assert services._release_check_manifest_status("2.3.0-beta.11")[0] == "pass"
+    assert services._release_check_manifest_status("2.3.0-beta.10")[0] == "pass"
+    assert services._release_check_manifest_status("2.3.0-beta.9")[0] == "pass"
+    assert services._release_check_manifest_status("2.3.0-beta.8")[0] == "pass"
+    assert services._release_check_manifest_status("2.3.0-beta.7")[0] == "pass"
+    assert services._release_check_manifest_status("2.3.0-beta.6")[0] == "pass"
+    assert services._release_check_manifest_status("2.3.0-beta.4")[0] == "pass"
+    assert services._release_check_manifest_status("2.3.0-beta.3")[0] == "pass"
+    assert services._release_check_manifest_status("2.3.0-beta.2")[0] == "pass"
     for version in ("2.1.3-beta.2", "2.1.3-rc.2", "2.1.3-rc.01", "2.1.4",
                     "2.2.0-beta.7", "2.2.0-rc.2", "2.2.0-rc.01", "2.2.1", "2.1.2-beta.0",
+                    "2.3.0", "2.3.0-beta.21", "2.3.0-beta.020", "2.3.0-beta.019", "2.3.0-beta.018", "2.3.0-beta.017", "2.3.0-beta.016", "2.3.0-beta.015", "2.3.0-beta.014", "2.3.0-beta.013", "2.3.0-beta.012", "2.3.0-beta.011", "2.3.0-beta.010", "2.3.0-beta.09", "2.3.0-beta.08", "2.3.0-beta.07", "2.3.0-beta.06", "2.3.0-beta.05", "2.3.0-beta.04", "2.3.0-beta.03", "2.3.0-beta.01", "2.3.0-beta.02",
                     "2.1.0-beta.01", "2.1.0-alpha.1", "2.1.0-beta.1extra"):
         status, _ = services._release_check_manifest_status(version)
         assert status == "fail", version

@@ -54,7 +54,13 @@ const RENDERERS = SURFACES.map((file, index) => {
   return states => render({hi_reason_html: present(states)});
 });
 const STATUS_BODIES = SURFACES.map(statusBody);
-const STATUS_RENDERERS = STATUS_BODIES.map((body) => new Function('states', body));
+const STATUS_RENDERERS = STATUS_BODIES.map(body => {
+  const status = new Function('states', 'variables', body);
+  return states => status(states, {
+    hi_co_active: states['input_boolean.air_co_emergency_active']?.state === 'on',
+    hi_air_sources: {alerts: ['switch.alert_active'], context: 'sensor.active_alert_context'},
+  });
+});
 
 function baseContract() {
   return {
@@ -125,7 +131,7 @@ test('all four V2 surfaces carry one identical status renderer', () => {
   assert.equal(new Set(STATUS_BODIES).size, 1);
 });
 
-test('live safety and AQ status retain their colours when they override an exact mode', () => {
+test('CO stays prominent while secondary warnings and AQ flags preserve the selected mode', () => {
   const co = {'input_boolean.air_co_emergency_active': {state: 'on'}};
   const aq = {'input_boolean.air_aq_upstairs_active': {state: 'on'}};
   const alert = {'switch.alert_active': {state: 'on', attributes: {alert_index: 1, trigger_type: 'humidity'}}};
@@ -133,9 +139,16 @@ test('live safety and AQ status retain their colours when they override an exact
     ['manual_override', co, 'ALERT', '#ef4444'],
     ['alert', {}, 'ALERT', '#ef4444'],
     ['alert', co, 'ALERT', '#ef4444'],
-    ['disabled', alert, 'ALERT', '#ef4444'],
-    ['normal', aq, 'AQ', '#a855f7'],
-    ['danger', aq, 'AQ', '#ef4444'],
+    ['disabled', alert, 'DISABLED', '#a5b4fc'],
+    ['normal', aq, 'READY', '#e5e7eb'],
+    ['danger', aq, 'DANGER', '#ef4444'],
+    ['air_quality', alert, 'AQ', '#c084fc'],
+    ['cooking', alert, 'ZONE 1', '#38bdf8'],
+    ['bathroom', alert, 'ZONE 2', '#4ade80'],
+    ['manual_override', alert, 'MANUAL OVERRIDE', '#f9a8d4'],
+    ['paused', alert, 'PAUSED', '#fde68a'],
+    ['telemetry_unavailable', alert, 'TELEMETRY UNAVAILABLE', '#fdba74'],
+    ['unknown', alert, 'UNKNOWN', '#64748b'],
     ['cooking', aq, 'ZONE 1', '#38bdf8'],
     ['away', alert, 'GATE', '#5eead4'],
     ['telemetry_unavailable', co, 'TELEMETRY UNAVAILABLE', '#fdba74'],
@@ -148,6 +161,11 @@ test('live safety and AQ status retain their colours when they override an exact
     const output = assertIdentical(STATUS_RENDERERS.map(render => render(states)));
     const leading = output.match(/style="--cv:(#[a-f0-9]{6});[^"]*">\s*<span class="t">([^<]+)</);
     assert.deepEqual(leading.slice(1), [colour, text], mode);
+    if (flags === alert && ['air_quality', 'cooking', 'bathroom'].includes(mode)) {
+      assert.match(output, /style="--cv:#fbbf24;[^"]*">\s*<span class="t">Warning</);
+      assert.doesNotMatch(output, />ALERT</);
+    }
+    else if (flags === alert) assert.doesNotMatch(output, /Warning|>ALERT</);
     if (flags === co) assert.match(output, /style="--cv:#ef4444;[^"]*">\s*<span class="t">CO EMERGENCY</);
     if (flags === aq) assert.match(output, /style="--cv:#a855f7;[^"]*">\s*<span class="t">AQ Upstairs</);
   }
@@ -162,6 +180,8 @@ test('humidity danger chip stops after the resolved zone', () => {
     },
     'sensor.air_control_reason': { state: 'Danger alert active.', attributes: {} },
   };
+  const context = states['sensor.active_alert_context'];
+  if (context) context.attributes.alert_telemetry = [{source_summary:context.state, degraded:false}];
   const output = assertIdentical(STATUS_RENDERERS.map((render) => render(states)));
   assert.match(output, /Humidity Danger · Bathroom · Zone 2/);
   assert.doesNotMatch(output, /68\.2%|68% threshold/);
@@ -176,6 +196,8 @@ test('unmapped humidity danger chip drops measurement without dropping room', ()
     },
     'sensor.air_control_reason': { state: 'Danger alert active.', attributes: {} },
   };
+  const context = states['sensor.active_alert_context'];
+  if (context) context.attributes.alert_telemetry = [{source_summary:context.state, degraded:false}];
   const output = assertIdentical(STATUS_RENDERERS.map((render) => render(states)));
   assert.match(output, /Humidity Danger · Conservatory/);
   assert.doesNotMatch(output, /72\.1%|68% threshold/);
@@ -190,6 +212,8 @@ test('non-humidity alert context is never shortened by comparison syntax', () =>
     },
     'sensor.air_control_reason': { state: 'Risk alert active.', attributes: {} },
   };
+  const context = states['sensor.active_alert_context'];
+  if (context) context.attributes.alert_telemetry = [{source_summary:context.state, degraded:false}];
   const output = assertIdentical(STATUS_RENDERERS.map((render) => render(states)));
   assert.match(output, /Mould Risk · Bathroom · Zone 2 · observed &gt;= risk threshold/);
 });

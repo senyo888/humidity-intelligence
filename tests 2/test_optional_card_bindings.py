@@ -7,7 +7,8 @@ import pytest
 import yaml
 
 from test_runtime_card_sanity import _FakeHass, _FakeState, _load_target_modules, _load_services_module
-from test_single_level_ui import generate, created_registry, LAYOUTS
+from test_single_level_ui import air_variables, generate, created_registry, LAYOUTS
+from test_ui_revision_contract import card_nodes
 
 
 def available_states(entry, mapping):
@@ -18,14 +19,18 @@ def available_states(entry, mapping):
     return {entity: _FakeState("0") for entity in entities}
 
 
-def execute(codes, states):
+def execute(codes, states, sources=None):
     result = subprocess.run(
         ["node", "-e", """
 const fs = require('node:fs');
 const input = JSON.parse(fs.readFileSync(0, 'utf8'));
-const result = input.codes.map(code => new Function('states', 'variables', 'hass', 'entity', code)(input.states, {}, {states:input.states}, undefined));
+const variables = {};
+for (const [name, code] of Object.entries(input.variables)) {
+  variables[name] = new Function('states', 'variables', code)(input.states, variables);
+}
+const result = input.codes.map(code => new Function('states', 'variables', 'hass', 'entity', code)(input.states, variables, {states:input.states}, undefined));
 console.log(JSON.stringify(result));
-"""], input=json.dumps({"codes": codes, "states": states}), text=True,
+"""], input=json.dumps({"codes": codes, "states": states, "variables": sources or {}}), text=True,
         capture_output=True, check=True,
     )
     return json.loads(result.stdout)
@@ -46,13 +51,13 @@ def test_unmapped_optional_sources_cannot_bind_legacy_entities(monkeypatch, aler
     states[mapping["sensor.hi_diagnostics"]] = {"state": "ok", "attributes": {"config": entry.data}}
     collisions = {**states, **{entity: {"state": "on" if entity.startswith("input_boolean.") else "99", "attributes": {}} for entity in optional}}
     for layout in LAYOUTS:
-        yaml.safe_load(cards[layout])
+        sources = air_variables(card_nodes(yaml.safe_load(cards[layout])))
         refs = services._extract_generated_card_entity_ids(cards[layout])
         assert not optional.intersection(refs)
         codes = re.findall(r"\[\[\[(.*?)\]\]\]", cards[layout], re.S)
         affected = [code for code in codes if "states[null]" in code or "num(null)" in code]
         assert affected
-        assert execute(affected, states) == execute(affected, collisions)
+        assert execute(affected, states, sources) == execute(affected, collisions, sources)
     available = _FakeHass(entry, available_states(entry, mapping))
     assert services._generated_card_entity_availability(available, cards)["status"] == "pass"
     assert runtime["unresolved_placeholders_by_card"] == {}

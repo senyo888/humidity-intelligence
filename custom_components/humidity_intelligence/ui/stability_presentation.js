@@ -22,6 +22,7 @@ const hiStabilityPresentation = (() => {
       : advertised ? metadata.entry : null;
     let binding = owner[OWNER];
     if (binding && (binding.connection !== connection || binding.entry !== entry || binding.user !== user)) {
+      owner.dispatchEvent(new Event('hi-stability-owner-changed'));
       binding.dispose(); binding = null;
     }
     if (binding) { binding.record.hass = hass; binding.paint(); return binding; }

@@ -57,7 +57,8 @@ for (const file of files) {
     const start = source.indexOf('[[[', field) + 3;
     const end = source.indexOf(']]]', start);
     assert.ok(field >= 0 && end > start);
-    const render = new Function('states', source.slice(start, end));
+    const humidity = new Function('states', 'variables', source.slice(start, end));
+    const render = states => humidity(states, {hi_air_sources:{deltas:[], diagnostics:true}});
     const states = {
       'sensor.house_average_humidity': {state:'65'},
       'sensor.house_humidity_target_low': {state:'50'},
@@ -137,7 +138,8 @@ for (const file of files) {
     assert.ok(render(undefined, { ...base, 'sensor.house_humidity_target_low': { state: '70' } }).includes('Humidity: Unavailable.'));
   });
   test(`${file}: output summary uses resolved identities and observed states`, () => {
-    const render = expression(source, 'input_boolean.air_control_output_expanded', 'label');
+    const label = expression(source, 'input_boolean.air_control_output_expanded', 'label');
+    const render = (entity, states) => label(entity, states, {hi_co_active:false});
     const states = {
       'fan.kitchen_air': { state: 'on', attributes: { friendly_name: 'Study fan', percentage: 35 } },
       'fan.living_room_air': { state: 'off', attributes: { friendly_name: 'Bedroom fan' } },

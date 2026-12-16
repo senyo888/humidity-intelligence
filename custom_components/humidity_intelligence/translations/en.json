@@ -550,6 +550,10 @@
       "init": {
         "title": "Settings",
         "menu_options": {
+          "options_assist": "Signed-in Assist answers",
+          "options_answer_rooms": "Room names in explanations",
+          "options_mcp": "Read-only MCP answers",
+          "options_household": "Household explanations",
           "options_dependencies": "Dashboard add-ons",
           "options_sensors": "Sensors",
           "options_gates": "Operating schedule & limits",
@@ -565,9 +569,41 @@
         },
         "description": "Changes stay in this settings session until you choose Save changes. Closing without saving discards them."
       },
+      "options_answer_rooms": {
+        "title": "Room names in explanations",
+        "description": "Choose which rooms HI may name alongside its window advice. Start with anonymous summaries. A selection applies to all authorised clients on that route, including future clients. Assist and MCP providers may send these names to the cloud or keep them. Household devices can speak them to visitors. This does not enable a route or grant control.\n\nOnly recognised, distinct room names in the current guidance appear. Saving replaces all three lists, clearing absent names. To remove all names, clear every selection and save changes.",
+        "data": {
+          "assist_room_names": "Signed-in Assist",
+          "mcp_room_names": "Authenticated MCP clients",
+          "household_room_names": "Local household clients including shared devices"
+        }
+      },
+      "options_assist": {
+        "title": "Signed-in Assist answers",
+        "description": "Allow selected agents to receive HI explanations for signed-in users with access to the required sources. Their providers may send answers to the cloud and retain them in chat history. Select only agents you trust with these answers. This grants no control and never uses shared-device access.\n\nSave your choices, then add HI signed-in answers to each agent’s tools. Keep its existing tools. To stop, remove HI signed-in answers from the agent first, then clear its selection here and save. If no agents appear, set up a conversation agent first.",
+        "data": {
+          "assist_agents": "Agents allowed to receive explanations"
+        }
+      },
+      "options_household": {
+        "title": "Household explanations",
+        "description": "Share window advice, control decisions, Stability movement, humidification, output monitoring and dashboard help. Personal requests still need source permissions. Use only trusted local adapters. No cloud delivery. Anyone at an approved device, including visitors, can hear these answers without signing in.\n\nEnable and save first. Connect the device through its adapter, reopen this page and compare its certificate fingerprint before selecting it. Save to approve. Deselect and save to revoke. A reconnect or restart requires fresh approval.",
+        "data": {
+          "household_answers": "Share household explanations",
+          "household_connections": "Approved local connections"
+        }
+      },
+      "options_mcp": {
+        "title": "Read-only MCP answers",
+        "description": "Live answers require read access to their sources. A conversation agent with HI selected can explain the dashboard without household readings. Use the first switch for a dedicated read-only HI server. Use both for a shared server or one that allows actions. Other tools keep their permissions. Clients may retain answers.\n\nTo withdraw sharing, turn off the second switch and save. Before disabling answers, remove HI from explicit selections in conversation agents and shared servers so other tools keep working. Servers exposing all AI tools need no server edit.",
+        "data": {
+          "mcp_read_only": "Enable read-only HI answers",
+          "mcp_shared": "Allow HI on a shared or action-capable MCP Server"
+        }
+      },
       "options_dependencies": {
         "title": "Dashboard add-ons",
-        "description": "Optional frontend custom cards used by the Humidity Intelligence dashboards.\n\n{dependencies}\n\nCustom card lines include upstream repository links. On Home Assistant 2026.11 or later, use Settings → Marketplace to install or verify optional cards; on earlier supported versions, use HACS. Also check Dashboard resources.\n\nNeed help finishing setup? Open the Configuration Walkthrough for the recommended dependency, dashboard, and first-run checks: {walkthrough_url}",
+        "description": "Optional frontend custom cards used by the Humidity Intelligence dashboards.\n\n{dependencies}\n\nCustom card lines include upstream repository links. Use Settings → Marketplace to install or verify optional cards. Also check Dashboard resources.\n\nNeed help finishing setup? Open the Configuration Walkthrough for the recommended dependency, dashboard, and first-run checks: {walkthrough_url}",
         "data": {
           "skip": "Continue without reviewing dashboard add-ons"
         }
@@ -1169,6 +1205,7 @@
       "combined_source": "Choose a mean helper or a custom average with a source_entities list matching these rooms for this measurement."
     },
     "abort": {
+      "answer_access_changed": "Settings changed while you were editing. Reopen settings and review the current selections.",
       "user_cancelled": "Options closed without saving."
     }
   },
