@@ -1,6 +1,6 @@
 # Ask Humidity Intelligence in Assist
 
-The unpublished v2.3.0-beta.22 candidate offers six read-only tools to a
+The unpublished v2.3.0-beta.23 candidate offers six read-only tools to a
 compatible Home Assistant conversation
 agent. Access starts off. It works independently of the [MCP Server](mcp-answers.md) and
 [local household devices](household-answers.md). No personal MCP setup is needed.
@@ -16,7 +16,7 @@ agent. Access starts off. It works independently of the [MCP Server](mcp-answers
 
 ## Fan reports
 
-Ask “Are the fans running?” for a count of enabled zone and air quality
+Ask “How many fans are on?” or “Are the fans running?” for a count of enabled zone and air quality
 fan outputs that Home Assistant reports as on. A shared output counts once.
 Purifiers can appear in this group. The count covers the whole group even
 when the question mentions extractors. A late registration or an edit to a
@@ -47,6 +47,15 @@ name includes one. “Which rooms could benefit from airing?” asks about
 the rooms with a possible benefit, subject to the published precautions.
 A short reply like “the other room” depends on an earlier, still valid
 two-room choice.
+
+Try “What about the study?” on the next turn, even if no room could
+benefit. HI checks the room again, including current warnings and access.
+After a filtered list, name the room rather than saying “the other one”.
+If HI gave advice for a single named room, you can still ask “Why?”
+
+After asking what the ventilation logo does, try “What about tapping it?”
+or “What about holding it?” These questions explain the gesture without
+reading current room conditions or activating the control.
 
 Ask “How many samples does the Stability Score still need?” or “How many
 samples have we collected so far?” HI leads with the figure you asked for.

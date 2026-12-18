@@ -183,6 +183,16 @@ class DashboardHelp(unittest.TestCase):
     def test_full_and_standalone_navigation(self):
         self.assertIn("Whole house", ask("What if I tap the logo?", layout="v2_mobile")["navigation"])
         for layout in ("v2_mobile", "v2_tablet", "standalone"):
+            live = ask("Why is the logo red now?", layout=layout, selected="logo")
+            assert live["basis"] == "live_access_required"
+            for query in ("And if I tap it now?", "What if I hold it right now?"):
+                now = ask(query, layout=layout, selected="logo")
+                assert now["status"] == "explained" and "live_question" not in now
+            tap = ask("What about tapping it?", layout=layout, selected="logo")
+            assert tap["status"] == "explained"
+            assert ("compact graph" if layout == "standalone" else "Whole house") in tap["answer"]
+            hold = ask("What about holding it?", layout=layout, selected="logo")
+            assert hold["status"] == "explained" and "shared pause" in hold["answer"]
             result = ask("What happens if I hold it?", layout=layout, selected="logo")
             self.assertIn("shared pause", result["answer"])
             self.assertIn("confirmation", result["answer"])

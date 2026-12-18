@@ -1,6 +1,6 @@
 # Read-only HI answers
 
-The unpublished v2.3.0-beta.22 candidate provides five direct live answers and a
+The unpublished v2.3.0-beta.23 candidate provides five direct live answers and a
 dashboard guide with current badge and control answers on Home Assistant Core 2026.12.2 or newer. To use these six
 answers on a shared device without a personal account, see the separate
 [local household interface](household-answers.md). Its permissions and output

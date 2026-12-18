@@ -915,6 +915,13 @@ a request to other rooms. Short quantity follow-ups in Assist bind to the
 preceding topic before reading fresh evidence. External clients supply
 the topic in the current request. This adds no data source or control path.
 
+An airing shortlist with no matches returns the full comparison and keeps
+ordinary ventilation context. A single named match retains room scope.
+For a filtered list, Assist retains only a route for a newly named room
+on the next turn. It cannot infer a group or a pair from that list.
+Each read checks current permissions, sharing, priority and freshness.
+A gesture on a selected logo uses the versioned guide before room matching.
+
 A moisture alert without matching equipment can coexist with a selected
 zone or air quality response. The panel explanation uses the completed
 decision for both facts and keeps the mapping warning protected. A digest

@@ -6,7 +6,13 @@ All notable changes to Humidity Intelligence will be documented in this file.
 
 This project follows a practical changelog format for Home Assistant and HACS users. Add new entries under a fresh `Unreleased` section before publishing a future release.
 
-## Unreleased — v2.3.0-beta.22
+## Unreleased — v2.3.0-beta.23
+
+- Check fresh guidance and access when a resident names a room after asking which rooms could benefit from airing. Keep a filtered list scoped and surface intervening holds or warnings.
+- Answer direct fan counts from permitted reports. Explain tap and hold follow-ups on the ventilation logo without reading room data.
+- Keep Mobile and Tablet revision 71. [Upgrade and rollback](docs/releases/v2.3.0-beta.23.md)
+
+## v2.3.0-beta.22 (unpublished)
 
 - Answer more everyday questions about humidification, reporting counts, fan reports and control. Explain chip rows, HI’s purpose and what a second gesture on the same logo does.
 - Follow the same registered Output Status sensor across an ID or label edit. Recheck access on each read and discard answers queued before the edit.

@@ -33,7 +33,7 @@ from .helpers.conversation import (
     spoken_room,
     window_focus,
 )
-from .helpers.dashboard_help import BadgeQuery, conversation_choice, unresolved_risk
+from .helpers.dashboard_help import BadgeQuery, conversation_choice, logo_follow_up, unresolved_risk
 from .helpers.dashboard_topics import (
     CONTROL,
     GUIDANCE,
@@ -281,6 +281,7 @@ class _Subject:
     count: int | None = None
     pair: bytes | None = None
     selection: str | None = None
+    named_room_only: bool = False
     pending_risk: str | None = None
     alert_signature: bytes | None = None
     room_signature: bytes | None = None
@@ -294,6 +295,7 @@ class _Subject:
 
     def record(self, chat, topic, selector=None, groups=None, count=None, *, pair=None, selection=None):
         self.alert_signature = self.room_signature = None
+        self.named_room_only = False
         self.pending_risk = None
         self.pair, self.selection = pair, selection
         self.count = count
@@ -341,12 +343,15 @@ class _Answer(llm.Tool):
         choice_of_topic = conversation_choice(message.content)
         quantity = count_focus(message.content)
         subject = self.subject
-        if (self.name == DASHBOARD and subject.topic == DASHBOARD and subject.selector == "logo"
+        if (self.name in (DASHBOARD, GUIDANCE) and subject.topic == DASHBOARD and subject.selector == "logo"
                 and subject.preceding(chat) and topic is None and reply.reason == "clarify"
-                and re.fullmatch(r"(?:and )?(?:(?:what (?:happens )?)?(?:if|when) i |what about )"
-                                 r"(?:just )?(?:tap|tapping|hold|holding|press and hold) it", question_words(message.content))):
+                and logo_follow_up(message.content)):
             # Resolve the gesture through the current guide, never replay an action.
-            _, reply, _ = _resolve_request(None, {"question": message.content, "selected": "logo"})
+            _, definition, _ = _resolve_request(None, {"question": message.content, "selected": "logo"})
+            if definition and definition.reason == "explained":
+                subject.record(chat, DASHBOARD, "logo")
+                return definition
+            return _CLARIFY
         if (self.name in (DASHBOARD, CONTROL) and subject.topic == CONTROL
                 and subject.selector in {"zone1", "zone2"} and subject.preceding(chat)
                 and re.fullmatch(r"(?:(?:and )?(?:what about |how about )?)the other zone", question_words(message.content))):
@@ -423,6 +428,10 @@ class _Answer(llm.Tool):
         if focus:
             if not subject.preceding(chat) or not subject.topic:
                 return _CLARIFY
+            if subject.named_room_only:
+                # A filtered list supplies no implicit group, pair or room.
+                if focus != "room" or window_focus(message.content, contextual=True).room in (None, "unrecognised"):
+                    return Reply("unavailable", "clarify", "Please ask about airing one room and include its name.")
             if focus in {"count", "report_followup"}:
                 if subject.topic == MONITORING:
                     if focus == "count" and question_words(message.content) not in {"how many", "how many are missing"}:
@@ -554,10 +563,12 @@ class _Answer(llm.Tool):
             # Bind only an authorised comparison. Freshness, holds and source
             # access are checked by read() before considering a reference.
             _, _, state, hints, *_ = witness
-            if window and window.detail == "benefit":
-                # A filtered set is not the entire house. Do not widen a
-                # subsequent short question to rooms the resident never saw.
-                subject.record(chat, None)
+            if (window and window.detail == "benefit"
+                    and any(group["advice"] == "conditional" for group in reply.facts["comparisons"])):
+                # Only a filtered answer needs narrower routing. With no
+                # matches HI returned the ordinary comparison unchanged.
+                subject.record(chat, GUIDANCE)
+                subject.named_room_only = True
                 return result
             groups, pair = group_references(reply, state.attributes, hints[1] if hints else {})
             if focus and subject.pair:

@@ -263,6 +263,17 @@ _STATUS = {
 }
 
 
+def logo_follow_up(text):
+    """Identify a gesture only when the conversation or selection supplies the logo."""
+    match = re.fullmatch(
+        r"(?:and )?(?:(?:what (?:happens )?)?(?:if|when) i |(?:what|how) about )"
+        r"(?:just )?(tap|tapping|hold|holding|press and hold) it", question_words(text),
+    )
+    if not match:
+        return None
+    return "tap" if match[1].startswith("tap") else "hold"
+
+
 def _attention(question):
     """Match the complete request. A stray qualifier must never expand the room scope."""
     q = question_words(question).removesuffix(" today")
@@ -270,6 +281,12 @@ def _attention(question):
     fans = r"(?:the |our |my |any )?(?:(?:hi|humidity intelligence)(?: s)? |extractor |ventilation )?fans?"
     ask = r"(?:(?:so )?you (?:can t|cannot|can) (?:currently )?|(?:can|could) you )tell me (?:if|whether) "
     if re.fullmatch(rf"(?:(?:are|is) {fans}|{ask}{fans} (?:are|is)) (?:currently )?(?:on|running|runing|off)", q):
+        return BadgeQuery("equipment", device_question="fan_reports")
+    if re.fullmatch(
+        r"(?:(?:can|could) you tell me )?how many (?:of (?:the|our) )?"
+        r"(?:(?:hi|humidity intelligence)(?: s)? )?(?:mapped )?(?:fans|fan outputs) "
+        r"are (?:currently )?(?:reported |reporting )?(?:on|running|runing)", q,
+    ):
         return BadgeQuery("equipment", device_question="fan_reports")
     owner = r"(?:hi|humidity intelligence) (?:currently )?"
     if re.fullmatch(
@@ -537,7 +554,10 @@ def explain_dashboard(question="", *, selected=None, layout=None, revision=None)
         live = "outputs"
     if selected == "stability" and follow_up(query) in {"latest", "progress", "count"}:
         live = "stability"
-    if selected in ("logo", "rooms") and follow_up(query) in {"detail", "rooms", "room", "there", "reasons", "conditions"}:
+    gesture = logo_follow_up(question) if selected == "logo" else None
+    if not gesture and selected in ("logo", "rooms") and follow_up(query) in {
+        "detail", "rooms", "room", "there", "reasons", "conditions",
+    }:
         live = "logo"
     # A fan question on Outputs asks about observed equipment. An unrelated
     # selection must never turn a score question into advice to air.
@@ -597,10 +617,10 @@ def explain_dashboard(question="", *, selected=None, layout=None, revision=None)
         response["check_in"] = True
     if navigation:
         response["navigation"] = navigation
-        if (re.search(r"\b(?:hold|long press|press and hold)\b", words)
+        if (gesture == "hold" or re.search(r"\b(?:hold|long press|press and hold)\b", words)
                 or subject == "logo" and re.fullmatch(r"what (?:happens )?if i tap (?:the logo|it)", query)):
             response["answer"] = navigation
-    if subject == "logo" and re.fullmatch(
+    if gesture == "tap" or subject == "logo" and re.fullmatch(
         r"(?:and )?(?:(?:what (?:happens )?)?(?:if|when) i (?:just )?tap|what about tapping) "
         r"(?:it|(?:the )?(?:hi )?(?:ventilation )?logo)", query
     ):
@@ -612,7 +632,7 @@ def explain_dashboard(question="", *, selected=None, layout=None, revision=None)
     elif re.search(r"\b(?:snapshot|on my screen|when i opened|when it opened)\b", words):
         response.update(status="unavailable", basis="snapshot_not_supplied")
         response["answer"] += " The open panel may show an earlier snapshot. I cannot verify its contents."
-    elif live or (_CURRENT.search(words) and not _GENERAL.search(words)):
+    elif live or (not gesture and _CURRENT.search(words) and not _GENERAL.search(words)):
         if (not selected and not choice and not requested and count_focus(query) != "score_count"
                 and re.search(r"\b(?:and|then|also)\b", query)):
             return _clarify("Which one HI result would you like me to explain?")

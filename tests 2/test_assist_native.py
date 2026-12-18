@@ -600,6 +600,16 @@ class Assist(AssistFixture):
             assert reply["reason"] == "explained" and reply["facts"]["subject"] == "logo"
             assert "Whole house" in reply["answer"] and "compact graph" in reply["answer"]
             assert "pause" not in reply["answer"] and "glow" not in reply["answer"]
+            for query in ("And if I tap it now?", "What if I hold it right now?"):
+                now = await self.question(agent, name, query, conversation_id=cid)
+                assert now["reason"] == "explained" and now["facts"]["subject"] == "logo"
+                assert ("pause" in now["answer"]) == ("hold" in query)
+            via_guidance = await self.question(agent, home.TOPIC, "What about tapping it?", conversation_id=cid)
+            assert via_guidance["reason"] == "explained" and via_guidance["answer"] == reply["answer"]
+            tap = await self.question(agent, name, "What about tapping it?", conversation_id=cid)
+            assert tap["reason"] == "explained" and tap["answer"] == reply["answer"]
+            hold = await self.question(agent, name, "What about holding it?", conversation_id=cid)
+            assert hold["reason"] == "explained" and "shared pause" in hold["answer"]
             with patch.object(assist, "monotonic", return_value=time.monotonic() + 130):
                 assert (await self.question(agent, name, question, conversation_id=cid))["reason"] == "clarify"
             async with self.turn(agent, "Something else", conversation_id=cid):
@@ -630,6 +640,13 @@ class Assist(AssistFixture):
                 answer = await self.question(self.first, home.CONTROL, alternate)
                 assert answer["facts"]["fan_reports"]["on"] == 1, alternate
             for row in (self.first, self.second):
+                for query in ("How many fans are on?", "How many fans are running?",
+                              "How many mapped fan outputs are reported on?"):
+                    result = await self.question(row, home.CONTROL, query)
+                    assert result.get("facts", {}).get("fan_reports") == {
+                        "on": 1, "total": 2, "basis": "home_assistant_state"}, query
+                    assert result["facts"]["operation"] == "unconfirmed"
+                    assert "fan_reports" not in self.host.ask(self.shared, question=query).facts
                 async with self.turn(row, question) as chat:
                     result = (await self.call(home.CONTROL, instance=chat.llm_api)).data
                     assert result.get("facts", {}).get("fan_reports") == {
@@ -651,8 +668,9 @@ class Assist(AssistFixture):
             assert shared.status == "answered" and "fan_reports" not in shared.facts
             permissions = type(self.reader.permissions)
             with patch.object(permissions, "check_entity", lambda p, eid, policy: eid != ids[1]):
-                denied = await self.question(self.first, home.CONTROL, question)
-                assert denied["status"] == "denied" and "facts" not in denied
+                for query in (question, "How many fans are on?"):
+                    denied = await self.question(self.first, home.CONTROL, query)
+                    assert denied["status"] == "denied" and "facts" not in denied
             self.host.publications = assist.Publications(self.hass, self.entry)
             pending = self.host.begin(self.person, question=question)
             with patch.object(permissions, "check_entity", lambda p, eid, policy: eid != ids[1]):
@@ -949,6 +967,61 @@ class Assist(AssistFixture):
         assert result["answer"].count("rain") == 1
         follow = await self.question(self.first, home.TOPIC, "Why?", conversation_id=chat.conversation_id)
         assert follow["facts"]["room"] == "Study"
+
+    async def test_airing_list_allows_a_new_named_read_without_widening_a_filtered_list(self):
+        def publish(filtered, gate=None):
+            attrs = self.publish_house(
+                [(21, 46), (21, 65), (21, 63)] if filtered else [(21, 48), (19, 65), (21, 49)],
+                (21, 45) if filtered else (9, 70), gate=gate,
+            )
+            for row, label in zip(attrs["rooms"], ("Study", "Kitchen", "Hall"), strict=True):
+                row["display_name"] = label
+            self.place(attrs)
+
+        async def start(agent, filtered):
+            publish(filtered)
+            async with self.turn(agent, "Which rooms could benefit from airing?") as chat:
+                result = (await self.call(home.TOPIC, instance=chat.llm_api)).data
+                if filtered:
+                    assert result["facts"]["room_counts"] == {"conditional": 2}
+                    assert "Study" not in str(result)
+                else:
+                    assert result["reason"] == "mixed"
+                return chat.conversation_id
+
+        publish(False)
+        await self.room_options("assist_room_names")
+        question = "What about the study?"
+        with patch.object(type(self.hass.services), "async_call") as actions:
+            for agent in (self.first, self.second):
+                for filtered in (False, True):
+                    cid = await start(agent, filtered)
+                    result = await self.question(agent, home.TOPIC, question, conversation_id=cid)
+                    assert result["facts"]["room"] == "Study"
+                    assert "Kitchen" not in str(result)
+                    for gate, reason in (("co", "co"), ("alert", "moisture_alert"), ("user_paused", "paused")):
+                        cid = await start(agent, filtered)
+                        publish(filtered, gate)
+                        result = await self.question(agent, home.TOPIC, question, conversation_id=cid)
+                        assert result["reason"] == reason and "facts" not in result
+                    cid = await start(agent, filtered)
+                    self.runtime["guidance_publication"] = (1, self.runtime["guidance_publication"][1])
+                    result = await self.question(agent, home.TOPIC, question, conversation_id=cid)
+                    assert result["reason"] == "expired" and "facts" not in result
+                for vague in ("Why?", "Which rooms?", "The other one", "What about there?"):
+                    cid = await start(agent, True)
+                    result = await self.question(agent, home.TOPIC, vague, conversation_id=cid)
+                    assert result["reason"] == "clarify" and "facts" not in result, vague
+                cid = await start(agent, True)
+                with patch.object(assist, "monotonic", return_value=time.monotonic() + 130):
+                    result = await self.question(agent, home.TOPIC, question, conversation_id=cid)
+                    assert result["reason"] == "clarify" and "facts" not in result
+                cid = await start(agent, True)
+                await self.auth.async_update_user(self.reader, group_ids=[])
+                result = await self.question(agent, home.TOPIC, question, conversation_id=cid)
+                assert result["status"] == "denied" and "facts" not in result
+                await self.auth.async_update_user(self.reader, group_ids=[GROUP_ID_READ_ONLY])
+            actions.assert_not_called()
 
     async def test_other_room_requires_verified_prior_selection(self):
         cid = await self.start_pair(self.first)
