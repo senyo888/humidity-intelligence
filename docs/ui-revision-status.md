@@ -1,5 +1,9 @@
 # Rendered UI revision
 
+**v2.3.0-beta.22 (unpublished).** UI unchanged and compatible with Beta 21.
+Mobile and Tablet retain revision 71, stamp schema 1 and generator contract 1.
+Standalone is unchanged. [Upgrade and rollback](releases/v2.3.0-beta.22.md).
+
 **v2.3.0-beta.21 (unpublished).** UI unchanged and compatible with Beta 20.
 Mobile and Tablet retain revision 71, stamp schema 1 and generator contract 1.
 The standalone ventilation card is unchanged. If you rename the Output Status

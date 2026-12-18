@@ -13,6 +13,7 @@ from .const import AIRING_ADVICE_PAUSED, ASSIST_ROOMS, DOMAIN, HOUSEHOLD_ROOMS
 from .helpers.answers import QUESTIONS
 from .helpers.attention import ATTENTION, attention
 from .helpers.dashboard_help import BadgeQuery
+from .helpers.equipment import configured_fans
 from .helpers.environment import BADGE_SOURCES, BADGE_UNAVAILABLE, environment
 from .helpers.conversation import HOLD_NOTICE, approved_names, plain_hold
 from .helpers.dashboard_topics import (
@@ -84,7 +85,9 @@ class Publications:
         self.registry = er.async_get(hass)
         self.records = {q: self._record("sensor", q) for t in QUESTIONS for q in QUESTIONS[t].sources}
         self.records.update({k: self._record("sensor", k) for k in BADGE_SOURCES})
+        self.fan_rows = {eid: self.registry.async_get(eid) for eid in configured_fans(self)}
         self.guide = self.records["ventilation_guidance"]
+        self._status_sensor = getattr(self.runtime.get("output_observer"), "status_sensor", None)
 
     def _record(self, domain, suffix):
         uid = f"hi_{self.entry.entry_id}_{suffix}"
@@ -100,11 +103,35 @@ class Publications:
             return row
         return None
 
+    def _bound_source(self, suffix):
+        """Follow the same Output Status registry ID across in-place changes only."""
+        pinned = self.records[suffix]
+        current = self._record("sensor", suffix)
+        if current is pinned and (suffix != "output_status" or not self._status_sensor):
+            return current
+        if (suffix == "output_status" and pinned and current and pinned.id == current.id
+                and pinned.device_id == current.device_id
+                and pinned.config_subentry_id == current.config_subentry_id):
+            # _record also verifies the entry, domain, unique ID and enabled state.
+            # Preserve the immutable opt-in pin. Delivery witnesses use the new
+            # row object so even a name change invalidates an in-flight answer.
+            observer = self.runtime.get("output_observer")
+            sensor = self._status_sensor() if self._status_sensor else None
+            if (sensor is not None and sensor.observer is observer
+                    and observer.status_sensor is self._status_sensor
+                    and sensor.registry_entry is current and sensor.entity_id == current.entity_id):
+                return current
+        return None
+
     def _check_access(self, user, topic):
         if user is None:
             return True
         permissions = user.permissions
         for suffix in QUESTIONS[topic].sources:
+            if suffix == "output_status" and (bound := self._bound_source(suffix)):
+                if not permissions.check_entity(bound.entity_id, POLICY_READ):
+                    return False
+                continue
             prior = self.records[suffix]
             if prior is None or not permissions.check_entity(prior.entity_id, POLICY_READ):
                 return False
@@ -126,12 +153,12 @@ class Publications:
             links.extend([record, self.hass.states.get(record.entity_id) if record else None])
         return links
 
-    def _other(self, user, topic, *, detail=False, include_score=False):
+    def _other(self, user, topic, *, detail=False, include_score=False, fan_context=False):
         primary = []
         links = []
         for suffix in QUESTIONS[topic].sources:
-            rec = self._record("sensor", suffix)
-            if not rec or rec is not self.records[suffix]:
+            rec = self._bound_source(suffix)
+            if not rec:
                 return missing(topic), ()
             primary.append(rec.entity_id)
             links.extend([rec, self.hass.states.get(rec.entity_id)])
@@ -191,11 +218,14 @@ class Publications:
             }
             facts["emergency_response_selected"] = "co.output_level_selected" in codes
         # Select wording only after the same access checks and projection.
+        if (fan_context and topic == CONTROL and facts["response"] != "co_emergency"
+                and "co_warning" not in facts.get("panel", {}).get("triggers", ())):
+            return PROJECT[topic](facts, fan_context=True), tuple(links)
         if detail and topic in (HUMIDIFY, MONITOR):
             return PROJECT[topic](facts, detail=True), tuple(links)
         return PROJECT[topic](facts), tuple(links)
 
-    def _read(self, user, topic, *, detail=False, include_score=False):
+    def _read(self, user, topic, *, detail=False, include_score=False, fan_context=False):
         # Authorise before observing even the presence or freshness of evidence.
         try:
             valid = self._check_access(user, topic)
@@ -204,7 +234,7 @@ class Publications:
         if not valid:
             return DENIED, ()
         if topic != TOPIC:
-            return self._other(user, topic, detail=detail, include_score=include_score)
+            return self._other(user, topic, detail=detail, include_score=include_score, fan_context=fan_context)
         record = self._record("sensor", "ventilation_guidance")
         if record is not self.guide or not record:
             return GAP, ()

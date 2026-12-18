@@ -74,3 +74,16 @@ def selected_function(reader, user, cycle, links):
         # Other platforms, including changed optional provider APIs, are generic.
         pass
     return "unknown"
+
+
+def configured_fans(reader):
+    """Identify only the enabled ventilation and AQ fan outputs in this entry."""
+    from ..adaptive_output.config_adapter import extract_configured
+
+    config = reader.runtime.get("config", {})
+    try:
+        rows = extract_configured({key: config[key] for key in ("zones", "aq") if key in config}, {})
+    except (ValueError, TypeError):
+        return ()
+    return tuple(sorted({r["entity_id"] for r in rows
+                         if r["role_enabled"] and r["entity_id"].startswith("fan.")}))

@@ -59,6 +59,7 @@ API_ID = f"{DOMAIN}_assist"
 _PROMPT = (
     "For window advice, ventilation, HI control, Stability Score, humidification, output monitoring "
     "and HI card help call the matching HI tool without arguments, including on follow-ups. "
+    "For running fans or fan control use HI control. Reported on does not establish airflow or ownership. "
     "For current humidity, mould or condensation, rooms needing attention, related follow-ups, "
     "equipment capability, seven-day drift or all four badges, "
     "use the dashboard tool. For alerts, zone selection and monitoring use the control tool. "
@@ -119,11 +120,11 @@ _PROMPT = (
 )
 _TOPICS = {
     GUIDANCE: "Window advice, named rooms, room humidity versus target, airing effects and follow-ups.",
-    CONTROL: "HI status, alerts, active zone, Ready, monitoring, air quality, holds and the last fan decision.",
+    CONTROL: "HI status, alerts, active zone, Ready, air quality, holds, reported fan states and who controls the fans.",
     MOVEMENT: "Stability Score, including short replies. Check the score, progress or movement.",
     HUMIDIFICATION: "Is more humidity needed? Explain demand and reported operation.",
     MONITORING: "Are the outputs reporting? How many? Explain counts, monitoring gaps and warnings.",
-    DASHBOARD: "House humidity %, room risks, rooms needing attention, equipment function, drift, badges and card help.",
+    DASHBOARD: "About HI, house humidity %, room risks, equipment, drift, badges, chip rows and gesture follow-ups.",
 }
 # A gap can keep the topic, but never a failed room label or its evidence.
 # Only a verified comparison creates a choice between two rooms.
@@ -340,6 +341,12 @@ class _Answer(llm.Tool):
         choice_of_topic = conversation_choice(message.content)
         quantity = count_focus(message.content)
         subject = self.subject
+        if (self.name == DASHBOARD and subject.topic == DASHBOARD and subject.selector == "logo"
+                and subject.preceding(chat) and topic is None and reply.reason == "clarify"
+                and re.fullmatch(r"(?:and )?(?:(?:what (?:happens )?)?(?:if|when) i |what about )"
+                                 r"(?:just )?(?:tap|tapping|hold|holding|press and hold) it", question_words(message.content))):
+            # Resolve the gesture through the current guide, never replay an action.
+            _, reply, _ = _resolve_request(None, {"question": message.content, "selected": "logo"})
         if (self.name in (DASHBOARD, CONTROL) and subject.topic == CONTROL
                 and subject.selector in {"zone1", "zone2"} and subject.preceding(chat)
                 and re.fullmatch(r"(?:(?:and )?(?:what about |how about )?)the other zone", question_words(message.content))):
@@ -458,7 +465,7 @@ class _Answer(llm.Tool):
         if topic is None:
             if reply.reason == "explained":
                 item = reply.facts["subject"]
-                if self.name not in (DASHBOARD, TOPICS[item].live):
+                if self.name not in (DASHBOARD, TOPICS[item].live) and not (item == "overview" and self.name == CONTROL):
                     return _CLARIFY
                 subject.record(chat, DASHBOARD, item)
             return reply

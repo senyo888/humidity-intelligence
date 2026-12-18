@@ -55,12 +55,16 @@ _ZONE_HISTORY = (
 )
 
 
-def logo_gesture(layout: str | None) -> str:
+def logo_tap(layout: str | None) -> str:
     if layout == "standalone":
-        return _MINI_LOGO + _HOLD
+        return _MINI_LOGO
     if layout:
-        return _FULL_LOGO + _HOLD
-    return _FULL_LOGO + " " + _MINI_LOGO + _HOLD
+        return _FULL_LOGO
+    return _FULL_LOGO + " " + _MINI_LOGO
+
+
+def logo_gesture(layout: str | None) -> str:
+    return logo_tap(layout) + _HOLD
 
 
 def drift_colour(layout: str | None) -> str:
@@ -73,7 +77,9 @@ def drift_colour(layout: str | None) -> str:
 TOPICS = {
     "overview": Topic(
         "HI dashboard",
-        "From the top, look for the four humidity and risk badges, Current Air Control, then"
+        "Humidity Intelligence tracks humidity, condensation and mould risk. It explains ventilation"
+        " decisions, when opening a window might help and whether more moisture is needed."
+        " From the top, look for the four humidity and risk badges, Current Air Control, then"
         " Ready, Zone 1, Zone 2 and AQ. System, Stability Score and Manual sit above optional Outputs"
         " and the revision footer. Start with the logo for windows or the reason for equipment decisions.",
     ),

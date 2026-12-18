@@ -1,6 +1,6 @@
 # Read-only HI answers
 
-The unpublished v2.3.0-beta.21 candidate provides five direct live answers and a
+The unpublished v2.3.0-beta.22 candidate provides five direct live answers and a
 dashboard guide with current badge and control answers on Home Assistant Core 2026.12.2 or newer. To use these six
 answers on a shared device without a personal account, see the separate
 [local household interface](household-answers.md). Its permissions and output
@@ -13,6 +13,18 @@ equipment control through these tools. Existing card interactions remain separat
 The separate [signed-in Assist provider](assist-answers.md) introduced in Beta 5
 can offer all six tools to selected conversation agents.
 It has its own opt-in, identity checks and argument contract.
+
+## Fan reports and current questions
+
+Use the existing dashboard question for “Are the fans running?” or “Does HI
+own fan control?” An authenticated read checks the HI decision and, for
+[fan reports](assist-answers.md#fan-reports), permission for all relevant
+outputs. General chip-row and dashboard help still work without these reads.
+
+For compatibility the original humidification tool can report an inactive
+demand with degraded reconciliation when an enabled lane has no mapped
+output. That combination cannot establish that no moisture was needed.
+The resident explanation marks demand as unassessed for that lane.
 
 ## Room comparisons in the offline candidate
 

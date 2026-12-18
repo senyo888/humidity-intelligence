@@ -15,6 +15,7 @@ from .dashboard_topics import (
     TOPICS,
     drift_colour,
     logo_gesture,
+    logo_tap,
 )
 
 # These are whole questions, never keyword searches. Map to the card subject so
@@ -54,13 +55,15 @@ _LIVE_QUESTIONS = {
     "humidifier": re.compile(
         r"(?:should|do) (?:i|we) (?:need to )?(?:run|use) (?:our |the )?humidifier"
         r"|is (?:humidification|more humidity) needed|does the house need humidification"
+        r"|does (?:hi|humidity intelligence) (?:think|say) (?:we|i) need (?:humidification|more humidity)"
+        r"|do (?:we|i) need (?:humidification|to humidify)"
         r"|do (?:we|i) need (?:more humidity|the humidifier)"
         r"|should (?:we|i) add (?:moisture|humidity)|does hi want the humidifier on"
         r"|does the humidifier need to run|is the humidifier (?:running|on)|are the humidifiers on"
     ),
     "outputs": re.compile(
         r"(?:is anything|are any (?:outputs|devices)) (?:not reporting|offline|missing)"
-        r"|are (?:the |my |our )?(?:outputs|devices) (?:reporting|healthy)"
+        r"|are (?:the |my |our )?(?:(?:hi|humidity intelligence)(?: s)? )?(?:outputs|devices) (?:reporting|healthy)"
         r"|is everything reporting|are there any output warnings|is anything missing"
         r"|is (?:all )?(?:my |the )?equipment (?:reporting|working properly)"
     ),
@@ -199,7 +202,7 @@ _PHRASES = (
     ("humidity_strip", r"humidity (?:strip|chips?|delta|row)|(?:room|level) humidity|humidity by level"),
     ("pollution", r"pollution|pollutant|voc|pm2 5|iaq|concentration|air quality (?:index|chip|readings?)"),
     ("temperature", r"temperature|slope|comfort band"),
-    ("readings", r"measurement|measurements|readings|reading strips?|sensor rows?"),
+    ("readings", r"measurement|measurements|readings|reading strips?|sensor rows?|chip rows?"),
     ("ready", r"ready"),
     ("aq", r"aq|air quality"),
     ("reason", r"reason|which (?:action|response) won|why (?:is|did) (?:hi|the fan)|who decided"),
@@ -263,6 +266,19 @@ _STATUS = {
 def _attention(question):
     """Match the complete request. A stray qualifier must never expand the room scope."""
     q = question_words(question).removesuffix(" today")
+    # Keep the two requests distinct. Never discard a room or time qualifier.
+    fans = r"(?:the |our |my |any )?(?:(?:hi|humidity intelligence)(?: s)? |extractor |ventilation )?fans?"
+    ask = r"(?:(?:so )?you (?:can t|cannot|can) (?:currently )?|(?:can|could) you )tell me (?:if|whether) "
+    if re.fullmatch(rf"(?:(?:are|is) {fans}|{ask}{fans} (?:are|is)) (?:currently )?(?:on|running|runing|off)", q):
+        return BadgeQuery("equipment", device_question="fan_reports")
+    owner = r"(?:hi|humidity intelligence) (?:currently )?"
+    if re.fullmatch(
+        rf"(?:{ask}|does ){owner}(?:(?:owns?|has|have) (?:the )?fan control"
+        rf"|(?:controls?|(?:has|have) control of) {fans})"
+        rf"|is {owner}(?:in control of|in charge of|controlling) {fans}"
+        rf"|who (?:owns fan control|(?:controls|is controlling) {fans})", q
+    ):
+        return BadgeQuery("equipment", device_question="fan_control")
     detail = q.endswith(" in detail") or q.startswith("in detail ")
     q = q.removeprefix("in detail ").removesuffix(" in detail")
     q = re.sub(r"^(?:(?:can|could|would) you )?(?:please )?(?:tell me |show me |list )?", "", q)
@@ -443,6 +459,11 @@ def explain_dashboard(question="", *, selected=None, layout=None, revision=None)
     if revision is not None and (layout == "standalone" or revision not in COMPATIBLE_GUIDES):
         return {"status": "unsupported_revision",
                 "answer": "I can describe revisions 68 through 71 of the full cards. I can’t verify that card revision."}
+    if not selected and layout != "standalone" and re.fullmatch(
+        r"(?:(?:(?:can|could) you )?tell me (?:more )?about|what is) (?:hi|humidity intelligence)"
+        r"|what does (?:hi|humidity intelligence) do", question_words(question)
+    ):
+        return explain_dashboard(selected="overview", layout=layout, revision=revision)
     if request := _attention(question):
         badge = request.kind
         if layout == "standalone" or (selected and not (
@@ -579,6 +600,11 @@ def explain_dashboard(question="", *, selected=None, layout=None, revision=None)
         if (re.search(r"\b(?:hold|long press|press and hold)\b", words)
                 or subject == "logo" and re.fullmatch(r"what (?:happens )?if i tap (?:the logo|it)", query)):
             response["answer"] = navigation
+    if subject == "logo" and re.fullmatch(
+        r"(?:and )?(?:(?:what (?:happens )?)?(?:if|when) i (?:just )?tap|what about tapping) "
+        r"(?:it|(?:the )?(?:hi )?(?:ventilation )?logo)", query
+    ):
+        response["answer"] = logo_tap(layout)
     # The badge name contains an interval. Keep any separately requested range.
     if not live and _HISTORY.search(re.sub(r"\b7 day drift\b", "drift", words)):
         response.update(status="unavailable", basis="history_not_read")

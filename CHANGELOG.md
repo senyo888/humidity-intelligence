@@ -6,7 +6,13 @@ All notable changes to Humidity Intelligence will be documented in this file.
 
 This project follows a practical changelog format for Home Assistant and HACS users. Add new entries under a fresh `Unreleased` section before publishing a future release.
 
-## Unreleased — v2.3.0-beta.21
+## Unreleased — v2.3.0-beta.22
+
+- Answer more everyday questions about humidification, reporting counts, fan reports and control. Explain chip rows, HI’s purpose and what a second gesture on the same logo does.
+- Follow the same registered Output Status sensor across an ID or label edit. Recheck access on each read and discard answers queued before the edit.
+- Keep Mobile and Tablet revision 71. [Upgrade and rollback](docs/releases/v2.3.0-beta.22.md)
+
+## v2.3.0-beta.21 (unpublished)
 
 - Keep Output Status subscribed when its entity ID changes. Preserve unavailable readings and normal cleanup on disable or removal. Equipment control and monitoring permissions are unchanged.
 - Cover repeated ID changes with the production sensor, native storage and a Home Assistant entity platform. Check diagnostic serialization, configuration saves and clean interpreter shutdown in CI.

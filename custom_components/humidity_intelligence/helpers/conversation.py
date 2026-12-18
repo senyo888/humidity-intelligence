@@ -339,7 +339,7 @@ def question_words(text):
     query = words(text)
     # A store, a scope or a chore need not be a score.
     return " ".join(
-        _repair(w, _VOCABULARY) if len(w) >= 6 or "stabil" in query else w
+        _repair(w, _VOCABULARY) if w != "charge" and (len(w) >= 6 or "stabil" in query) else w
         for w in query.split()
     )
 

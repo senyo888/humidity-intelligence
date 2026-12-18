@@ -803,6 +803,20 @@ schema 3. Scoring and control rules are unchanged. This supplies the recorded
 warning, approximate closed timing and the precise comparison for accessible
 details. Existing consumers can continue to read the legacy movement fields.
 
+## Fan reports and Output Status reader continuity
+
+The dashboard question distinguishes the completed control decision from
+a current Home Assistant fan report. Only an authenticated personal read
+can add an aggregate for enabled, registered zone and air quality fan outputs.
+All source permissions, identities and freshness checks must pass. A trusted
+shared route exposes only the existing decision. No inference of physical
+operation or exclusive control follows from either source.
+
+An in-place edit to Output Status can be followed only by a reader bound
+to the same live sensor, observer and registry identity. Home Assistant can
+restore registry IDs after deletion. Registry IDs alone are insufficient.
+A changed row invalidates pending answers. New reads check the current ID.
+
 ## Signed-in Assist explanations
 
 The [Assist provider](docs/assist-answers.md) is an independent, default-off

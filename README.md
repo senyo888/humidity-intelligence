@@ -475,9 +475,9 @@ V2.2.0 uses **revision 66** for Mobile and Tablet, superseding 1–65. For older
 
 For v2.2.0, see the [upgrade steps for your saved cards](docs/releases/v2.2.0.md#updating-and-rollback), including Mobile, Tablet and the standalone Ventilation Guidance card.
 
-**v2.3.0-beta.21 (unpublished)** requires Home Assistant **2026.12.2** or newer for every
+**v2.3.0-beta.22 (unpublished)** requires Home Assistant **2026.12.2** or newer for every
 installation method. Upgrade Core first. After a package update restart Home
-Assistant. Beta 20's [revision 71](docs/releases/v2.3.0-beta.21.md) remains compatible.
+Assistant. Beta 21's [revision 71](docs/releases/v2.3.0-beta.22.md) remains compatible.
 Refresh and replace older layouts and any saved card using a former entity ID.
 [Read-only MCP answers](docs/mcp-answers.md) and shared access default to off.
 
@@ -796,16 +796,17 @@ CO emergency pressure. Details are in
 
 ## Release Notes
 
-### v2.3.0-beta.21 — Keep Output Status connected after a rename (Unpublished candidate)
+### v2.3.0-beta.22 — Ask about current conditions (Unpublished candidate)
 
-Changing the Output Status entity ID now keeps monitoring connected. The next
-source update appears under the new ID. Disabling or removing a running sensor
-stops its current observer. Turn off output monitoring in HI to keep it off.
-Equipment control is unchanged.
+Ask “Are the HI outputs reporting?” and then “How many?” to check reporting
+and coverage. Ask about the chip rows or follow a logo hold question with
+“And if I just tap it?” to hear what the card does. Signed-in readers with
+access to the mapped fans can ask how many mapped fan outputs are reported on, separately from HI’s
+decision. The answer gives counts and cannot confirm physical airflow.
 
-Requires Home Assistant 2026.12.2 or newer. Mobile and Tablet stay at revision
-71. Replace saved cards that reference the former ID.
-[Upgrade and rollback](docs/releases/v2.3.0-beta.21.md)
+Requires Home Assistant 2026.12.2 or newer. Mobile and Tablet stay at revision 71.
+
+[Upgrade and rollback](docs/releases/v2.3.0-beta.22.md)
 
 ### v2.2.0 — Ventilation Guidance (Current Stable)
 
@@ -819,6 +820,17 @@ The optional **HI Ventilation Guidance** card shows room and outdoor conditions 
 under Previous Releases; CHANGELOG.md retains the complete detailed history. -->
 <details>
 <summary>Previous Releases</summary>
+
+### v2.3.0-beta.21 — Keep Output Status connected after a rename (Earlier unpublished candidate)
+
+Changing the Output Status entity ID now keeps monitoring connected. The next
+source update appears under the new ID. Disabling or removing a running sensor
+stops its current observer. Turn off output monitoring in HI to keep it off.
+Equipment control is unchanged.
+
+Requires Home Assistant 2026.12.2 or newer. Mobile and Tablet stay at revision
+71. Replace saved cards that reference the former ID.
+[Upgrade and rollback](docs/releases/v2.3.0-beta.21.md)
 
 ### v2.3.0-beta.20 — Current Air Control on busy dashboards (Earlier unpublished candidate)
 

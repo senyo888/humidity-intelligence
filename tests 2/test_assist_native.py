@@ -569,6 +569,123 @@ class Assist(AssistFixture):
                 "reason"
             ] == "clarify"
 
+    async def test_current_needs_and_counts_keep_their_live_subject(self):
+        for agent in (self.first, self.second):
+            for name, question, follow, key in (
+                (home.HUMIDIFY, "Does HI think we need humidification?", "Why is that?", "demand"),
+                (home.HUMIDIFY, "Do we need humidification?", "Why?", "demand"),
+                (home.MONITOR, "Are the HI outputs reporting?", "How many are reporting?", "report_counts"),
+                (home.MONITOR, "Are my Humidity Intelligence outputs reporting?", "How many?", "report_counts"),
+            ):
+                async with self.turn(agent, question) as chat:
+                    result = (await self.call(name, instance=chat.llm_api)).data
+                    assert key in result["facts"], question
+                    cid = chat.conversation_id
+                result = await self.question(agent, name, follow, conversation_id=cid)
+                assert key in result["facts"] and result["status"] == "answered", follow
+        self.runtime["completed_control"]["expires"] = 0
+        result = await self.question(self.first, home.HUMIDIFY, "Does HI think we need humidification?")
+        assert result["reason"] == "expired" and "facts" not in result
+
+    async def test_gesture_follow_up_only_after_an_unambiguous_logo(self):
+        name = home.DASHBOARD
+        question = "And if I just tap it?"
+        for agent in (self.first, self.second):
+            assert (await self.question(agent, name, question))["reason"] == "clarify"
+            async with self.turn(agent, "What happens when I hold the HI ventilation logo?") as chat:
+                cid = chat.conversation_id
+                assert "pause" in (await self.call(name, instance=chat.llm_api)).data["answer"]
+            # The follow-up should not repeat the whole colour legend.
+            reply = await self.question(agent, name, question, conversation_id=cid)
+            assert reply["reason"] == "explained" and reply["facts"]["subject"] == "logo"
+            assert "Whole house" in reply["answer"] and "compact graph" in reply["answer"]
+            assert "pause" not in reply["answer"] and "glow" not in reply["answer"]
+            with patch.object(assist, "monotonic", return_value=time.monotonic() + 130):
+                assert (await self.question(agent, name, question, conversation_id=cid))["reason"] == "clarify"
+            async with self.turn(agent, "Something else", conversation_id=cid):
+                pass
+            assert (await self.question(agent, name, question, conversation_id=cid))["reason"] == "clarify"
+
+    async def test_fan_status_questions_distinguish_reports_from_control(self):
+        from homeassistant.helpers import device_registry as dr
+
+        provider = self.make_entry("example_fans", {}, {})
+        device = dr.async_get(self.hass).async_get_or_create(
+            config_entry_id=provider.entry_id, identifiers={("example_fans", "test")})
+        ids = []
+        for k, value in enumerate(("on", "off")):
+            row = self.registry.async_get_or_create("fan", "example_fans", str(k),
+                                                    config_entry=provider, device_id=device.id)
+            ids.append(row.entity_id)
+            self.hass.states.async_set(row.entity_id, value)
+        self.runtime["config"]["zones"] = {"zone1": {"enabled": True, "outputs": ids}}
+        self.runtime["config"]["aq"] = {"level1": {"enabled": True, "outputs": ids[:1]}}
+        # Bind the two test clients after the synthetic fan inventory is in place.
+        api = next(a for a in llm.async_get_apis(self.hass) if a.id == API)
+        api.publications = assist.Publications(self.hass, self.entry, channel=assist.ASSIST_ROOMS)
+        question = "Are the fans running"
+        with patch.object(type(self.hass.services), "async_call") as service:
+            for alternate in ("Are HI’s fans running?", "Are the fans runing?",
+                              "Can you tell me if the fans are running?"):
+                answer = await self.question(self.first, home.CONTROL, alternate)
+                assert answer["facts"]["fan_reports"]["on"] == 1, alternate
+            for row in (self.first, self.second):
+                async with self.turn(row, question) as chat:
+                    result = (await self.call(home.CONTROL, instance=chat.llm_api)).data
+                    assert result.get("facts", {}).get("fan_reports") == {
+                        "on": 1, "total": 2, "basis": "home_assistant_state"}
+                    assert result["facts"]["operation"] == "unconfirmed"
+                    assert "I can’t tell whether" not in result["answer"]
+                    assert "1 of 2" in result["answer"] and "airflow" in result["answer"]
+                    assert not any(eid in str(result) for eid in ids)
+                result = await self.question(row, home.CONTROL,
+                    "So you can’t currently tell me if hi owns fan control?", conversation_id=chat.conversation_id)
+                assert result["facts"]["exclusive_control"] == "unconfirmed"
+                assert "fan_reports" not in result["facts"]
+            who = await self.question(self.first, home.CONTROL, "Is HI in charge of the fans?")
+            assert who["facts"]["exclusive_control"] == "unconfirmed"
+            direct = (await self.call(home.DASHBOARD, question=question)).data
+            assert direct["basis"] == "control_and_fan_reports"
+            assert direct["evidence"]["fan_reports"]["on"] == 1
+            shared = self.host.ask(self.shared, question=question)
+            assert shared.status == "answered" and "fan_reports" not in shared.facts
+            permissions = type(self.reader.permissions)
+            with patch.object(permissions, "check_entity", lambda p, eid, policy: eid != ids[1]):
+                denied = await self.question(self.first, home.CONTROL, question)
+                assert denied["status"] == "denied" and "facts" not in denied
+            self.host.publications = assist.Publications(self.hass, self.entry)
+            pending = self.host.begin(self.person, question=question)
+            with patch.object(permissions, "check_entity", lambda p, eid, policy: eid != ids[1]):
+                assert self.host.deliver(self.person, pending) == home.DENIED
+            pending = self.host.begin(self.person, question=question)
+            self.hass.states.async_set(ids[1], "unknown")
+            assert self.host.deliver(self.person, pending) == home.CHANGED
+            missing = await self.question(self.second, home.MONITOR, question)
+            assert missing["status"] == "unavailable" and "facts" not in missing
+            self.hass.states.async_set(ids[1], "on", {"assumed_state": True})
+            assert (await self.question(self.first, home.CONTROL, question))["status"] == "unavailable"
+            self.hass.states.async_set(ids[1], "on", {"sampled_at": "2020-01-01T00:00:00+00:00"})
+            assert (await self.question(self.first, home.CONTROL, question))["reason"] == "stale_input"
+            self.hass.states.async_set(ids[1], "on")
+            assert (await self.question(self.first, home.CONTROL, question))["facts"]["fan_reports"]["on"] == 2
+            self.registry.async_update_entity(ids[1], name="Updated label")
+            assert (await self.question(self.first, home.CONTROL, question))["status"] == "unavailable"
+            self.registry.async_update_entity(ids[1], new_entity_id="fan.reassigned")
+            assert (await self.question(self.first, home.CONTROL, question))["status"] == "unavailable"
+            service.assert_not_called()
+
+    async def test_general_hi_and_chip_questions_need_no_live_report(self):
+        self.runtime.pop("completed_control")
+        for question, terms in (
+            ("Tell me more about hi", ("humidity", "ventilation")),
+            ("Can you tell me more about HI?", ("humidity", "ventilation")),
+            ("What do the chip rows show in hi", ("air quality", "temperature", "humidity")),
+        ):
+            result = await self.question(self.first, home.DASHBOARD, question)
+            assert result["reason"] == "explained"
+            assert all(term in result["answer"].lower() for term in terms)
+            assert result["facts"]["basis"] == "card_definition"
+
     async def test_output_counts_follow_actual_topic_and_refresh(self):
         async with self.turn(self.first, "What about outputs?") as chat:
             await self.call(home.MONITOR, instance=chat.llm_api)

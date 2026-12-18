@@ -1,6 +1,6 @@
 # Ask HI at home
 
-In the unpublished v2.3.0-beta.21 candidate, anyone at an approved shared
+In the unpublished v2.3.0-beta.22 candidate, anyone at an approved shared
 device can ask what HI recorded without signing in. The device needs a
 compatible local adapter. An ordinary phone uses its own verified resident
 session. HI never operates equipment in response to an explanation request.
@@ -21,6 +21,13 @@ presence sources or schedules and give the device no control permissions.
 For a signed-in conversation agent, see the separate
 [Assist guide](assist-answers.md). That route can send an answer and permitted facts to an explicitly chosen cloud provider. Local household sharing never
 authorises that transfer.
+
+## Questions about fans
+
+A shared client can explain HI’s latest decision and why that alone cannot
+prove a fan is running. Sharing the decision does not grant access to
+individual fan states or their aggregate count. A personal route checks
+[fan report permissions](assist-answers.md#fan-reports) on every read.
 
 ## Asking about one room
 

@@ -237,6 +237,8 @@ class _Dashboard(llm.Tool):
                 basis = "published_badge"
                 if query.with_control or badge == "equipment":
                     basis = "rooms_and_control" if result.reason == "room_response" else "completed_control"
+                if "fan_reports" in getattr(result, "facts", {}):
+                    basis = "control_and_fan_reports"
                 return llm.ToolResult(data={
                     "subject": badge, "basis": basis if result.status == "answered" else "no_reading",
                     "status": "stale" if result.reason in {"expired", "stale_input"} else result.status,

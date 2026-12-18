@@ -67,7 +67,7 @@ def _join_names(names):
     return ", ".join(names[:-1]) + " and " + names[-1] if len(names) > 1 else names[0]
 
 
-def control(d):
+def control(d, *, fan_context=False):
     mode = d["response"]
     why = d["why"]
     attention = d["attention"]
@@ -114,7 +114,7 @@ def control(d):
         line = "HI was monitoring conditions." if not d["alerts_only"] else "HI was monitoring alerts only."
     else:
         raise ValueError
-    if family == "monitoring":
+    if family == "monitoring" and not fan_context:
         line = "I can’t tell whether the fan is running or why. " + line
     parts = [line]
     panel = d.get("panel", {})
@@ -163,7 +163,7 @@ def control(d):
             parts.append(f"HI could not match a {names[scope]} response to equipment.")
         else:
             parts.append(f"A {names[scope]} response was {limitation}.")
-    if family != "monitoring":
+    if family != "monitoring" and not fan_context:
         parts.append("This decision cannot confirm whether a fan ran or who started it.")
     return result(
         reason,

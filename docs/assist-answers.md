@@ -1,6 +1,6 @@
 # Ask Humidity Intelligence in Assist
 
-The unpublished v2.3.0-beta.21 candidate offers six read-only tools to a
+The unpublished v2.3.0-beta.22 candidate offers six read-only tools to a
 compatible Home Assistant conversation
 agent. Access starts off. It works independently of the [MCP Server](mcp-answers.md) and
 [local household devices](household-answers.md). No personal MCP setup is needed.
@@ -13,6 +13,31 @@ agent. Access starts off. It works independently of the [MCP Server](mcp-answers
 | Is more humidity needed? | Humidification demand, command attempts and reported operation. |
 | Are the outputs reporting? | Monitoring coverage, pending reports and faults. Reporting alone cannot establish equipment health. |
 | What happens when I hold the logo? | What the gesture does. Asking leaves the control untouched. |
+
+## Fan reports
+
+Ask “Are the fans running?” for a count of enabled zone and air quality
+fan outputs that Home Assistant reports as on. A shared output counts once.
+Purifiers can appear in this group. The count covers the whole group even
+when the question mentions extractors. A late registration or an edit to a
+fan, including its label, can invalidate an existing reader. Check the
+mapping and refresh the binding before relying on the count again. This
+differs from a rename of HI’s own Output Status sensor.
+
+The count needs access to every mapped fan in that group and a usable recent
+report from each one. A switch alone cannot identify a fan. A fan output
+can represent equipment such as a purifier. An on state cannot prove airflow.
+
+Ask “Does HI own fan control?” for HI’s latest decision and its limits.
+Other controls can operate the same equipment. Neither a fan reading nor
+the decision establishes exclusive control. A CO emergency takes priority.
+No question operates equipment.
+
+For live humidification or output coverage, try “Does HI think we need
+humidification?” or “Are the HI outputs reporting?” Follow with “Why is
+that?” or “How many are reporting?” in the same chat. An immediate tap
+question can refer to the logo you just asked about. A change of subject,
+an expired conversation context or an ambiguous item requires a new reference.
 
 ## Rooms and quantities
 

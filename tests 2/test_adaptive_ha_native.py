@@ -397,6 +397,42 @@ class NativeHomeAssistantTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(platform.entities[entity.entity_id], entity)
         return entity
 
+    async def test_monitor_after_rename_proves_sensor_and_checks_current_access(self):
+        publications = importlib.import_module(PACKAGE + '.household_publications')
+        with patch.object(type(self.hass.services), 'async_call') as service_call:
+            sensor = await self.add_output_sensor()
+            old = sensor.entity_id
+            reader = publications.Publications(self.hass, self.entry)
+            def ask(allowed=None):
+                user = None if allowed is None else SimpleNamespace(
+                    permissions=SimpleNamespace(check_entity=lambda eid, _: eid == allowed))
+                return reader.read(user, publications.MONITOR)
+            baseline, before = ask()
+            self.assertEqual(baseline.status, 'answered')
+            other = SimpleNamespace(active=True, payload=sensor.observer.payload)
+            with patch.dict(reader.runtime, output_observer=other):
+                self.assertEqual(ask()[0].status, 'unavailable')
+            self.registry.async_update_entity(old, name='Equipment')
+            await self.hass.async_block_till_done()
+            result, after = ask()
+            self.assertEqual(result.status, 'answered')
+            self.assertIsNot(before[0], after[0])
+            new = 'sensor.hi_changed_output'
+            self.registry.async_update_entity(old, new_entity_id=new)
+            await self.hass.async_block_till_done()
+            self.hass.states.async_set(old, 'clear', dict(self.hass.states.get(new).attributes))
+            await self.set_and_observe(sensor.observer, self.source.entity_id, 'on')
+            self.assertEqual(ask(old)[0].status, 'denied')
+            self.assertEqual(ask(new)[0].status, 'answered')
+            self.assertEqual(ask()[0].status, 'answered')
+            self.assertIs(ask()[1][0], self.registry.async_get(new))
+            self.hass.states.async_set(new, 'unavailable')
+            self.assertEqual(ask()[0].status, 'unavailable')
+            self.registry.async_remove(new)
+            await self.hass.async_block_till_done()
+            self.assertEqual(ask()[0].status, 'unavailable')
+            service_call.assert_not_called()
+
     async def test_output_status_follows_registry_renames_until_removal(self):
         with patch.object(type(self.hass.services), 'async_call') as service_call:
             entity = await self.add_output_sensor()

@@ -8,8 +8,8 @@ from ..outdoor.physics import MAX_SPREAD
 from .conversation import HOLD_NOTICE, plain_hold
 from .dashboard_help import BadgeQuery
 from .dashboard_topics import CONTROL
-from .environment import _STALE, _Stale, _authorised, _one, _room, _roster
-from .equipment import selected_function
+from .environment import _STALE, _Stale, _authorised, _fresh, _one, _room, _roster
+from .equipment import configured_fans, selected_function
 from .household_answers import brief_decision
 from .household_guidance import DENIED, Reply, Summary
 
@@ -185,14 +185,69 @@ def _short_answer(query, facts, decision, rooms, explanation):
     return " ".join(parts)
 
 
+def _fan_answer(reader, user, query, control, refs):
+    """A fresh report is a separate fact from the selected response or its cause."""
+    from homeassistant.auth.permissions.const import POLICY_READ
+    from homeassistant.helpers import device_registry as dr
+
+    from ..outdoor.effort import _source
+
+    links = list(refs)
+    facts = {"focus": "equipment", "decision": control.facts, "decision_reason": control.reason,
+             "operation": "unconfirmed", "exclusive_control": "unconfirmed"}
+    if query.device_question == "fan_control":
+        lead = "HI can’t verify exclusive fan control or who started a fan."
+    elif user is None:
+        lead = "This shared answer covers HI’s decision. Check Outputs for individual fan reports."
+    else:
+        ids = configured_fans(reader)
+        if not all(user.permissions.check_entity(eid, POLICY_READ) for eid in ids):
+            return DENIED, ()
+        if not ids or ids != tuple(reader.fan_rows):
+            return Reply("unavailable", "fan_reports_unavailable",
+                         f"{control.answer} I can’t verify the mapped fans. Check Outputs."), tuple(links)
+        count = 0
+        links.append(user.permissions)
+        now = time.time()
+        for eid in ids:
+            row = reader.registry.async_get(eid)
+            if not row or row is not reader.fan_rows[eid] or not row.device_id:
+                return Reply("unavailable", "fan_reports_unavailable",
+                             f"{control.answer} I can’t verify the current fan mappings."), tuple(links)
+            device = dr.async_get(reader.hass).async_get(row.device_id)
+            if not device or device.disabled_by or row.config_entry_id != device.config_entry_id:
+                return Reply("unavailable", "fan_reports_unavailable",
+                             f"{control.answer} I can’t verify the fan device."), tuple(links)
+            _, state = _source(reader.hass, row)
+            if state is None or state.state not in ("on", "off"):
+                return Reply("unavailable", "fan_reports_unavailable",
+                             f"{control.answer} A fan report is missing or uncertain."), tuple(links)
+            try:
+                _fresh(state, now)
+            except _Stale:
+                return Reply("unavailable", "stale_input",
+                             f"{control.answer} HI needs a fresher fan report."), tuple(links)
+            links.extend((row, device, state))
+            count += state.state == "on"
+        facts["fan_reports"] = {"on": count, "total": len(ids), "basis": "home_assistant_state"}
+        lead = (f"Home Assistant reports {count} of {len(ids)} mapped fan outputs on, including any purifiers in that group. "
+                "That doesn’t prove airflow or who started them.")
+    decision_first = (query.device_question == "fan_control" or control.facts["family"] in
+                      {"moisture_alert", "hold"} or control.facts.get("panel", {}).get("moisture_alerts"))
+    text = f"{control.answer} {lead}" if decision_first else f"{lead} {control.answer}"
+    return Summary("answered", "equipment", text, facts), tuple(links)
+
 def attention(reader, user, query, *, detail=False):
     if not query.with_control and query.kind != "equipment":
         return _observations(reader, user, query, detail or query.detail)
 
-    control, refs = reader.read(user, CONTROL)
+    fan_question = query.device_question in {"fan_reports", "fan_control"}
+    control, refs = reader._read(user, CONTROL, fan_context=fan_question)
     if (control.status != "answered" or control.facts["family"] == "co_emergency"
             or "co_warning" in control.facts.get("panel", {}).get("triggers", ())):
         return control, refs
+    if fan_question:
+        return _fan_answer(reader, user, query, control, refs)
     links = list(refs)
     purpose = "unknown"
     selected = control.facts["family"] in {"moisture_alert", "zone", "air_quality"}

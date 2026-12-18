@@ -6,6 +6,13 @@ native Outputs presentation. Installing the complete package requires a full
 Home Assistant restart. After changing the dashboard view, refresh/export and
 replace saved cards as described in [the v2.1.1 upgrade guide](releases/v2.1.1.md#updating-and-rollback).
 
+## Reader recovery in v2.3.0-beta.22
+
+An existing Assist or household reader follows a renamed Output Status
+sensor only while the same live sensor, registry identity and observer
+remain bound. A pending answer expires on a row change. New reads require
+current access. Removal, replacement and ID reuse cannot transfer the binding.
+
 ## Renaming Output Status in v2.3.0-beta.21
 
 In this unpublished candidate, changing the **entity ID** of HI's Output

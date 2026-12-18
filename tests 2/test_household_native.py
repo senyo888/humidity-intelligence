@@ -1094,6 +1094,22 @@ class Household(HouseholdFixture):
             is None
         )
 
+    async def test_bound_output_reader_tracks_same_registry_identity_only(self):
+        old = self.entities["output_status"]
+        original = self.registry.async_get(old)
+        pending = self.host.begin(self.shared, MONITOR)
+        state = self.hass.states.get(old)
+        self.registry.async_remove(old)
+        self.hass.states.async_remove(old)
+        replacement = self.registry.async_get_or_create(
+            "sensor", original.platform, original.unique_id,
+            suggested_object_id="example_output_status", config_entry=self.entry,
+        )
+        # HA can restore a deleted registry ID. There is no continuous sensor.
+        self.hass.states.async_set(replacement.entity_id, state.state, dict(state.attributes))
+        assert self.host.deliver(self.shared, pending) == CHANGED
+        assert self.ask(self.shared, MONITOR).status == "unavailable"
+
     async def test_mcp_help_does_not_reveal_registry_presence(self):
         instance = await self.instance(self.denied)
 

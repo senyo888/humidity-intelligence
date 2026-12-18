@@ -56,6 +56,7 @@ class ControllerPackageTests(unittest.TestCase):
         self.assertEqual(BUILDER.V23_CONTRACT_ID, BUILDER._contract_for_version("2.3.0-beta.7"))
         self.assertEqual(BUILDER.V23_CONTRACT_ID, BUILDER._contract_for_version("2.3.0-beta.8"))
         self.assertEqual(BUILDER.V23_CONTRACT_ID, BUILDER._contract_for_version("2.3.0-beta.9"))
+        self.assertEqual(BUILDER.V23_CONTRACT_ID, BUILDER._contract_for_version("2.3.0-beta.22"))
         self.assertEqual(BUILDER.V23_CONTRACT_ID, BUILDER._contract_for_version("2.3.0-beta.21"))
         self.assertEqual(BUILDER.V23_CONTRACT_ID, BUILDER._contract_for_version("2.3.0-beta.20"))
         self.assertEqual(BUILDER.V23_CONTRACT_ID, BUILDER._contract_for_version("2.3.0-beta.19"))
@@ -69,7 +70,7 @@ class ControllerPackageTests(unittest.TestCase):
         self.assertEqual(BUILDER.V23_CONTRACT_ID, BUILDER._contract_for_version("2.3.0-beta.11"))
         self.assertEqual(BUILDER.V23_CONTRACT_ID, BUILDER._contract_for_version("2.3.0-beta.10"))
         for version in (
-            "2.3.0-beta.01", "2.3.0-beta.02", "2.3.0-beta.03", "2.3.0-beta.04", "2.3.0-beta.05", "2.3.0-beta.06", "2.3.0-beta.07", "2.3.0-beta.08", "2.3.0-beta.09", "2.3.0-beta.010", "2.3.0-beta.22", "2.3.0-beta.021", "2.3.0-beta.020", "2.3.0-beta.019", "2.3.0-beta.018", "2.3.0-beta.017", "2.3.0-beta.016", "2.3.0-beta.015", "2.3.0-beta.014", "2.3.0-beta.013", "2.3.0-beta.012", "2.3.0-beta.011", "2.3.0-rc.1", "2.3.0",
+            "2.3.0-beta.01", "2.3.0-beta.02", "2.3.0-beta.03", "2.3.0-beta.04", "2.3.0-beta.05", "2.3.0-beta.06", "2.3.0-beta.07", "2.3.0-beta.08", "2.3.0-beta.09", "2.3.0-beta.010", "2.3.0-beta.23", "2.3.0-beta.022", "2.3.0-beta.021", "2.3.0-beta.020", "2.3.0-beta.019", "2.3.0-beta.018", "2.3.0-beta.017", "2.3.0-beta.016", "2.3.0-beta.015", "2.3.0-beta.014", "2.3.0-beta.013", "2.3.0-beta.012", "2.3.0-beta.011", "2.3.0-rc.1", "2.3.0",
             "2.1.3-beta.01", "2.1.3-beta.1+build", "2.1.3-beta.2", "2.1.3-rc.2", "2.1.3-rc.01", "2.1.4",
             "2.2.0-beta.01", "2.2.0-beta.7", "2.2.0-rc.2", "2.2.0-rc.01", "2.2.1", "3.0.0", "2.1.0-beta.0", "2.1.0-alpha.1", "2.1.0-beta.01",
         ):
@@ -181,7 +182,7 @@ class ControllerPackageTests(unittest.TestCase):
             *((version, beta3 | assist | {BUILDER.V23_CONVERSATION_FILE}
                | ({"helpers/attention.py", "helpers/equipment.py", "helpers/environment.py"} - {path}),
                f"Required V2.3 file is missing: {path}")
-              for version in ("2.3.0-beta.18", "2.3.0-beta.19", "2.3.0-beta.20", "2.3.0-beta.21")
+              for version in ("2.3.0-beta.18", "2.3.0-beta.19", "2.3.0-beta.20", "2.3.0-beta.21", "2.3.0-beta.22")
               for path in ("helpers/attention.py", "helpers/equipment.py", "helpers/environment.py")),
             *(("2.3.0-beta.17", beta3 | assist | {BUILDER.V23_CONVERSATION_FILE, BUILDER.V23_ENVIRONMENT_FILE, path},
                "Room and equipment explanations require")
