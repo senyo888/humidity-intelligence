@@ -14,6 +14,8 @@ This project follows a practical changelog format for Home Assistant and HACS us
 - In the same Assist conversation, ask “Please explain” to revisit a result. HI rechecks the evidence and your access. MCP and household clients send the complete question each time.
 - Room names start private. The settings screen explains that window advice and mould and condensation risk summaries can name several rooms shared with that route.
 - Keep recorded CO warnings and maintenance notices in answers. Flag incomplete coverage without losing verified room warnings. Repeated follow-ups keep the same room within a turn.
+- The humidification tool now reports demand as `not_established` when an enabled lane has no mapped outputs. Clients should show that HI could not assess demand. An assessed lane with no demand still reports `inactive`.
+- HI asks for clarification when a warning’s timing is unclear. It cannot verify an earlier warning from a screenshot.
 - Protect existing trend sensor pairings during room edits. Saving answer settings alone leaves environmental control running.
 - Preserve independent CO indications and show the selected AQ mode on both layouts. The Stability Score dialog states its warning once before the movement and calculation.
 - The release check and controller package builder now accept 2.3.0. Control priorities and answer permissions remain unchanged from RC.2.
