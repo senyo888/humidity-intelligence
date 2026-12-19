@@ -49,6 +49,11 @@ does not connect to an existing HA installation.
    python provision.py "$HOME/.hi-device-kit" --address 127.0.0.1 --devices 2
    ```
 
+   The generator stages files privately beside the requested directory and
+   publishes the kit after all files close successfully. It refuses to replace
+   an existing destination. After a write failure, correct the fault and retry
+   the same command.
+
    Retain the printed SHA-256 fingerprints in a trusted provisioning record.
    The new directory contains one `hi_household_adapter/` server bundle and
    one `device-N/` folder per device. Only the public CA certificate is shared.
@@ -66,9 +71,11 @@ does not connect to an existing HA installation.
    address and an unused port from 1024 through 65535. The default is 18766.
    The adapter opens its own TLS listener. It does not modify HA's HTTP, Assist
    or MCP settings.
-5. Connect the device. Reopen HI's **Household explanations** within five
-   minutes and compare the adapter name and full device fingerprint against
-   the independent record. Select that connection and save. Retain only the
+5. Connect the device. Reopen HI's **Household explanations** and compare the
+   adapter name and full device fingerprint against the independent record.
+   Select that connection and save within five minutes of connecting. HI
+   expires unapproved offers, including idle direct connections. An approval
+   applied in time stays valid after the five minutes. Retain only the
    other devices you intend to authorise. Unapproved connections cannot list
    tools or read definitions. After a disconnect or restart, verify and approve
    the new connection again, even with the same certificate.

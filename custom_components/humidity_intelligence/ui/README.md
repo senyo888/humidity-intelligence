@@ -1,9 +1,10 @@
 # Humidity Intelligence V2 UI
 
-The unpublished v2.3.0 build advances both layouts to **revision 72** for
-Mobile and Tablet with stamp schema 1 and generator contract 1. Run `humidity_intelligence.refresh_ui` before exporting. Replace
-older layouts, including RC.2 revision 71, and any saved card that references a renamed Output Status
-entity ID. See [upgrade and rollback](../../../docs/releases/v2.3.0.md).
+The unpublished v2.3.0 build advances Mobile and Tablet to **revision 73**
+with stamp schema 1 and generator contract 1. Run `humidity_intelligence.refresh_ui`
+before exporting. Replace older layouts, including RC.2 revision 71 and
+the unpublished revision 72. Replace any saved card that references a renamed
+Output Status entity ID. See [upgrade and rollback](../../../docs/releases/v2.3.0.md).
 
 V2.2.0 retains the final RC1 exports. It uses Mobile and Tablet revision **66**, with stamp schema
 **1** and generator contract **1**. The logo shows **Target humidity** with the profile and percentage range. The second logo line appears when there is a useful detail to show. The logo reflects active alerts
@@ -315,8 +316,11 @@ high risk. These profile boundaries are not universal safe cutoffs.
 Missing or invalid high-risk bounds leave the affected humidity context neutral.
 
 The native Outputs summary renders names, presets and states as escaped text.
-Percentages appear only for finite numeric values (including zero); malformed
-percentages use the existing preset/on/off fallback. Gallery mirrors share this rule.
+Percentages appear only for finite numeric values (including zero). Malformed
+percentages use the existing preset/on/off fallback. The summary shows CO EMERGENCY
+when Air Control Mode reports `co_emergency` or this entry’s verified CO switch is on.
+The published emergency stays visible if the switch disappears. Gallery mirrors
+share these rules.
 
 Control row:
 
@@ -462,9 +466,9 @@ The panel must:
 - display correct chip state
 - lead with the selected response and keep red emphasis for a selected alert or CO emergency
 - show selected alert context only when the published source matches the first non-degraded alert row at the head of the list
-- allow one separate amber Warning during READY, Zone 1, Zone 2 or AQ when a configured alert switch is on
-- name the condition and room only when the switch index, trigger and degraded source summary agree with the published context
-- use a generic Warning for an unmatched active switch and omit it without an active switch or a verified response
+- show one separate amber Warning only when a configured alert switch is on during READY, Zone 1, Zone 2 or AQ and there is no CO emergency
+- keep the Warning generic if context is missing or unmatched. Name the condition and room only when the switch index, trigger and degraded source summary agree with the published context
+- show active AQ level chips only while AQ is the selected response and there is no CO emergency
 - keep the skipped boost explanation in the backend reason, including when no warning chip is available
 - render backend `telemetry_unavailable` as degraded UI truth, not as normal/ready or unknown frontend failure
 - treat missing, unavailable, or unrecognized Air Control Mode telemetry as `UNKNOWN` without inventing a normal lane

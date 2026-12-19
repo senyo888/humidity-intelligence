@@ -27,6 +27,7 @@ for (const panel of panels) {
     const vars = {hi_air_sources: render.sources(states, {}), hi_co_active: render.co(states, {})};
     return [render.status(states, vars), render.border(states, vars), render.humidity(states, vars)];
   }
+  const outputLabel = () => render.outputLabel(states, {hi_co_active: render.outputCo(states, {})});
   const before = read();
   assert.match(before[0], /READY.*Warning · Example alert/s);
   assert.doesNotMatch(before[0], />ALERT</);
@@ -35,6 +36,15 @@ for (const panel of panels) {
   const publish = live => {data[diag] = {state:'ok', attributes:{ui_revision:{entry}, current_air_sources:live}};};
   publish(ids);
   assert.deepEqual(read(), before);
+  publish({...ids, context:null});
+  assert.match(read()[0], />READY<.*>Warning</s);
+  assert.doesNotMatch(read()[0], /Example alert|>ALERT</);
+  publish(ids);
+  const floor = mapping['input_boolean.air_aq_downstairs_active'];
+  data[floor] = {state: 'on'};
+  assert.deepEqual(read(), before);
+  data[mode].state = 'air_quality';
+  assert.match(read()[0], />AQ<.*>Warning · Example alert<.*>AQ Level 1</s);
   for (const invalid of ['not_alert', 'no alert', 'alert_unknown', 'unknown']) {
     data[mode].state = invalid;
     assert.equal(render.mode(states, {}), 'Unknown');
@@ -45,8 +55,20 @@ for (const panel of panels) {
   data[mode].state = 'normal';
   const co = mapping['input_boolean.air_co_emergency_active'];
   assert.ok(co);
+  data['input_boolean.air_co_emergency_active'] = {state: 'on'};
+  data[co] = {state: 'on'};
+  assert.doesNotMatch(outputLabel(), /CO EMERGENCY/);
   data[co] = source('co', 'on');
   assert.match(read()[0], /CO EMERGENCY/);
+  assert.match(outputLabel(), /CO EMERGENCY/);
+  data[mode].state = 'air_quality';
+  assert.doesNotMatch(read()[0], /Warning|>AQ Level/);
+  publish({...ids, co:null});
+  assert.doesNotMatch(outputLabel(), /CO EMERGENCY/);
+  data[mode].state = 'co_emergency';
+  assert.match(read()[0], /CO EMERGENCY/);
+  assert.match(outputLabel(), /CO EMERGENCY/);
+  publish(ids);
   for (const modeValue of ['unavailable', 'unknown', 'telemetry_unavailable']) {
     data[mode].state = modeValue;
     assert.match(read()[0], /CO EMERGENCY/);
@@ -58,10 +80,12 @@ for (const panel of panels) {
   data[mode].state = 'normal';
   data[co].attributes.hi_air_source.entry = 'foreign';
   assert.doesNotMatch(read()[0], /CO EMERGENCY/);
+  assert.doesNotMatch(outputLabel(), /CO EMERGENCY/);
   delete data[co];
   data['switch.moved_co'] = source('co', 'on');
   publish({...ids, co:'switch.moved_co'});
   assert.match(read()[0], /CO EMERGENCY/);
+  assert.match(outputLabel(), /CO EMERGENCY/);
   publish(ids);
   data[mode].state = 'alert';
   const row = data[ids.context].attributes.alert_telemetry[0];

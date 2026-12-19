@@ -29,8 +29,14 @@ const sameEntry = () => {
     && states[id].attributes?.ui_revision?.entry === entry;
 };
 const currentOwner = () => owner.isConnected && sameSession() && sameEntry() && window.location?.href === route;
+// Only watch the return path, including dashboard hosts across shadow roots.
+const returnPath = [];
+for (let node = opener; node; node = node.assignedSlot || node.parentElement || node.getRootNode()?.host) {
+  returnPath.push(node);
+}
 const validOpener = () => currentOwner() && opener === owner.shadowRoot?.querySelector('#card')
-  && visible(opener) && opener.tabIndex >= 0 && !opener.matches(':disabled');
+  && visible(opener) && opener.tabIndex >= 0 && !opener.matches(':disabled,[disabled]')
+  && !returnPath.some(node => node.matches?.('[hidden],[inert],[aria-hidden="true"],[aria-disabled="true"]'));
 // A fullscreen dashboard also matches :modal. Only a dialog owns this path.
 // Some clients support showModal before they understand the selector.
 const openModal = () => {
@@ -133,6 +139,9 @@ window.addEventListener('pagehide', interrupt, {capture:true, signal});
 owner.addEventListener('hi-stability-owner-changed', interrupt, {signal});
 connection?.addEventListener?.('disconnected', interrupt);
 for (const root of roots) observer.observe(root, {childList:true, subtree:true});
+for (const node of returnPath) observer.observe(node, {
+  attributes:true, attributeFilter:['hidden','inert','aria-hidden','aria-disabled','disabled','tabindex','class','style'],
+});
 dialog.addEventListener('close', dismiss, {signal});
 dialog.addEventListener('cancel', event => {
   if (!event.defaultPrevented && event.cancelable) { event.preventDefault(); dismiss(); }

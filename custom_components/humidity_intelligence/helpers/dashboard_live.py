@@ -15,26 +15,6 @@ from .household_guidance import gated_conditions, guidance
 from .score_reading import duration
 
 
-def _control(data):
-    why = data["why"].replace("_", " ")
-    mode = {"cooking": "Zone 1", "bathroom": "Zone 2", "co_emergency": "CO emergency"}.get(
-        data["response"], data["response"].replace("_", " "))
-    text = f"HI’s last completed decision was {mode} ({why})."
-    if data["response"] == "co_emergency":
-        text += " Follow the CO alert. This does not assess the current alarm."
-    if data["unmatched_alert"]:
-        text += " An alert could not be matched to a response."
-    if data["alerts_only"]:
-        text += " HI was monitoring alerts only."
-    if data["manual_alert_observed"]:
-        text += " HI observed an alert under manual control."
-    if data["manual_co_exception"]:
-        text += " Manual leaves ordinary control to you or another automation. CO emergency protection can still act."
-    for limit in data["limitations"]:
-        text += f" {limit['scope'].capitalize()} was {limit['status'].replace('_', ' ')}."
-    return text + " This does not confirm equipment operation."
-
-
 def _movement(data):
     warning = data.get("recorded_warning", "")
     if data.get("evidence") == "incomplete":
@@ -105,11 +85,11 @@ def describe_publication(request, data, first, *, overshoot=None, conditions=Fal
         if subject == "rooms" and not any(g.get("rooms") for g in groups):
             text += " This summary cannot identify a specific room’s result."
     elif topic.live == CONTROL:
-        text = _control(data)
+        answer = control(data)
         focus = request.get("control_focus", subject)
         if focus in PANEL_FOCUS or focus == "co_status" or "co_warning" in data["panel"]["triggers"]:
-            answer = panel_answer(control(data), focus)
-            text, status = answer.answer, answer.status
+            answer = panel_answer(answer, focus)
+        text, status = answer.answer, answer.status
     elif topic.live == MOVEMENT:
         status, text = _movement(data)
         if request.get("sample_count") and "valid" in data:

@@ -252,6 +252,10 @@ def guidance(facts, attrs, past, *, approved=(), detail=False):
             + ROOMS,
         )
     if position == "uncertain":
+        if all(r.get("temperature_target_needed") is True and
+               (r["humidity_position"], r["direction"]) in {("low", "higher"), ("high", "lower")}
+               for r in rows):
+            return explain("uncertain", _conditions(details["comparisons"][0]) + caveat + ROOMS)
         return GAP
     causes = {(r.get("temperature_hold"), r["direction"]) for r in rows}
     holds = {h for h, _ in causes}
@@ -374,7 +378,8 @@ def _reason(group):
     elif group["advice"] == "steady":
         line = "Humidity is in range. HI sees no need to air for humidity control."
     elif group["advice"] == "uncertain":
-        line = "HI cannot establish a benefit from airing."
+        line = (_conditions(group) if group.get("temperature_target_needed")
+                else "HI cannot establish a benefit from airing.")
     else:
         direction = "lower" if group["airing_effect"] == "lower" else "raise"
         if group["advice"] == "conditional":

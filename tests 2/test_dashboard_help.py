@@ -1,4 +1,4 @@
-"""Resident questions for revisions 68 through 72. Older TRB/SBR cases use current history routes."""
+"""Resident questions for revisions 68 through 73. Older TRB/SBR cases use current history routes."""
 import sys
 import unittest
 from importlib import import_module
@@ -15,6 +15,30 @@ ask = guide.explain_dashboard
 
 
 class DashboardHelp(unittest.TestCase):
+    def test_sample_questions_distinguish_collected_from_remaining(self):
+        for question, expected in (
+            ("How many samples do we have?", "collected"),
+            ("How many samples have we collected?", "collected"),
+            ("How many samples do we still need?", "remaining"),
+            ("How many samples until we have a score?", "remaining"),
+        ):
+            with self.subTest(question=question):
+                self.assertEqual(ask(question)["sample_count"], expected)
+
+    def test_general_control_keeps_recorded_moisture_warning(self):
+        live = import_module(PACKAGE + ".helpers.dashboard_live")
+        data = {
+            "basis": "last_completed_decision", "response": "air_quality",
+            "why": "trigger_active", "attention": "degraded",
+            "panel": {"triggers": ["voc_bad"], "moisture_alerts": ["mould_risk"]},
+            "limitations": [{"scope": "safety", "status": "unmapped"}],
+            "unmatched_alert": True, "manual_alert_observed": False,
+            "manual_co_exception": False, "alerts_only": False,
+        }
+        text = live.describe_publication(ask("Why is the fan on?"), data, None)["answer"]
+        for fact in ("air quality", "mould", "equipment", "cannot confirm"):
+            self.assertIn(fact, text)
+
     def test_topic_choices_start_new_live_questions_without_reading_data(self):
         for q, item in (
             ("How’s HI doing today?", "control"),
@@ -50,11 +74,11 @@ class DashboardHelp(unittest.TestCase):
         self.assertEqual(revision.UI_LAYOUT_REVISIONS,
                          {"v2_mobile": guide.GUIDE_REVISION, "v2_tablet": guide.GUIDE_REVISION})
         for layout in revision.UI_LAYOUT_REVISIONS:
-            for rev in (68, 69, 70, 71, 72):
+            for rev in (68, 69, 70, 71, 72, 73):
                 result = ask("Explain Manual", layout=layout, revision=rev)
                 self.assertEqual(result["guide"], f"full_cards_{rev}")
                 self.assertEqual(result["status"], "explained")
-            for rev in (66, 67, 0, 73):
+            for rev in (66, 67, 0, 74):
                 self.assertEqual(ask("Explain Manual", layout=layout, revision=rev)["status"],
                                  "unsupported_revision")
         self.assertEqual(ask("Explain Manual", layout="standalone")["status"], "not_on_layout")
@@ -93,7 +117,7 @@ class DashboardHelp(unittest.TestCase):
 
     def test_control_help_distinguishes_saved_and_current_warning_displays(self):
         for layout in revision.UI_LAYOUT_REVISIONS:
-            for rev in (68, 69, 70, 71, 72):
+            for rev in (68, 69, 70, 71, 72, 73):
                 answer = ask("Explain Current Air Control", layout=layout, revision=rev)
                 self.assertEqual(answer["subject"], "control")
                 self.assertEqual("amber Warning" in answer["answer"], rev >= 70)

@@ -119,12 +119,15 @@ its own source permissions. A definition-only conversation cannot supply a
 live answer. Ask “What does the logo mean?” for general help.
 
 
-The additional `hi_explain_dashboard` tool explains revisions 68 through 72 of V2 Mobile
+The additional `hi_explain_dashboard` tool explains revisions 68 through 73 of V2 Mobile
 and Tablet, plus the standalone Ventilation Guidance card. It accepts English
 questions and can also explain a selected item without question text.
-Supply the saved card revision when known. In revisions 70 through 72 an amber Warning
+Supply the saved card revision when known. In revisions 70 through 73 an amber Warning
 can sit beside the selected response. On 68 and 69 an active warning could
 turn the primary status red. Check the reason for the decision in either case.
+On revision 73, AQ level chips only appear while AQ is selected and no CO
+emergency takes priority. Native Outputs shows a published CO emergency
+even when the CO switch is unavailable.
 A room in a quoted Warning label supplies no live evidence. “Why is the
 warning next to AQ there now?” uses the existing access checks for Current Air
 Control. A definition alone cannot verify the room or a current alert.

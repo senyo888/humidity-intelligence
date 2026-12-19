@@ -68,6 +68,7 @@ class _Route:
     pin: str | None = None
     choice: str | None = None
     approved: bool = False
+    offer_deadline: float = 0
     session: object = None
     user: object = None
     session_id: str | None = None
@@ -175,6 +176,8 @@ def _with_hint(reply, hint):
 class HouseholdAnswers:
     """In-memory authority for exactly one HA installation and HI entry lifetime."""
 
+    offer_timeout = 300  # Seconds to approve a new device, never a session lifetime.
+
     def __init__(self, hass, entry):
         self.hass, self.entry = hass, entry
         self.publications = Publications(hass, entry)
@@ -231,6 +234,7 @@ class HouseholdAnswers:
                     and route.session is None
                     and route.pin is not None
                     and route.pin == _pin(route.writer)
+                    and (route.approved or monotonic() < route.offer_deadline)
                 )
             # Only the adapter's direct, currently authenticated resident session.
             # Do not accept a bearer credential, service account or delegated user ID.
@@ -296,7 +300,9 @@ class HouseholdAnswers:
                 self.disconnect(prior)
         if len(self.routes) >= _MAX_CONNECTIONS:
             return None
-        route = _Route(adapter, writer, pin, secrets.token_hex(16))
+        route = _Route(
+            adapter, writer, pin, secrets.token_hex(16), offer_deadline=monotonic() + self.offer_timeout
+        )
         return route if self._track(route) else None
 
     def resident(self, adapter, session, *, local_only):
@@ -401,8 +407,17 @@ class HouseholdAnswers:
         if route:
             route.owned = True
         try:
-            while route and route in self.routes and (line := await reader.readline()):
-                if len(line) > 2048 or reader.at_eof() or not self._verified(route):
+            while route and route in self.routes:
+                remaining = None if route.approved else route.offer_deadline - monotonic()
+                try:
+                    async with asyncio.timeout(remaining):
+                        line = await reader.readline()
+                except TimeoutError:
+                    # An on-time approval can arrive during the idle read.
+                    if remaining is not None and self._authorised(route):
+                        continue
+                    break
+                if not line or len(line) > 2048 or reader.at_eof() or not self._verified(route):
                     break
                 request = json.loads(line.decode("utf-8"), object_pairs_hook=_unique_fields)
                 result = asdict(DENIED)

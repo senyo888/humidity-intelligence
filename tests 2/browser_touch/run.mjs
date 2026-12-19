@@ -708,6 +708,22 @@ for(const engine of (process.env.BROWSERS||'chromium,webkit').split(',')){
    },page);
   }
   await check(prefix+'/all-custom-dialogs-touch-close',async()=>{await open(page,layout);for(const name of ['Humidity','Condensation','Mould','7 Day Drift','Current Air Control','Ready','Zone 1','Zone 2','AQ','Stability Score']){const card=page.locator(`button-card[data-hi-name="${name}"]`);await card.locator('#card').tap();await opened(page);assert.equal(await page.locator('dialog[open]').count(),1,name);await close(page);assert.equal(await page.locator('dialog[open]').count(),0,name);}assert.equal(await page.evaluate(()=>fixture.events.services.length),0);},page);
+  await check(prefix+'/stability-attribute-only-invalidation', async()=>{
+   for(const [where,attribute] of [['owner','hidden'],['owner','inert'],['opener','disabled'],['opener','tabindex']]){
+    await open(page,layout);
+    const owner=page.locator('button-card[data-hi-name="Stability Score"]');
+    const opener=owner.locator('#card');
+    await opener.tap();
+    const dialog=page.locator('dialog[open]');
+    await dialog.waitFor();
+    await (where==='owner'?owner:opener).evaluate((node,key)=>{
+     node.setAttribute(key,key==='tabindex'?'-1':'');
+    },attribute);
+    await dialog.waitFor({state:'detached',timeout:2000});
+    assert.equal(await opener.evaluate(node=>node.getRootNode().activeElement===node),false);
+    assert.equal(await page.evaluate(()=>fixture.events.services.length),0);
+   }
+  },page);
   await check(prefix+'/queued-summary-attribute-only-retarget', async()=>{
    await open(page,layout);
    const owner=page.locator('button-card[data-hi-name="Humidity"]');

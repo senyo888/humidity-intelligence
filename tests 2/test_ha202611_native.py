@@ -2011,6 +2011,19 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
             reset.assert_not_awaited()
             self.assertEqual(room_status(), "conditional")
             self.assertIn("gate.no_output_change", str(runtime["runtime_display_reason"]))
+            # One healthy pair can keep the house averages available while a
+            # second configured pair cannot be checked for built-in risks.
+            extra = [{"room": "Other", "sensor_type": kind, "entity_id": f"sensor.other_{kind}"}
+                     for kind in ("temperature", "humidity")]
+            self.hass.states.async_set("sensor.other_temperature", "21", {"unit_of_measurement": "°C"})
+            with patch.object(engine, "telemetry", [*telemetry, *extra]):
+                self.hass.states.async_set("sensor.other_humidity", "unavailable")
+                await evaluate()
+                self.assertNotIn("window_comparison_until", runtime["completed_control"])
+                self.assertEqual(room_status(), "priority")
+                self.hass.states.async_set("sensor.other_humidity", "50", {"unit_of_measurement": "%"})
+                await evaluate()
+                self.assertEqual(room_status(), "conditional")
             inside = telemetry[1]["entity_id"]
             attrs = dict(self.hass.states.get(inside).attributes)
             for unsafe in ("91", "unavailable"):

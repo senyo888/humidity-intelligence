@@ -38,6 +38,30 @@ for (const file of files) {
     assert.notDeepEqual(render('air_quality', false), idle);
     assert.deepEqual(render('air_quality', true, true), render('co_emergency', false));
   });
+  test(file + ': AQ levels only describe a selected AQ response and yield to CO', () => {
+    const status = expression(source, 'sensor.air_control_mode', 'status');
+    const mode = {state: 'air_quality'};
+    const states = {
+      'sensor.air_control_mode': mode,
+      'input_boolean.air_aq_downstairs_active': {state: 'on'},
+      'input_boolean.air_aq_upstairs_active': {state: 'on'},
+    };
+    const render = (co = false) => status(mode, states, {hi_co_active: co, hi_air_sources: {alerts: []}});
+    assert.match(render(), />AQ<.*>AQ Downstairs<.*>AQ Upstairs</s);
+    assert.match(render(true), />CO EMERGENCY</);
+    assert.doesNotMatch(render(true), />AQ /);
+    for (const state of ['normal', 'alert', 'co_emergency', 'global_gate', 'disabled', 'unavailable']) {
+      mode.state = state;
+      assert.doesNotMatch(render(), />AQ /, state);
+    }
+    mode.state = 'air_quality';
+    states['input_boolean.air_aq_downstairs_active'].state = 'off';
+    assert.match(render(), />AQ Upstairs</);
+    assert.doesNotMatch(render(), />AQ Downstairs</);
+    delete states['input_boolean.air_aq_upstairs_active'];
+    assert.match(render(), />AQ</);
+    assert.doesNotMatch(render(), />AQ /);
+  });
   for (const kind of ['condensation', 'mould']) {
     test(`${file}: ${kind} reads live severity independently of the room label`, () => {
       const room = 'sensor.worst_room_' + kind;

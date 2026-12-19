@@ -669,6 +669,11 @@ _MAINTENANCE = ("replace_filter", "refill", "clean", "battery_low")
 _SETUP_NOTICES = {"mapping_invalid", "mapping_conflict", "unsupported"}
 
 
+def _diagnostic_review(count, *, setup=False):
+    source = "One diagnostic source needs" if count == 1 else f"{count} diagnostic sources need"
+    return source + (" a monitoring setup review." if setup else " review.")
+
+
 def _output_notices(d, attention, detail):
     """Only fixed meanings from verified Output Status. Never repeat device or source labels."""
     maintenance = {k: d["reports"][k] for k in _MAINTENANCE if k in d["reports"]}
@@ -696,9 +701,7 @@ def _output_notices(d, attention, detail):
         # Absence of a published notice is narrower than an all-clear.
         lines.append("HI has no maintenance notices in this report.")
     if count := d["review_count"]:
-        review = "a monitoring setup review" if count == d["setup_count"] else "review"
-        source = "One diagnostic source needs" if count == 1 else f"{count} diagnostic sources need"
-        lines.append(f"{source} {review}.")
+        lines.append(_diagnostic_review(count, setup=count == d["setup_count"]))
     return lines, facts
 
 
@@ -864,6 +867,8 @@ def reporting_count(reply):
     for key in _MAINTENANCE:
         if key in facts.get("maintenance", {}):
             caveat.append(SEMANTICS[key][0] + ".")
+    if count := facts.get("review_count"):
+        caveat.append(_diagnostic_review(count))
     notice = " ".join(caveat)
     return replace(
         reply, answer=" ".join(filter(None, (number, notice))),

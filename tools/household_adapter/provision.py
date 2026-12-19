@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import argparse
 import os
+import tempfile
+from contextlib import suppress
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -15,12 +17,13 @@ from hi_household_adapter.transport import MAX_CLIENTS, local
 
 
 def provision(destination: Path, address: str, count: int):
+    if destination.exists() or destination.is_symlink():
+        raise FileExistsError("Choose a new private directory.")
     if any((parent / ".git").exists() for parent in destination.resolve().parents):
         raise ValueError("Choose a private directory outside version control.")
     ip = local(address)
     if not 1 <= count <= MAX_CLIENTS:
         raise ValueError("Choose between one and twelve devices.")
-    destination.mkdir(mode=0o700)
     now = datetime.now(UTC)
 
     def issue(label, issuer=None, server=False):
@@ -63,12 +66,13 @@ def provision(destination: Path, address: str, count: int):
 
     def write(path, raw):
         with os.fdopen(os.open(path, os.O_WRONLY | os.O_EXCL | os.O_CREAT, 0o600), "wb") as stream:
-            stream.write(raw)
+            if stream.write(raw) != len(raw):
+                raise OSError("Incomplete kit file")
 
     ca = issue("HI dedicated device CA")
 
     def bundle(folder, role):
-        d = destination / folder
+        d = staging / folder
         d.mkdir(mode=0o700)
         cert, key = issue(folder, ca, role == "server")
         write(d / "ca.pem", ca[0].public_bytes(serialization.Encoding.PEM))
@@ -83,11 +87,24 @@ def provision(destination: Path, address: str, count: int):
         )
         return cert.fingerprint(hashes.SHA256()).hex()
 
-    bundle("hi_household_adapter", "server")
-    pins = {f"device-{n}": bundle(f"device-{n}", "device") for n in range(1, count + 1)}
-    write(
-        destination / "hi_household_adapter" / "devices.txt", ("\n".join(pins.values()) + "\n").encode()
-    )
+    with tempfile.TemporaryDirectory(dir=destination.parent, prefix=".hi-kit-") as private:
+        staging = Path(private) / "kit"
+        staging.mkdir(mode=0o700)
+        bundle("hi_household_adapter", "server")
+        pins = {f"device-{n}": bundle(f"device-{n}", "device") for n in range(1, count + 1)}
+        write(staging / "hi_household_adapter" / "devices.txt", ("\n".join(pins.values()) + "\n").encode())
+        if os.name == "nt":
+            staging.rename(destination)  # Windows refuses an existing destination.
+        else:
+            # POSIX rename can replace an empty directory. Reserve this name
+            # exclusively only after every staged file has closed successfully.
+            destination.mkdir(mode=0o700)
+            try:
+                staging.rename(destination)
+            except BaseException:
+                with suppress(OSError):
+                    destination.rmdir()
+                raise
     return pins  # The signing key never leaves this process.
 
 

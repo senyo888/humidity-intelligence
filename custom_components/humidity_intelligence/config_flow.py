@@ -430,6 +430,7 @@ class HumidityIntelligenceConfigFlow(VentilationGuidanceEditor, VocIndexEditor, 
         self._data: Dict[str, Any] = {}
         self._telemetry: List[Dict[str, Any]] = []
         self._trend_inventory = None
+        self._trend_sources_explicit = False
         self._zones: Dict[str, Dict[str, Any]] = {}
         self._humidifiers: Dict[str, Dict[str, Any]] = {}
         self._aq: Dict[str, Dict[str, Any]] = {}
@@ -979,6 +980,7 @@ class HumidityIntelligenceConfigFlow(VentilationGuidanceEditor, VocIndexEditor, 
         temp_entities = self._temperature_entities()
         if not temp_entities:
             self._trend_inventory = None
+            self._trend_sources_explicit = False
             self._data["slope"] = {
                 "mode": SLOPE_MODE_NONE,
                 "source_entities": [],
@@ -995,10 +997,12 @@ class HumidityIntelligenceConfigFlow(VentilationGuidanceEditor, VocIndexEditor, 
         }
         saved = self._data["slope"] if self._trend_inventory is not None else {}
         changed = self._trend_inventory is not None and self._trend_inventory != inventory
-        sources = saved.get("source_entities") or temp_entities
+        # Keep automatic selection empty in the form. An explicit selection
+        # can match today's entire inventory and still be a fixed override.
+        sources = saved["source_entities"] if self._trend_sources_explicit else []
         if changed:
             removed = self._trend_inventory.keys() - inventory.keys()
-            sources = [source for source in sources if source not in removed] or temp_entities
+            sources = [source for source in sources if source not in removed]
         provided = [] if changed else saved.get("provided_sensors", [])
         review = changed and saved.get("mode") == SLOPE_MODE_PROVIDED
         chips = saved.get(CONF_SHOW_TEMPERATURE_CHIPS, DEFAULT_SHOW_TEMPERATURE_CHIPS)
@@ -1009,7 +1013,8 @@ class HumidityIntelligenceConfigFlow(VentilationGuidanceEditor, VocIndexEditor, 
             user_input = _flatten_advanced_section_input(user_input)
 
             mode = user_input["slope_mode"]
-            slope_sources = _sanitize_entity_ids(user_input.get("slope_sources", sources) or temp_entities)
+            selected_sources = user_input.get("slope_sources", sources)
+            slope_sources = _sanitize_entity_ids(selected_sources or temp_entities)
             provided_sensors = user_input.get("slope_sensors", provided)
             show_temperature_chips = bool(user_input.get(CONF_SHOW_TEMPERATURE_CHIPS, chips))
             if mode == SLOPE_MODE_CALCULATED and not slope_sources:
@@ -1041,6 +1046,7 @@ class HumidityIntelligenceConfigFlow(VentilationGuidanceEditor, VocIndexEditor, 
                     slope_data["bindings"] = bindings
                 self._data["slope"] = slope_data
                 self._trend_inventory = inventory
+                self._trend_sources_explicit = bool(selected_sources) and mode != SLOPE_MODE_NONE
                 return await self.async_step_zones()
 
         slope_default = lambda field, default: _form_input_default(user_input, field, default)
@@ -1081,7 +1087,8 @@ class HumidityIntelligenceConfigFlow(VentilationGuidanceEditor, VocIndexEditor, 
             errors=errors,
             description_placeholders={"advanced_note": (
                 "Temperature sensors or their room assignments changed. Review the sources and select "
-                "the corresponding trend sensors again." if review else ADVANCED_DEFAULTS_NOTE
+                "the corresponding trend sensors again." if review else
+                "Leave temperature sources blank to use all configured temperature sensors."
             )},
         )
 
@@ -1831,6 +1838,7 @@ class HumidityIntelligenceOptionsFlow(VentilationGuidanceEditor, VocIndexEditor,
         self._initial_options = dict(entry.options or {})
         self._options = deepcopy(self._initial_options)
         self._submitted_access = set()
+        self._displayed_room_choices = None
         self._legacy_trends = None
         self._pending_telemetry_index: Optional[int] = None
         self._pending_zone_key: Optional[str] = None
@@ -2035,23 +2043,36 @@ class HumidityIntelligenceOptionsFlow(VentilationGuidanceEditor, VocIndexEditor,
         runtime = self.hass.data.get(DOMAIN, {}).get(self._entry.entry_id, {})
         publication = runtime.get("guidance_publication")
         rows = publication[1].attributes.get("rooms", ()) if publication and publication[1] else ()
-        fields = {}
-        for channel in ROOM_OPTIONS:
-            choices = room_choices(rows, channel)
-            saved = self._options.get(channel, [])
-            if user_input is not None:
-                selected = user_input.get(channel, [])
+        roster = {channel: room_choices(rows, channel) for channel in ROOM_OPTIONS} if rows else {}
+        withdraw = "remove_saved_names"
+        if user_input is not None:
+            # Routine refreshes and reordered rows keep the same choices.
+            # A changed roster needs review before replacing any selection.
+            if self._displayed_room_choices != roster:
+                return self.async_abort(reason="answer_access_changed")
+            for channel, choices in roster.items():
+                if channel not in user_input:
+                    continue
+                selected = user_input[channel]
+                # Unshareable labels must never appear, even to revoke prior grants.
+                if not choices and not (self._options.get(channel) and selected == [withdraw]):
+                    continue
                 self._submitted_access.add(channel)
                 self._options[channel] = [key for key in choices if key in selected]
-            elif choices:
+            return await self.async_step_init()
+
+        self._displayed_room_choices = roster
+        fields = {}
+        for channel, choices in roster.items():
+            saved = self._options.get(channel, [])
+            if choices or saved:
                 fields[vol.Optional(channel, default=[key for key in choices if key in saved])] = (
                     selector.SelectSelector(selector.SelectSelectorConfig(
-                        options=[{"value": key, "label": label} for key, label in choices.items()],
+                        options=[{"value": key, "label": label} for key, label in choices.items()]
+                        or [{"value": withdraw, "label": "Remove saved room names for this destination"}],
                         multiple=True, mode=selector.SelectSelectorMode.LIST,
                     ))
                 )
-        if user_input is not None:
-            return await self.async_step_init()
         return self.async_show_form(step_id="options_answer_rooms", data_schema=vol.Schema(fields))
 
     async def async_step_options_assist(self, user_input=None):
@@ -3811,7 +3832,7 @@ class HumidityIntelligenceOptionsFlow(VentilationGuidanceEditor, VocIndexEditor,
                 self._options.pop(key, None)
         # A grant-only save overlays the latest settings, even when another editor
         # changed controls while this form was open. Never replay an old threshold.
-        if self._submitted_access:
+        if self._submitted_access or self._displayed_room_choices is not None:
             def controls(values):
                 return {k: v for k, v in values.items() if k not in ANSWER_OPTION_KEYS}
 

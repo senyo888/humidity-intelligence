@@ -3,6 +3,7 @@
 import asyncio
 import contextlib
 import json
+import os
 import shutil
 import socket
 import sys
@@ -102,7 +103,60 @@ async def run(d):
         assert not (unsafe / "keys").exists()
     else:
         raise AssertionError("Provisioning wrote into a checkout")
+    # A buffered write can report its first failure on close.
+    before = set(Path(d).iterdir())
+    fdopen = os.fdopen
+    closed = 0
+
+    @contextlib.contextmanager
+    def fail_on_close(*args, **kwargs):
+        nonlocal closed
+        with fdopen(*args, **kwargs) as stream:
+            yield stream
+        closed += 1
+        if closed == 5:
+            raise OSError("Synthetic close failure")
+
+    with patch.object(os, "fdopen", fail_on_close):
+        try:
+            provision(bundle, ADDRESS, 2)
+        except OSError:
+            assert closed == 5 and set(Path(d).iterdir()) == before
+        else:
+            raise AssertionError("Incomplete kit published")
+
+    raced = Path(d) / "raced"
+
+    @contextlib.contextmanager
+    def competing_destination(*args, **kwargs):
+        with fdopen(*args, **kwargs) as stream:
+            yield stream
+        raced.mkdir(exist_ok=True)
+
+    with patch.object(os, "fdopen", competing_destination):
+        try:
+            provision(raced, ADDRESS, 1)
+        except FileExistsError:
+            assert not any(raced.iterdir()) and set(Path(d).iterdir()) == before | {raced}
+        else:
+            raise AssertionError("Replaced an empty directory created during provisioning")
+    before.add(raced)
+    with patch.object(Path, "rename", side_effect=OSError("Synthetic publish failure")):
+        try:
+            provision(bundle, ADDRESS, 1)
+        except OSError:
+            assert set(Path(d).iterdir()) == before
+        else:
+            raise AssertionError("Expected publication failure")
+
     pins = provision(bundle, ADDRESS, 2)
+    try:
+        provision(bundle, ADDRESS, 1)
+    except FileExistsError:
+        assert set(Path(d).iterdir()) == before | {bundle}
+    else:
+        raise AssertionError("Existing device kit replaced")
+    print("PASS failed provisioning cleanup, same-path retry and existing kit protection")
     bundle.joinpath(ADAPTER).rename(Path(d) / ADAPTER)
     pin_list = Path(d) / ADAPTER / "devices.txt"
     h = core.HomeAssistant(d)
@@ -205,7 +259,7 @@ async def run(d):
         engine = rt["automation_engine"]
         assert get_household(h, hi.entry_id) is None
 
-        async def choose(pin=None, enabled=True):
+        async def choose(pin=None, enabled=True, before_save=None):
             manager = h.config_entries.options
             start = await manager.async_init(hi.entry_id)
             assert "options_household" in start["menu_options"]
@@ -224,6 +278,8 @@ async def run(d):
                 req["household_connections"] = hits
             menu = await manager.async_configure(fid, req)
             assert "options_done" in menu["menu_options"]
+            if before_save:
+                before_save()
             saved = await manager.async_configure(fid, {"next_step_id": "options_done"})
             assert saved["type"] == "create_entry"
             await h.async_block_till_done()
@@ -306,14 +362,32 @@ async def run(d):
         assert not host.connections()
         # The five minute offer boundary applies even if a selection arrives during a read.
         from custom_components.hi_household_adapter import transport
+        from custom_components.humidity_intelligence import household
 
-        with patch.object(transport, "monotonic", return_value=0) as clock:
+        with (
+            patch.object(transport, "monotonic", return_value=0) as clock,
+            patch.object(household, "monotonic", clock),
+        ):
+            early = await connect()
+            assert await early.discover() == asdict(DENIED)
+            clock.return_value = transport.OFFER_TIMEOUT - 1
+            await choose(pins["device-1"])
+            clock.return_value = transport.OFFER_TIMEOUT + 1
+            assert (await early.discover())["tools"] == list(TOOLS)
+            await early.close()
+
+            clock.return_value = 0
             late = await connect()
             assert await late.discover() == asdict(DENIED)
-            clock.return_value = transport.OFFER_TIMEOUT
-            await choose(pins["device-1"])
+
+            def expire():
+                clock.return_value = transport.OFFER_TIMEOUT
+
+            await choose(pins["device-1"], before_save=expire)
+            assert not host.connections()
             await rejected(late)
         assert not host.connections()
+        print("PASS approval before expiry retained, selection saved at expiry rejected")
         # An interrupted read cannot supply its answer to the next question.
         waiting = await connect()
         blocked = asyncio.Event()

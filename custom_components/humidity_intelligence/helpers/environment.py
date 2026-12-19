@@ -216,18 +216,22 @@ def _risk(reader, user, query, state, snapshot, now, links, target, comparison=N
         if value not in _LEVELS:
             incomplete = True
             continue
+        # Never substitute a tied room for the published source or turn
+        # partial coverage into a household all-clear.
+        required = bool(room) or metrics.name == source.state or _LEVELS[state.state] == "low"
         try:
             stamps = _inputs(reader, sources, now, links, pair=True)
         except _Stale:
-            # Never substitute a tied room for the actual published source,
-            # or turn partial coverage into a household all-clear.
-            if room or metrics.name == source.state or _LEVELS[state.state] == "low":
+            if required:
                 raise
             incomplete = stale = True
             continue
-        if room and comparison is not None:
-            comparison.append((metrics, stamps))
-        if max(stamps) - min(stamps) > MAX_SPREAD or not 0 < metrics.humidity <= 100:
+        if max(stamps) - min(stamps) > MAX_SPREAD:
+            if required:
+                return BADGE_UNAVAILABLE
+            incomplete = True
+            continue
+        if not 0 < metrics.humidity <= 100:
             return BADGE_UNAVAILABLE
         if not math.isfinite(metrics.temperature) or not math.isfinite(metrics.spread):
             return BADGE_UNAVAILABLE
@@ -248,6 +252,8 @@ def _risk(reader, user, query, state, snapshot, now, links, target, comparison=N
         text += f" Humidity is {_BANDS[row.humidity_band]}."
         if factors["near_dew_point"]:
             text += " Air temperature is close to the dew point."
+        if comparison is not None:
+            comparison.append((row, stamps))
     if risk != "low":
         text += (" Check for persistent dampness and compare the room’s airing advice." if kind == "mould"
                  else " Check cold windows and surfaces for moisture.")
@@ -291,6 +297,12 @@ def _one(reader, user, query, links, now, target, comparison=None):
         _fresh(average, now)
         rh = float(average.state)
         if not 0 <= rh <= 100 or rh != state.attributes.get("humidity") or average.attributes.get("unit_of_measurement") != "%":
+            return BADGE_UNAVAILABLE
+        profile = resolve_target_profile({**reader.entry.data, **reader.entry.options})
+        if (state.attributes.get("profile") != profile.key
+                or state.attributes.get("target_low") != profile.low
+                or state.attributes.get("target_high") != profile.high
+                or state.attributes.get("high_risk") != profile.high_risk):
             return BADGE_UNAVAILABLE
         band = _BANDS[state.state]
         return Summary("answered", kind, f"House humidity is {rh:g}% RH, {band}.",

@@ -507,7 +507,7 @@ def explain_dashboard(question="", *, selected=None, layout=None, revision=None)
         return {"status": "refused", "answer": "I can explain dashboard controls. I cannot operate them."}
     if revision is not None and (layout == "standalone" or revision not in COMPATIBLE_GUIDES):
         return {"status": "unsupported_revision",
-                "answer": "I can describe revisions 68 through 72 of the full cards. I can’t verify that card revision."}
+                "answer": f"I can describe revisions 68 through {GUIDE_REVISION} of the full cards. I can’t verify that card revision."}
     # A request for “your reason” is not a selection of the Reason strip.
     # Assist can resolve it against its own conversation. Stateless callers
     # must supply the intended subject explicitly.
@@ -701,7 +701,11 @@ def explain_dashboard(question="", *, selected=None, layout=None, revision=None)
             response.update(status="denied", basis="live_access_required", live_question=topic.live)
             if subject == "stability" and count_focus(query) == "score_count":
                 response["sample_count"] = (
-                    "collected" if re.search(r"\b(?:collected|got|have so far)\b", question_words(query))
+                    "collected" if re.search(
+                        r"\b(?:collected|got|have so far|(?:do|does) "
+                        r"(?:we|i|you|hi|humidity intelligence|(?:\w+ ){0,2}score) (?:still )?have)\b",
+                        question_words(query),
+                    )
                     else "remaining"
                 )
             colour = re.search(r"\b" + _COLOURS + r"\b", words)

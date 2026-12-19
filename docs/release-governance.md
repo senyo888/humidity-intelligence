@@ -40,6 +40,12 @@ House review must assess these authority boundaries as well as internal consiste
 
 ## Canonical Version Model
 
+- `2.3.0` is prepared for release and unpublished. **UI revision advanced** against `2.3.0-rc.2`. Mobile and Tablet advance from 71 to 73, superseding the unpublished revision 72. Refresh the mappings and replace both full layouts. Stamp schema 1 and generator contract 1 remain compatible because the stamp format and interpretation are unchanged. The standalone card is unchanged. [Upgrade and rollback](releases/v2.3.0.md).
+
+### Previous UI decisions
+
+The first entry below records the superseded revision 72 build. Use revision 73 for new v2.3.0 exports.
+
 - `2.3.0` is prepared for release and unpublished. **UI revision advanced** against `2.3.0-rc.2`. Mobile and Tablet advance from 71 to 72. Refresh the mappings and replace both full layouts. Stamp schema 1 and generator contract 1 are unchanged because the stamp format and interpretation are unchanged. Standalone unchanged. [Upgrade and rollback](releases/v2.3.0.md).
 - `2.3.0-rc.2` is an unpublished candidate. **UI unchanged and compatible** against `2.3.0-rc.1`. Mobile and Tablet retain revision 71, stamp schema 1 and generator contract 1. Standalone unchanged. See the [current upgrade and rollback guide](releases/v2.3.0.md).
 - `2.3.0-rc.1` is an unpublished candidate. **UI unchanged and compatible** against `2.3.0-beta.23`. Mobile and Tablet retain revision 71, stamp schema 1 and generator contract 1. Standalone unchanged. See the [current upgrade and rollback guide](releases/v2.3.0.md).

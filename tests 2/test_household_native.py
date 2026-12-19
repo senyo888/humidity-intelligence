@@ -203,7 +203,7 @@ class HouseholdFixture(fixtures.NativeFixture):
         return self.auth.async_create_access_token(refresh)
 
     def publish_house(self, inside, outside, age=1, gate=None, opened=False, paused=False,
-                      *, representative=True):
+                      *, representative=True, temperature_target=True):
         # Fixture setup only. No state writes occur in the adapter.
         paused = paused or gate == "user_paused"
         if paused != self.entry.data.get(AIRING_ADVICE_PAUSED, False):
@@ -282,7 +282,7 @@ class HouseholdFixture(fixtures.NativeFixture):
             sample,
             now,
             profile=NS(low=40, high=55, label="Private"),
-            temperature_band=[19, 24],
+            temperature_band=[19, 24] if temperature_target else None,
             gate=gate,
             response_samples=samples,
             room_openings={"0": contacts},
@@ -368,6 +368,15 @@ class Household(HouseholdFixture):
             if expected.startswith("help"):
                 assert "air quality" in answer["answer"] and "rain" in answer["answer"]
             self.assert_private(answer)
+
+    async def test_missing_temperature_target_keeps_qualified_comparison(self):
+        self.publish_house([(18, 65)], (4, 65), temperature_target=False)
+        answer = self.host.ask(self.shared, question=QUESTIONS[TOPIC])
+        assert answer.reason == "uncertain"
+        assert "temperature target" in answer.answer
+        comparison, = answer.facts["comparisons"]
+        assert comparison["advice"] == "uncertain"
+        assert "temperature target" in comparison["explanation"]
 
     async def test_hot_outdoor_hold_preserves_saturation_caution(self):
         published = self.publish_house([(27, 24)], (35, 92))
@@ -1020,7 +1029,7 @@ class Household(HouseholdFixture):
                 expected = self.ask(route, topic)
                 assert expected.reason != "insufficient"
                 for text in ("Bella, " + phrase, phrase[:-1] + " right now?"):
-                    for revision in (68, 69, 70, 71):
+                    for revision in (68, 69, 70, 71, 72, 73):
                         assert self.host.ask(route, question=text, layout="v2_tablet", revision=revision) == expected
             assert self.host.ask(route, question="Why is the fan on now?") == self.ask(route, CONTROL)
             assert (
@@ -1182,3 +1191,34 @@ class Household(HouseholdFixture):
             assert caution in guide["answer"] and "rain" in guide["answer"]
             red = (await self.call(DASHBOARD, selected="logo", question="Why is it red?")).data
             assert red["status"] == "unavailable" and "towards target" not in red["answer"]
+
+    async def test_direct_idle_offer_expires_without_a_first_request(self):
+        hr, hw, cr, _ = await self.link(2)
+        self.host.offer_timeout = 0.05
+        before = self.host.connections()
+        await asyncio.wait_for(self.host.async_serve(self.server, hr, hw, local_only=True), 1)
+        assert await asyncio.wait_for(cr.read(1), 1) == b""
+        assert self.host.connections() == before
+        assert self.host.discover(self.shared) and self.host.discover(self.person)
+
+    async def test_direct_stream_approved_while_idle_survives_the_offer_deadline(self):
+        hr, hw, cr, cw = await self.link(2)
+        self.host.offer_timeout = 0.1
+        with patch.object(native, "monotonic", return_value=0) as clock:
+            work = asyncio.create_task(self.host.async_serve(self.server, hr, hw, local_only=True))
+            try:
+                await asyncio.sleep(0)
+                choices = list(self.host.connections())
+                assert len(choices) == 2
+                await self.configure(choices=choices)
+                clock.return_value = 1
+                await asyncio.sleep(0.15)
+                cw.write(b'{"list":true}\n')
+                await cw.drain()
+                assert json.loads(await asyncio.wait_for(cr.readline(), 1))["tools"] == list(native.TOOLS)
+                await self.configure(choices=[self.shared.choice])
+                await asyncio.wait_for(work, 1)
+                assert not await cr.read(1)
+            finally:
+                work.cancel()
+                await asyncio.gather(work, return_exceptions=True)

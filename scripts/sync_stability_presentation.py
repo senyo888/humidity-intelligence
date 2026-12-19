@@ -34,22 +34,26 @@ def main():
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
     sources = {marker: path.read_text() for marker, path in SOURCES.items()}
-    stale = []
+    stale = {}
     for name in TARGETS:
         path = ROOT / name
         original = path.read_text()
 
+        for marker in sources:
+            if any(original.count(f"// {marker}:{edge}") != 1 for edge in ("START", "END")):
+                raise SystemExit(f"{name}: expected one {marker} marker pair")
         updated = original
         for marker, source in sources.items():
             updated, count = replace_helper(updated, marker, source)
             if count != 1:
                 raise SystemExit(f"{name}: expected one {marker} helper, found {count}")
         if updated != original:
-            stale.append(name)
-            if not args.check:
-                path.write_text(updated)
+            stale[name] = updated
     if args.check and stale:
         raise SystemExit("Outdated Stability helper embeds: " + ", ".join(stale))
+    if not args.check:
+        for name, updated in stale.items():
+            (ROOT / name).write_text(updated)
     print("Stability helper embeds verified." if args.check else f"Updated {len(stale)} cards.")
 
 

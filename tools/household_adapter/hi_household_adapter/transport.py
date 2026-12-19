@@ -189,7 +189,8 @@ class Listener:
             route = host.offer(self.entry, writer, local_only=True)
             if not route:
                 return
-            deadline = monotonic() + OFFER_TIMEOUT
+            offer_timeout = getattr(host, "offer_timeout", None)
+            deadline = monotonic() + (offer_timeout if offer_timeout is not None else OFFER_TIMEOUT)
             approved = False
             while not self.closed:
                 try:
@@ -207,11 +208,14 @@ class Listener:
                     or self.get_host() is not host
                 ):
                     return
-                if not approved and monotonic() >= deadline:
+                expired = not approved and monotonic() >= deadline
+                # Older HI hosts cannot distinguish an on-time grant from a
+                # late one. Keep their original conservative cutoff.
+                if expired and offer_timeout is None:
                     return
                 if host.discover(route):
                     approved = True
-                elif approved:
+                elif approved or expired:
                     return
                 if line is None:
                     continue

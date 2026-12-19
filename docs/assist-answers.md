@@ -225,9 +225,15 @@ be named together. A verified filtration role can also be shared with a
 permitted reader of the decision and selected outputs. Raw readings,
 opening positions and identifiers stay out of the explanation.
 
-A renamed room may need a fresh selection. Saving replaces all three lists,
-including names absent from the current list. Clear the selections and
-save to withdraw them. Existing chat history may still contain earlier replies.
+A renamed room may need a fresh selection. Saving a list of room names
+replaces the previous list for that destination. Clear its selections to
+withdraw access. If no names qualify, tick **Remove saved room names for
+this destination** instead. Choose **Save changes** to confirm.
+
+If guidance is unavailable, no destinations appear and saved access stays
+in place. Reopen the form when guidance returns. If the choices change
+while you edit, HI asks you to review them again. Existing chat history
+may still contain earlier replies.
 
 ## When HI cannot advise on windows
 

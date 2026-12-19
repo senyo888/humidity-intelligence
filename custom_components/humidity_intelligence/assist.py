@@ -817,6 +817,29 @@ def _grounded_panel_draft(draft, facts, required):
     return False
 
 
+def _grounded_report_count(draft, facts, required):
+    """Accept only an affirmative count followed by the exact, separate notices."""
+    if required != facts.get("notice", "") or (required and not draft.endswith(" " + required)):
+        return False
+    counts = facts.get("report_counts")
+    if not isinstance(counts, dict):
+        return False
+    total = counts.get("mapped")
+    if type(total) is not int or total < 1 or counts.get("reporting") != total or counts.get("awaiting") != 0:
+        return False
+    # Diagnostic source counts belong to the notice, never to the output total.
+    lead = draft.removesuffix(required).strip().removesuffix(".").casefold()
+    if total == 1:
+        subject = r"1 (?:mapped )?output"
+        predicate = r"(?:is reporting|has reported)"
+    else:
+        subject = rf"(?:all {total}|{total} (?:out )?of {total})(?: (?:mapped )?outputs)?"
+        predicate = r"(?:are reporting|have reported)"
+    return bool(re.fullmatch(
+        rf"{subject} {predicate}|hi has (?:linked )?readings (?:for|from) {subject}", lead
+    ))
+
+
 async def async_render_answer(result: llm.ToolResult, explain=None) -> str:
     """Return one final text for a client holding this turn's trusted HI result.
 
@@ -861,20 +884,8 @@ async def async_render_answer(result: llm.ToolResult, explain=None) -> str:
     if (facts.get("family") in {"monitoring", "moisture_alert", "hold"} and facts.get("focus") in PANEL_FOCUS
             and not _grounded_panel_draft(draft, facts, required)):
         return answer
-    if facts.get("focus") == "report_count":
-        if any(draft.count(part) != 1 for part in re.split(r"(?<=\.) +", required) if part):
-            return answer
-        if re.search(
-            r"(?:n['’]t|\b(?:missing|offline|online|healthy|working|faulty|unhealthy|broken|not|failed|never))\b",
-            draft, re.I,
-        ):
-            return answer
-        total = str(facts["report_counts"]["mapped"])
-        digits = re.findall(r"[-+]?\d+(?:\.\d+)?", draft)
-        if digits != [total, total] and digits != [total]:
-            return answer
-        if len(digits) == 1 and total != "1" and not re.search(rf"\ball {total}\b", draft, re.I):
-            return answer
+    if facts.get("focus") == "report_count" and not _grounded_report_count(draft.strip(), facts, required):
+        return answer
     if (progress or "display_score" in facts or "badges" in facts
             or data.get("reason") in {"humidity", "drift", "environment", "zone_demand"}):
         # Compare digits in the complete fallback, including any timing and
