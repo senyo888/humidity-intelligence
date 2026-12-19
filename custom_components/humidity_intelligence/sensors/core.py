@@ -176,6 +176,7 @@ class _CoreComputations:
         self.room_labels: Dict[str, str] = {}
         self.levels: Dict[str, Dict[str, List[str]]] = {}
         self._ambiguous_risk_rooms: set[str] = set()
+        self._split_risk_rooms: set[str] = set()
         self._zone_duplicate_signature: Tuple[str, ...] = tuple()
         self._index()
 
@@ -183,6 +184,7 @@ class _CoreComputations:
         # The general room index keeps its existing last-row semantics. Only
         # risk evidence requires an unambiguous, same-level pair.
         risk_locations = {}
+        risk_channels = {}
         for item in self.telemetry:
             entity_id = item.get("entity_id")
             room = item.get("room") or ""
@@ -192,7 +194,11 @@ class _CoreComputations:
             if room:
                 if stype in ("temperature", "humidity"):
                     name = str(room).strip().casefold()
-                    location = (room, str(level or "").strip().casefold())
+                    level_key = str(level or "").strip().casefold()
+                    location = (room, level_key)
+                    channels, labels = risk_channels.setdefault((name, level_key), (set(), set()))
+                    channels.add(stype)
+                    labels.add(room)
                     first = risk_locations.setdefault(name, location)
                     if (first != location or stype in self.rooms.get(room, {})
                             or not name or not entity_id):
@@ -205,6 +211,12 @@ class _CoreComputations:
                         self.room_labels[room] = room
             if level:
                 self.levels.setdefault(level, {}).setdefault(stype, []).append(entity_id)
+
+        # A split spelling still configures a pair. Keep its coverage gap
+        # without combining readings from the ambiguous labels.
+        for channels, labels in risk_channels.values():
+            if len(channels) == 2 and len(labels) > 1:
+                self._split_risk_rooms.update(labels)
 
     def build_sensors(self) -> List[SensorEntity]:
         entry_id = self.entry.entry_id
@@ -991,7 +1003,7 @@ class _CoreComputations:
                 name=self.room_labels.get(room, room),
                 humidity=rh,
                 temperature=temp,
-                paired="humidity" in sensors and "temperature" in sensors,
+                paired=room in self._split_risk_rooms or ("humidity" in sensors and "temperature" in sensors),
                 dew_point=dp,
                 spread=spread,
                 condensation_risk=cond,

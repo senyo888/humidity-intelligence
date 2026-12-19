@@ -184,9 +184,12 @@ def dew_point(temp_c: float, rh: float) -> Optional[float]:
         return None
     a = 17.62
     b = 243.12
-    if temp_c == -b or rh / 100.0 == 0:
+    if temp_c == -b:
         return None
-    gamma = (a * temp_c / (b + temp_c)) + math.log(rh / 100.0)
+    # Keep ordinary threshold comparisons unchanged when the ratio is representable.
+    ratio = rh / 100.0
+    log_ratio = math.log(ratio) if ratio else math.log(rh) - math.log(100.0)
+    gamma = (a * temp_c / (b + temp_c)) + log_ratio
     if not math.isfinite(gamma) or gamma == a:
         return None
     result = (b * gamma) / (a - gamma)

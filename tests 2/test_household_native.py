@@ -369,6 +369,31 @@ class Household(HouseholdFixture):
                 assert "air quality" in answer["answer"] and "rain" in answer["answer"]
             self.assert_private(answer)
 
+    async def test_conditional_without_temperature_band_keeps_precautions(self):
+        published = self.publish_house([(21, 65)], (21, 40), temperature_target=False)
+        assert published["rooms"][0]["status"] == "conditional"
+        reply = self.ask(self.shared)
+        assert reply.status == "answered" and "rain" in reply.answer
+        assert "temperature target" not in reply.answer
+        dashboard = await self.call(DASHBOARD, selected="logo", question="Why now?")
+        assert dashboard.data["answer"] == reply.answer
+        mcp = (await self.call(TOPIC)).data
+        assert mcp["window_details"]["comparisons"][0]["advice"] == "conditional"
+
+    async def test_colour_sample_question_reports_progress_without_assuming_colour(self):
+        self.score([40])
+        p = self.runtime["stability_published"]
+        p.update(availability="insufficient_coverage", movement={"status": "unavailable"},
+                 score={"display_score": None, "suppression_reason": "coverage_below_threshold"},
+                 window={"valid_samples": 301, "minimum_valid_samples": 303})
+        p.pop("reading", None)
+        self.set("diagnostics", "ok", stability_score=p)
+        for route in (self.shared, self.person):
+            reply = self.host.ask(route, question="How many samples are left for the amber Stability Score?")
+            assert reply.status == "unavailable" and "verify the colour" in reply.answer
+            assert "2 more valid samples" in reply.answer
+            assert self.host.discover(route)
+
     async def test_missing_temperature_target_keeps_qualified_comparison(self):
         self.publish_house([(18, 65)], (4, 65), temperature_target=False)
         answer = self.host.ask(self.shared, question=QUESTIONS[TOPIC])
@@ -1029,7 +1054,7 @@ class Household(HouseholdFixture):
                 expected = self.ask(route, topic)
                 assert expected.reason != "insufficient"
                 for text in ("Bella, " + phrase, phrase[:-1] + " right now?"):
-                    for revision in (68, 69, 70, 71, 72, 73):
+                    for revision in (68, 69, 70, 71, 72, 73, 74):
                         assert self.host.ask(route, question=text, layout="v2_tablet", revision=revision) == expected
             assert self.host.ask(route, question="Why is the fan on now?") == self.ask(route, CONTROL)
             assert (
@@ -1191,6 +1216,45 @@ class Household(HouseholdFixture):
             assert caution in guide["answer"] and "rain" in guide["answer"]
             red = (await self.call(DASHBOARD, selected="logo", question="Why is it red?")).data
             assert red["status"] == "unavailable" and "towards target" not in red["answer"]
+
+    async def test_approval_save_time_precedes_listener_and_offer_expiry(self):
+        with patch.object(native, "monotonic", return_value=0) as clock:
+            _, writer, *_ = await self.link(2)
+            offer = self.host.offer(self.server, writer, local_only=True)
+            flow = fixtures.flow.HumidityIntelligenceOptionsFlow(self.entry)
+            flow.hass = self.hass
+            await flow.async_step_options_household({
+                "household_answers": True,
+                "household_connections": [self.shared.choice, offer.choice],
+            })
+            clock.return_value = offer.offer_deadline - 1
+            saved = (await flow.async_step_options_done())["data"]
+            assert not self.host.discover(offer)  # the flow result alone grants nothing
+            self.hass.config_entries.async_update_entry(self.entry, options=saved)
+            clock.return_value = offer.offer_deadline
+            # The idle timeout or a reader can run before the update listener.
+            assert self.host.discover(offer)
+            await fixtures.hi._async_options_updated(self.hass, self.entry)
+            assert self.host.discover(offer)
+            _, replacement, *_ = await self.link(2)
+            fresh = self.host.offer(self.server, replacement, local_only=True)
+            assert not self.host.discover(fresh) and not self.host.discover(offer)
+
+    async def test_final_save_after_deadline_cannot_approve_a_selected_offer(self):
+        with patch.object(native, "monotonic", return_value=0) as clock:
+            _, writer, *_ = await self.link(2)
+            offer = self.host.offer(self.server, writer, local_only=True)
+            flow = fixtures.flow.HumidityIntelligenceOptionsFlow(self.entry)
+            flow.hass = self.hass
+            await flow.async_step_options_household({
+                "household_answers": True,
+                "household_connections": [self.shared.choice, offer.choice],
+            })
+            clock.return_value = offer.offer_deadline
+            saved = (await flow.async_step_options_done())["data"]
+            self.hass.config_entries.async_update_entry(self.entry, options=saved)
+            await fixtures.hi._async_options_updated(self.hass, self.entry)
+            assert not self.host.discover(offer) and self.host.discover(self.shared)
 
     async def test_direct_idle_offer_expires_without_a_first_request(self):
         hr, hw, cr, _ = await self.link(2)

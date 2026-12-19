@@ -151,6 +151,28 @@ class Assist(AssistFixture):
             await hi._async_options_updated(self.hass, self.entry)
             reload.assert_awaited_once()
 
+    async def test_dashboard_preserves_the_published_reason_for_unavailable_movement(self):
+        self.score([40])
+        p = self.runtime["stability_published"]
+        p.pop("reading", None)
+        for reason, detail in (
+            ("current_telemetry_unavailable", "required readings"),
+            ("insufficient_consecutive_samples", "gaps"),
+            ("insufficient_balance_sources", "insufficient evidence"),
+            ("coverage_below_threshold", "15 of 303"),
+        ):
+            with self.subTest(reason=reason):
+                p.update(availability="insufficient_coverage" if reason == "coverage_below_threshold" else "suppressed",
+                         movement={"status": "unavailable"}, score={"display_score": None, "suppression_reason": reason},
+                         window={"valid_samples": 15, "minimum_valid_samples": 303})
+                self.set("diagnostics", "ok", stability_score=p)
+                q = QUESTIONS[home.MOVEMENT]
+                dashboard = (await self.call(home.DASHBOARD, question=q)).data
+                self.assertEqual(dashboard["status"], "unavailable")
+                self.assertEqual(dashboard["evidence"]["reason"], reason)
+                self.assertEqual(dashboard["answer"], self.host.ask(self.shared, question=q).answer)
+                self.assertIn(detail, dashboard["answer"])
+
     async def test_progress_rewording_and_transition_to_first_score(self):
         self.score([40])
         p = self.runtime["stability_published"]
@@ -1232,8 +1254,9 @@ class Assist(AssistFixture):
         alert = await self.question(self.first, home.TOPIC, "Why?", conversation_id=chat.conversation_id)
         assert alert["reason"] == "moisture_alert" and "Study" not in str(alert)
         self.rooms()
-        again = await self.question(self.first, home.TOPIC, "What about now?", conversation_id=chat.conversation_id)
-        assert again["facts"]["room"] == "Study" and "Kitchen" not in str(again)
+        for refresh in ("How about now, please?", "What about now, please?", "What about now?"):
+            again = await self.question(self.first, home.TOPIC, refresh, conversation_id=chat.conversation_id)
+            assert again["facts"]["room"] == "Study" and "Kitchen" not in str(again)
 
     async def test_which_rooms_could_benefit_and_why_do_not_expand_to_the_house(self):
         attrs = self.publish_house([(21, 46), (21, 65), (21, 44)], (21, 45))

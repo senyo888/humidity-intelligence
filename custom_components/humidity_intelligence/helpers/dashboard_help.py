@@ -418,7 +418,7 @@ def _live_badge(question, selected):
     ):
         return selected, None
     if q in ("what is condensation risk", "what is mould risk", "what is mold risk",
-             "what is drift", "what is humidity") and not re.search(r"\b(?:now|currently)\b", normalise(question)):
+             "what is drift", "what is humidity") and not re.search(r"\b(?:now|currently|today)\b", normalise(question)):
         return None, None
     intro = (r"(?:(?:what is|what s|whats|how is|how s|hows|how are|what about|how about|and|show me|check|"
              r"is|is there|do we have|are we at|should i worry about|should i be worried about|"
@@ -529,6 +529,11 @@ def explain_dashboard(question="", *, selected=None, layout=None, revision=None)
                 **({"device_question": request.device_question} if request.device_question else {}),
                 "answer": "I don’t have permission here to read the current result."}
     query = _query(words)
+    # A colour describes the resident's display. Keep it in the original words
+    # for the disclaimer, but allow a complete sample question about that score.
+    quantity = re.sub(rf"\b{_COLOURS} (?=stability score\b)", "", query, count=1)
+    if quantity != query and count_focus(quantity) == "score_count":
+        query = quantity
     if not selected and query in {"why ventilate", "why ventilation", "do we need ventilation", "why is it on"}:
         return _clarify("Do you mean window advice or mechanical ventilation?")
     # A conjunction inside one card label is not a switch to another topic.

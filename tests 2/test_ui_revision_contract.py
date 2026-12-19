@@ -105,10 +105,10 @@ def test_rendered_stamp_matches_backend_target_and_is_entry_scoped(monkeypatch):
         stamp = json.loads(raw)
         assert stamp == {
             "schema": 1, "entry": metadata["entry"], "layout": layout,
-            "revision": 73, "generator": 1,
+            "revision": 74, "generator": 1,
         }
         assert metadata["layouts"][layout] == {
-            "revision": 73, "generator": 1, "supersedes": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72],
+            "revision": 74, "generator": 1, "supersedes": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73],
         }
         assert STAMP not in cards[layout]
     module = sys.modules[f"{PKG}.ui.revision"]
@@ -126,7 +126,7 @@ def test_optional_guidance_export_failure_keeps_binding_and_permanently_withhold
         stamp = json.loads(failed[layout].split("[[[ return ", 1)[1].split("; ]]]", 1)[0])
         assert stamp["entry"] == binding == recovered["ui_revision"]["entry"]
         assert stamp["revision"] is None
-        assert recovered["ui_revision"]["layouts"][layout]["revision"] == 73
+        assert recovered["ui_revision"]["layouts"][layout]["revision"] == 74
 
 
 def test_failed_layout_does_not_retain_old_target(monkeypatch):
@@ -424,7 +424,13 @@ for (const panel of panels) {
 """], input=json.dumps({"panels": panels, "states": states}), text=True, check=True)
 
 
-def test_stability_sync_rejects_nested_markers_before_writing_any_target(tmp_path):
+@pytest.mark.parametrize("markers", [
+    ("P:START", "P:END", "D:START", "D:START", "D:END"),
+    ("D:START", "P:START", "P:END", "D:END"),
+    ("P:START", "D:START", "D:END", "P:END"),
+    ("P:START", "D:START", "P:END", "D:END"),
+], ids=["duplicate-start", "dialog-encloses", "presentation-encloses", "crossed"])
+def test_stability_sync_rejects_nested_markers_before_writing_any_target(tmp_path, markers):
     root = Path(__file__).resolve().parents[1]
     script = Path("scripts/sync_stability_presentation.py")
     source = Path("custom_components/humidity_intelligence/ui")
@@ -437,9 +443,10 @@ def test_stability_sync_rejects_nested_markers_before_writing_any_target(tmp_pat
     with (tmp_path / source / "stability_dialog.js").open("a") as dialog:
         dialog.write("\n// Updated helper.\n")
     last = tmp_path / cards[-1]
-    marker = "// HI-STABILITY-DIALOG:START"
-    last.write_text(last.read_text().replace(marker, marker + "\n                keepThis();\n                " + marker))
+    names = {"P": "PRESENTATION", "D": "DIALOG"}
+    last.write_text("".join(f"                // HI-STABILITY-{names[key[0]]}{key[1:]}\n" for key in markers))
     before = [(tmp_path / card).read_bytes() for card in cards]
-    run = subprocess.run([sys.executable, str(tmp_path / script)], capture_output=True, text=True)
-    assert run.returncode and "HI-STABILITY-DIALOG" in run.stderr
-    assert before == [(tmp_path / card).read_bytes() for card in cards]
+    for args in (["--check"], []):
+        run = subprocess.run([sys.executable, str(tmp_path / script), *args], capture_output=True, text=True)
+        assert run.returncode and str(cards[-1]) in run.stderr and "HI-STABILITY-DIALOG" in run.stderr
+        assert before == [(tmp_path / card).read_bytes() for card in cards]

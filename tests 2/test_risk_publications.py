@@ -140,8 +140,41 @@ def test_tie_source_follows_existing_order_without_redirecting_control(modules, 
 def test_singular_inputs_have_no_dew_point(modules):
     seasonal = modules[2]
     assert seasonal.dew_point(-243.12, 50) is None
-    assert seasonal.dew_point(20, math.nextafter(0, 1)) is None
+    assert seasonal.dew_point(20, 0) is None
     assert seasonal.dew_point(20, 100) == pytest.approx(20)
+
+
+def test_extreme_positive_humidity_retains_a_finite_dew_point(modules):
+    seasonal = modules[2]
+    smallest = math.nextafter(0, 1)
+    first = seasonal.dew_point(20, smallest)
+    second = seasonal.dew_point(20, 1e-323)
+    assert first is not None and second is not None
+    assert -243.12 < first < second < seasonal.dew_point(20, 1e-300)
+    _, items, *_ = build(modules, {"a": readings(20, smallest)})
+    for kind in ("condensation", "mould"):
+        assert items[f"worst_{kind}_risk"]._attr_native_value == "OK"
+        assert items[kind + "_danger"]._attr_is_on is False
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize(("humidity", "expected", "danger"), [
+    (50, "Unknown", None), (74, "Risk", None), (95, "Danger", True),
+])
+def test_split_room_blocks_clearance_and_keeps_other_verified_warnings(
+    modules, reverse, humidity, expected, danger
+):
+    _, _, hass, entry, _ = build(modules, {"kitchen": readings(20, 99), "hall": readings(20, humidity)})
+    rows = entry.data["telemetry"]
+    rows[0].update(room=" Kitchen ", level=" LEVEL1 ")
+    if reverse:
+        rows.reverse()
+    sensors, binary, _ = modules[1].build_entities(hass, entry)
+    items = {s._attr_unique_id.removeprefix("hi_example_"): s for s in sensors + binary}
+    for kind in ("condensation", "mould"):
+        assert items["worst_" + kind]._attr_native_value == ("Unknown" if expected == "Unknown" else "hall")
+        assert items[f"worst_{kind}_risk"]._attr_native_value == expected
+        assert items[kind + "_danger"]._attr_is_on is danger
 
 
 @pytest.mark.parametrize("reverse", [False, True])

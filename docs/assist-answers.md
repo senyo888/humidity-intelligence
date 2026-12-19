@@ -225,10 +225,17 @@ be named together. A verified filtration role can also be shared with a
 permitted reader of the decision and selected outputs. Raw readings,
 opening positions and identifiers stay out of the explanation.
 
-A renamed room may need a fresh selection. Saving a list of room names
-replaces the previous list for that destination. Clear its selections to
-withdraw access. If no names qualify, tick **Remove saved room names for
-this destination** instead. Choose **Save changes** to confirm.
+A renamed room may need a fresh selection. If a saved name temporarily
+disappears, HI can share it again when the same room and name return.
+Changing one destination's selection saves only the names selected there
+and removes any missing names from that destination. Other destinations
+keep their own lists.
+
+To keep the visible selections and withdraw only the missing names, tick
+**Remove saved names missing from this list**. To withdraw all names for a
+destination, clear its selections. If none are selected, tick the removal
+option instead. When no names qualify, this option reads **Remove saved room
+names for this destination**. Choose **Save changes** to confirm.
 
 If guidance is unavailable, no destinations appear and saved access stays
 in place. Reopen the form when guidance returns. If the choices change

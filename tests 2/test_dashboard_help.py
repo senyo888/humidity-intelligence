@@ -1,4 +1,4 @@
-"""Resident questions for revisions 68 through 73. Older TRB/SBR cases use current history routes."""
+"""Resident questions for revisions 68 through 74. Older TRB/SBR cases use current history routes."""
 import sys
 import unittest
 from importlib import import_module
@@ -74,11 +74,11 @@ class DashboardHelp(unittest.TestCase):
         self.assertEqual(revision.UI_LAYOUT_REVISIONS,
                          {"v2_mobile": guide.GUIDE_REVISION, "v2_tablet": guide.GUIDE_REVISION})
         for layout in revision.UI_LAYOUT_REVISIONS:
-            for rev in (68, 69, 70, 71, 72, 73):
+            for rev in (68, 69, 70, 71, 72, 73, 74):
                 result = ask("Explain Manual", layout=layout, revision=rev)
                 self.assertEqual(result["guide"], f"full_cards_{rev}")
                 self.assertEqual(result["status"], "explained")
-            for rev in (66, 67, 0, 74):
+            for rev in (66, 67, 0, 75):
                 self.assertEqual(ask("Explain Manual", layout=layout, revision=rev)["status"],
                                  "unsupported_revision")
         self.assertEqual(ask("Explain Manual", layout="standalone")["status"], "not_on_layout")
@@ -117,7 +117,7 @@ class DashboardHelp(unittest.TestCase):
 
     def test_control_help_distinguishes_saved_and_current_warning_displays(self):
         for layout in revision.UI_LAYOUT_REVISIONS:
-            for rev in (68, 69, 70, 71, 72, 73):
+            for rev in (68, 69, 70, 71, 72, 73, 74):
                 answer = ask("Explain Current Air Control", layout=layout, revision=rev)
                 self.assertEqual(answer["subject"], "control")
                 self.assertEqual("amber Warning" in answer["answer"], rev >= 70)
@@ -197,6 +197,15 @@ class DashboardHelp(unittest.TestCase):
         self.assertEqual(ask("What is mould risk?")["status"], "explained")
         self.assertEqual(ask("What is mould risk currently?")["status"], "denied")
         self.assertEqual(ask("What does × do?")["subject"], "close")
+
+    def test_today_requests_a_current_badge_without_changing_the_definition(self):
+        for label, kind in (("mould risk", "mould"), ("mold risk", "mould"),
+                            ("condensation risk", "condensation"), ("humidity", "humidity"), ("drift", "drift")):
+            with self.subTest(label=label):
+                self.assertEqual(ask(f"What is {label}?")["basis"], "card_definition")
+                current = ask(f"What is {label} today, please?")
+                self.assertEqual(current["basis"], "live_access_required")
+                self.assertEqual(current["live_badge"], kind)
 
     def test_drift_colour_requires_layout_and_magnitude(self):
         for layout, clue in (("v2_mobile", "6.5 pp"), ("v2_tablet", "6 pp")):

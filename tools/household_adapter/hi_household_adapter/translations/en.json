@@ -10,6 +10,7 @@
     },
     "error": {
       "invalid_address": "Enter a specific loopback or private IPv4 address.",
+      "certificate_address": "Use the IP address on the server certificate or generate a new kit for this address.",
       "invalid_keys": "Check the adapter certificate, private key permissions, CA and device list in the hi_household_adapter configuration folder."
     },
     "abort": {

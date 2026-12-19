@@ -1,4 +1,4 @@
-"""Public, telemetry-free meanings of the revision 68 through 73 HI cards.
+"""Public, telemetry-free meanings of the revision 68 through 74 HI cards.
 
 Only versioned product facts belong here. No HA context, source names, service
 calls, live readings or text supplied by a client are interpolated.
@@ -7,8 +7,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-GUIDE_REVISION = 73
-COMPATIBLE_GUIDES = (68, 69, 70, 71, 72, GUIDE_REVISION)
+GUIDE_REVISION = 74
+COMPATIBLE_GUIDES = (68, 69, 70, 71, 72, 73, GUIDE_REVISION)
 LAYOUTS = ("v2_mobile", "v2_tablet", "standalone")
 CONTROL = "hi_explain_control"
 GUIDANCE = "hi_explain_ventilation_guidance"

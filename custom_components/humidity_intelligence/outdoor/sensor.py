@@ -279,8 +279,13 @@ class VentilationGuidance(SensorEntity):
             if not self._fault:
                 _LOGGER.exception("Ventilation guidance observation unavailable")
             self._response.stages.clear()
-            self._cancel_timer = async_track_point_in_utc_time(
-                self.hass, self._refresh, dt_util.utcnow() + timedelta(minutes=1))
+            try:
+                self._cancel_timer = async_track_point_in_utc_time(
+                    self.hass, self._refresh, dt_util.utcnow() + timedelta(minutes=1))
+            except Exception:
+                # Withdraw stale advice even if only a source event can recover it.
+                if not self._fault:
+                    _LOGGER.exception("Ventilation guidance retry unavailable")
             self._fault = True
             self._attr_native_value = "unknown"
             self._attr_extra_state_attributes = {"schema": 1, "entry": self._binding, "status": "unknown",
@@ -488,8 +493,9 @@ class VentilationGuidance(SensorEntity):
         if gate is None and states["mode"].state == "global_gate":
             heartbeat = min(heartbeat, completed["window_comparison_until"],
                             now.timestamp() + max(0, completed["expires"] - monotonic()))
-        self._expires = min(deadline, heartbeat) if deadline else heartbeat
+        expires = min(deadline, heartbeat) if deadline else heartbeat
         self._cancel_timer = async_track_point_in_utc_time(
-            self.hass, self._refresh, datetime.fromtimestamp(self._expires, timezone.utc))
+            self.hass, self._refresh, datetime.fromtimestamp(expires, timezone.utc))
+        self._expires = expires
         self._attr_native_value = result["status"]
         self._attr_extra_state_attributes = result

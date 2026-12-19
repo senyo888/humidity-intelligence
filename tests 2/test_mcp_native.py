@@ -718,6 +718,58 @@ class NativeAnswers(NativeFixture):
         cycle["reason"]["family"] = "alert"
         self.assertEqual((await self.call(HUMIDITY)).data["lanes"]["level2"]["demand"], "not_established")
 
+    async def test_new_native_co_withdraws_ordinary_control_and_humidification(self):
+        self.ordinary_window_conditions()
+        domain, suffix = import_module(PACKAGE + ".outdoor.sensor").NATIVE["co"]
+        co = self.registry.async_get_entity_id(domain, api.DOMAIN, f"hi_{self.entry.entry_id}_{suffix}")
+        client = await self.instance()
+        for topic, selected in ((CONTROL, "reason"), (HUMIDITY, "humidifier")):
+            query = dict(selected=selected, question="Why now?")
+            baseline = (await self.call(topic, instance=client)).data
+            self.assertIn("evidence", (await self.call(DASHBOARD, instance=client, **query)).data)
+            for signal, active, clear in ((co, "on", "off"),
+                                          (self.entities["air_control_mode"], "co_emergency", "normal")):
+                self.hass.states.async_set(signal, active)
+                direct = await self.call(topic, instance=client)
+                dashboard = await self.call(DASHBOARD, instance=client, **query)
+                with self.subTest(topic=topic, signal=active, path="fixed"):
+                    self.assertTrue(direct.error)
+                    self.assertEqual(direct.data, {"status": "unavailable"})
+                with self.subTest(topic=topic, signal=active, path="dashboard"):
+                    self.assertEqual(dashboard.data["status"], "unavailable")
+                    self.assertNotIn("evidence", dashboard.data)
+                self.hass.states.async_set(signal, clear)
+                self.assertEqual((await self.call(topic, instance=client)).data, baseline)
+
+    async def test_verified_emergency_selection_reaches_both_control_answers(self):
+        self.ordinary_window_conditions(gate="co")
+        self.runtime["runtime_mode"] = "co_emergency"
+        self.set("air_control_mode", "co_emergency")
+        client = await self.instance()
+        for code, truth in (("co.output_level_selected", "selected"), ("co.output_isolated", "blocked"),
+                            ("co.output_unmapped", "unmapped")):
+            with self.subTest(code=code):
+                structured = reason.build_display_reason(reason.ReasonFacts(
+                    "co_emergency", "clearance_unavailable", "critical", "Example", (
+                        reason.ReasonLine("why", "safety", "co.clearance_unavailable", "unavailable", "Example"),
+                        reason.ReasonLine("action", "safety", code, truth, "Example"),
+                    )))
+                self.runtime["completed_control"].update(reason=structured, mode="co_emergency")
+                self.set("air_control_reason", "Example", display_reason=structured, humidifier_status=self.lanes)
+                direct = (await self.call(CONTROL, instance=client)).data
+                guide = (await self.call(DASHBOARD, instance=client, selected="reason", question="Why now?")).data
+                selected = truth == "selected"
+                self.assertEqual("selected emergency ventilation" in guide["answer"], selected)
+                self.assertIs(direct["emergency_response_selected"], selected)
+                self.assertIs(guide["evidence"]["emergency_response_selected"], selected)
+                self.assertEqual(direct["equipment_response"], "unconfirmed")
+                self.assertEqual(direct["current_alarm"], "not_assessed")
+                self.assertIn("cannot confirm whether a fan ran", guide["answer"])
+                if not selected:
+                    self.assertIn({"scope": "safety", "status": truth}, direct["limitations"])
+                humidification = (await self.call(HUMIDITY, instance=client)).data
+                self.assertEqual(humidification["lanes"]["level1"]["demand"], "not_established")
+
     async def test_manual_alert_observation_and_degraded_alerts_only(self):
         def decision(mode, family, variant, attention, lines):
             structured = reason.build_display_reason(reason.ReasonFacts(family, variant, attention,

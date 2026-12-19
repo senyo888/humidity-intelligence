@@ -55,3 +55,22 @@ def test_only_completed_selection_survives_until_next_decision(sensor, value, se
 
     with patch.object(sys.modules["homeassistant.helpers"], "entity_registry", registry, create=True):
         asyncio.run(exercise())
+
+
+def test_registry_and_provider_exceptions_degrade_with_private_debug_logs(caplog):
+    engine, _ = fixtures._load_runtime_modules()
+    equipment = sys.modules[engine.pin_selected_outputs.__module__]
+
+    def unavailable(*_):
+        raise RuntimeError("private provider detail")
+
+    registry = SimpleNamespace(async_get=unavailable)
+    auth = SimpleNamespace(POLICY_READ="read")
+    with (caplog.at_level("DEBUG", logger=equipment.__name__),
+          patch.object(sys.modules["homeassistant.helpers"], "entity_registry", registry, create=True),
+          patch.dict(sys.modules, {"homeassistant.auth.permissions.const": auth}),
+          patch.object(equipment, "_purifier", unavailable)):
+        assert equipment.selected_outputs(object(), [], 0) == ()
+        assert equipment.selected_function(None, None, {"selected_outputs": [object()], "started": 0}, []) == "unknown"
+    assert len([r for r in caplog.records if r.name == equipment.__name__]) == 2
+    assert "private provider detail" not in caplog.text

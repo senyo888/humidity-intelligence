@@ -69,6 +69,7 @@ class _Route:
     choice: str | None = None
     approved: bool = False
     offer_deadline: float = 0
+    timely_selection: list[str] | None = None
     session: object = None
     user: object = None
     session_id: str | None = None
@@ -140,8 +141,11 @@ def _with_hint(reply, hint):
     if not hint:
         return reply
     subject, colour, focus = hint
-    if subject in {"sample_collected", "sample_remaining"} and not colour:
-        return sample_progress(reply, collected=subject == "sample_collected")
+    if subject in {"sample_collected", "sample_remaining"}:
+        reply = sample_progress(reply, collected=subject == "sample_collected")
+        if not colour:
+            return reply
+        subject = "stability"
     if subject in PANEL_FOCUS or subject == "co_status":
         reply = panel_answer(reply, subject)
         if not colour or subject == "co_status":
@@ -222,6 +226,13 @@ class HouseholdAnswers:
             and "unload_task" not in runtime
         )
 
+    def record_selection(self, choices):
+        """Remember only live, timely offers at the final options-flow save."""
+        for route in tuple(self.routes):
+            if (route.writer is not None and not route.approved
+                    and route.choice in choices and self._verified(route)):
+                route.timely_selection = choices
+
     def _verified(self, route):
         if type(route) is not _Route or route not in self.routes:
             return False
@@ -229,6 +240,13 @@ class HouseholdAnswers:
             if not self.current() or not self._loaded(route.adapter):
                 return False
             if route.writer is not None:
+                # HA installs the returned options before dispatching listeners.
+                # Only the very list it committed can attest to a timely save.
+                saved = route.timely_selection
+                if (saved is not None and saved is self.entry.options.get(CONF_CONNECTIONS)
+                        and route.choice in saved):
+                    route.approved = True
+                    route.timely_selection = None
                 return (
                     route.user is None
                     and route.session is None
@@ -323,6 +341,7 @@ class HouseholdAnswers:
         if type(route) is _Route and route in self.routes:
             self.routes.remove(route)
             writer = route.writer
+            route.timely_selection = None
             route.pending = route.display = route.session = route.user = route.writer = None
             if route.owned:
                 _close(writer)

@@ -116,6 +116,7 @@ def _precautions(rows, attrs, past):
             caveat = (
                 " Recheck humidity while airing. I can’t tell if it would go past the target." + caveat
             )
+    if conditional and attrs["temperature_band"] is not None:
         low, high = attrs["temperature_band"]
         outside = attrs["outdoor"][0]
         if any(outside < r["indoor"][0] <= low for r in conditional):

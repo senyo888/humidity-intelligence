@@ -714,8 +714,8 @@ for(const engine of (process.env.BROWSERS||'chromium,webkit').split(',')){
     const owner=page.locator('button-card[data-hi-name="Stability Score"]');
     const opener=owner.locator('#card');
     await opener.tap();
-    const dialog=page.locator('dialog[open]');
-    await dialog.waitFor();
+    const dialog=page.locator('dialog[data-hi-stability-dialog]');
+    await page.locator('dialog[data-hi-stability-dialog][open]').waitFor();
     await (where==='owner'?owner:opener).evaluate((node,key)=>{
      node.setAttribute(key,key==='tabindex'?'-1':'');
     },attribute);
@@ -723,6 +723,56 @@ for(const engine of (process.env.BROWSERS||'chromium,webkit').split(',')){
     assert.equal(await opener.evaluate(node=>node.getRootNode().activeElement===node),false);
     assert.equal(await page.evaluate(()=>fixture.events.services.length),0);
    }
+  },page);
+  await check(prefix+'/stability-reparent-to-edit-wrapper', async()=>{
+   await open(page,layout);
+   const opener=page.locator('button-card[data-hi-name="Stability Score"] #card');
+   await opener.tap();
+   await page.locator('dialog[data-hi-stability-dialog][open]').waitFor();
+   // HA's masonry editor moves the existing card into a slotted inert wrapper.
+   await page.evaluate(()=>{
+    const host=document.querySelector('#fixture');
+    const card=host.firstElementChild;
+    const options=document.createElement('hui-card-options');
+    options.attachShadow({mode:'open'}).innerHTML='<div inert><slot></slot></div>';
+    options.append(card);
+    host.append(options);
+   });
+   await page.locator('dialog[data-hi-stability-dialog]').waitFor({state:'detached',timeout:2000});
+   assert.equal(await opener.evaluate(node=>node.getRootNode().activeElement===node),false);
+   assert.equal(await page.evaluate(()=>fixture.events.services.length),0);
+  },page);
+  await check(prefix+'/stability-navigation-selected-tab', async()=>{
+   await open(page,layout);
+   // The HA tab hosts are in hui-root's shadow tree, slotted into the tab group.
+   await page.evaluate(()=>{
+    const dashboard=document.createElement('hui-root');
+    const root=dashboard.attachShadow({mode:'open'});
+    const group=document.createElement('ha-tab-group');
+    group.attachShadow({mode:'open'}).innerHTML='<slot name="nav"></slot>';
+    for(const label of ['Before','After']){
+     const tab=document.createElement('ha-tab-group-tab');
+     tab.slot='nav';tab.tabIndex=0;tab.textContent=label;
+     tab.setAttribute('role','tab');tab.setAttribute('aria-selected',String(label==='Before'));
+     group.append(tab);
+    }
+    root.append(group,document.querySelector('#fixture'));
+    document.body.append(dashboard);
+   });
+   await page.locator('button-card[data-hi-name="Stability Score"] #card').tap();
+   await page.locator('dialog[data-hi-stability-dialog][open]').waitFor();
+   await page.evaluate(()=>{
+    const root=document.querySelector('hui-root').shadowRoot;
+    const [before,after]=root.querySelectorAll('ha-tab-group-tab');
+    window.dispatchEvent(new Event('location-changed'));
+    requestAnimationFrame(()=>{
+     before.setAttribute('aria-selected','false');
+     after.setAttribute('aria-selected','true');
+    });
+   });
+   await page.locator('dialog[data-hi-stability-dialog]').waitFor({state:'detached',timeout:2000});
+   await page.waitForFunction(()=>document.querySelector('hui-root').shadowRoot.activeElement?.textContent==='After');
+   assert.equal(await page.evaluate(()=>fixture.events.services.length),0);
   },page);
   await check(prefix+'/queued-summary-attribute-only-retarget', async()=>{
    await open(page,layout);

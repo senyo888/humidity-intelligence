@@ -7,10 +7,8 @@ const originalUser = hass?.user?.id;
 const id = entity?.entity_id;
 const entry = entity?.attributes?.ui_revision?.entry;
 const route = window.location?.href;
-const roots = owner.shadowRoot ? [owner.shadowRoot] : [];
 let dashboard, app;
 for (let root = owner.getRootNode(); root; root = root.host?.getRootNode()) {
-  roots.push(root);
   if (root.host?.localName === 'hui-root') dashboard = root;
   if (root.host?.localName === 'home-assistant') app = root.host;
 }
@@ -29,14 +27,17 @@ const sameEntry = () => {
     && states[id].attributes?.ui_revision?.entry === entry;
 };
 const currentOwner = () => owner.isConnected && sameSession() && sameEntry() && window.location?.href === route;
-// Only watch the return path, including dashboard hosts across shadow roots.
-const returnPath = [];
-for (let node = opener; node; node = node.assignedSlot || node.parentElement || node.getRootNode()?.host) {
-  returnPath.push(node);
-}
-const validOpener = () => currentOwner() && opener === owner.shadowRoot?.querySelector('#card')
+// HA can move the same card into a slotted, inert edit wrapper.
+const openerPath = () => {
+  const path = [];
+  for (let node = opener; node; node = node.assignedSlot || node.parentElement || node.getRootNode()?.host) {
+    path.push(node);
+  }
+  return path;
+};
+const validOpener = (path = openerPath()) => currentOwner() && opener === owner.shadowRoot?.querySelector('#card')
   && visible(opener) && opener.tabIndex >= 0 && !opener.matches(':disabled,[disabled]')
-  && !returnPath.some(node => node.matches?.('[hidden],[inert],[aria-hidden="true"],[aria-disabled="true"]'));
+  && !path.some(node => node.matches?.('[hidden],[inert],[aria-hidden="true"],[aria-disabled="true"]'));
 // A fullscreen dashboard also matches :modal. Only a dialog owns this path.
 // Some clients support showModal before they understand the selector.
 const openModal = () => {
@@ -101,12 +102,27 @@ const handover = navigating => {
   };
   requestAnimationFrame(transfer);
 };
+let returnPath;
 const observer = new MutationObserver(() => {
   if (!owns()) return;
   if (!sameSession() || !sameEntry()) interrupt();
   else if (window.location?.href !== route) navigate();
-  else if (!dialog.isConnected || !validOpener()) invalidate(true);
+  else {
+    const path = openerPath();
+    if (!dialog.isConnected || !validOpener(path)) invalidate(true);
+    else if (path.length !== returnPath.length || path.some((node, i) => node !== returnPath[i])) watchPath(path);
+  }
 });
+function watchPath(path) {
+  observer.disconnect();
+  returnPath = path;
+  for (const root of new Set(path.map(node => node.getRootNode()))) {
+    observer.observe(root, {childList:true, subtree:true});
+  }
+  for (const node of path) observer.observe(node, {
+    attributes:true, attributeFilter:['hidden','inert','aria-hidden','aria-disabled','disabled','tabindex','class','style'],
+  });
+}
 function finish(ordinary, transfer = false, navigating = false) {
   if (signal.aborted) return;
   const returnFocus = ordinary && owns() && active() && validOpener() && dialog.isConnected;
@@ -138,10 +154,7 @@ for (const name of ['location-changed','popstate']) {
 window.addEventListener('pagehide', interrupt, {capture:true, signal});
 owner.addEventListener('hi-stability-owner-changed', interrupt, {signal});
 connection?.addEventListener?.('disconnected', interrupt);
-for (const root of roots) observer.observe(root, {childList:true, subtree:true});
-for (const node of returnPath) observer.observe(node, {
-  attributes:true, attributeFilter:['hidden','inert','aria-hidden','aria-disabled','disabled','tabindex','class','style'],
-});
+watchPath(openerPath());
 dialog.addEventListener('close', dismiss, {signal});
 dialog.addEventListener('cancel', event => {
   if (!event.defaultPrevented && event.cancelable) { event.preventDefault(); dismiss(); }

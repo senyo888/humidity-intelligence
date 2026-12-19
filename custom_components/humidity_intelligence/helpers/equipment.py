@@ -1,6 +1,10 @@
 """Private evidence for a selected function. Never a command or an outcome."""
 from __future__ import annotations
 
+import logging
+
+_LOGGER = logging.getLogger(__name__)
+
 
 def selected_outputs(hass, details, started):
     """Pin the complete fan selection for one decision, including shared outputs."""
@@ -20,8 +24,9 @@ def selected_outputs(hass, details, started):
                     return ()
                 pins[eid] = row
         return tuple(pins.values())
-    except Exception:
-        # No optional evidence failure may interfere with control.
+    except Exception as err:
+        # Only the failure class is safe to log. Provider messages can contain IDs.
+        _LOGGER.debug("Selected output evidence unavailable (%s)", type(err).__name__)
         return ()
 
 
@@ -70,9 +75,8 @@ def selected_function(reader, user, cycle, links):
         if all(evidence):
             links.extend(item for group in evidence for item in group)
             return "filtration"
-    except Exception:
-        # Other platforms, including changed optional provider APIs, are generic.
-        pass
+    except Exception as err:
+        _LOGGER.debug("Selected equipment function unavailable (%s)", type(err).__name__)
     return "unknown"
 
 

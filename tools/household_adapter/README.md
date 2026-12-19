@@ -69,6 +69,9 @@ does not connect to an existing HA installation.
    history. In HI options enable **Share household explanations** and save.
    Add **HI Household Adapter** through Devices & services. Select the exact
    address and an unused port from 1024 through 65535. The default is 18766.
+   Setup checks that the server certificate covers that IP address and that
+   the same HI entry still has sharing enabled. If the port is busy, free it
+   or recreate the adapter entry with an unused port.
    The adapter opens its own TLS listener. It does not modify HA's HTTP, Assist
    or MCP settings.
 5. Connect the device. Reopen HI's **Household explanations** and compare the
@@ -129,6 +132,8 @@ Only loopback or explicit private IPv4 ranges are accepted. Both peers must
 be on loopback or both on the private network. The adapter accepts up to
 12 established clients. Use one UTF-8 JSON object per line with a maximum
 request size of 2,048 bytes including the newline. Wait for each response.
+The reference client closes the connection if a reply is malformed or
+does not match the request. Discard the reply and clear any displayed answer.
 
 | Send | Expected behaviour |
 | --- | --- |

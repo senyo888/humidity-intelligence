@@ -15,15 +15,15 @@ from .household_guidance import gated_conditions, guidance
 from .score_reading import duration
 
 
-def _movement(data):
+def _movement(data, sample_count=None):
+    if data["status"] == "unavailable":
+        reply = movement(data)
+        if sample_count and "valid" in data:
+            reply = sample_progress(reply, collected=sample_count == "collected")
+        return reply.status, reply.answer
     warning = data.get("recorded_warning", "")
     if data.get("evidence") == "incomplete":
         warning += " Evidence is incomplete."
-    if data["status"] == "unavailable":
-        text = "HI cannot yet show a score change."
-        if "valid" in data:
-            text += f" {data['valid']} of {data['required']} required valid samples are available."
-        return "unavailable", text
     if data["status"] == "baseline":
         return "answered", (warning + " HI has a new baseline. There is no movement comparison yet.").strip()
     span = duration(data["recorded_seconds"], approximate=False)
@@ -91,9 +91,7 @@ def describe_publication(request, data, first, *, overshoot=None, conditions=Fal
             answer = panel_answer(answer, focus)
         text, status = answer.answer, answer.status
     elif topic.live == MOVEMENT:
-        status, text = _movement(data)
-        if request.get("sample_count") and "valid" in data:
-            text = sample_progress(movement(data), collected=request["sample_count"] == "collected").answer
+        status, text = _movement(data, request.get("sample_count"))
     elif topic.live == HUMIDIFICATION:
         # The shared projection already checked no_outputs and its count.
         # Add the mapping label only to the dashboard explanation.

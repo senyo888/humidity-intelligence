@@ -11,7 +11,8 @@ environment = import_module(fixtures.PACKAGE + ".helpers.environment")
 MEAN = core.HOUSE_HUMIDITY_MEAN_7D_ENTITY
 
 
-def publish_badges(host, *, study=94, kitchen=50, mean=68, age=1, coverage=1, kitchen_humidity_only=False):
+def publish_badges(host, *, study=94, kitchen=50, mean=68, age=1, coverage=1, kitchen_humidity_only=False,
+                   split_kitchen=False):
     telemetry = []
     pins = {}
     for room, rh in (("Study", study), ("Kitchen", kitchen)):
@@ -26,7 +27,8 @@ def publish_badges(host, *, study=94, kitchen=50, mean=68, age=1, coverage=1, ki
             host.hass.states.async_set(eid, str(value), {
                 "device_class": kind, "unit_of_measurement": unit, "sampled_at": time.time() - age,
             })
-            telemetry.append(dict(sensor_type=kind, entity_id=eid, room=room, level="level1"))
+            label = "kitchen" if split_kitchen and room == "Kitchen" and kind == "humidity" else room
+            telemetry.append(dict(sensor_type=kind, entity_id=eid, room=label, level="level1"))
     host.hass.states.async_set(MEAN, str(mean), {"age_coverage_ratio": coverage})
     host.hass.config_entries.async_update_entry(
         host.entry, data={**host.entry.data, "telemetry": telemetry, "target_profile": "winter",
@@ -286,6 +288,22 @@ class EnvironmentalAnswers(test.AssistFixture):
         self.assertNotIn("facts", later)
         await test.Assist.room_options(self)
         self.assertNotIn("facts", await self.across("What is the kitchen condensation risk?"))
+
+    async def test_split_room_withholds_house_clearance_and_retains_verified_warning(self):
+        sensors = publish_badges(self, study=50, kitchen=99, split_kitchen=True)
+        await grant_rooms(self)
+        for kind in ("condensation", "mould"):
+            self.assertNotIn("facts", await self.across(f"Is there a {kind} risk now?"))
+            self.assertNotIn("facts", await self.across(f"What is the {kind} risk in the kitchen?"))
+            named = await self.across(f"What is the {kind} risk in the study?", exclude=("Kitchen",))
+            self.assertEqual(named["facts"]["risk"], "low")
+        eid = "sensor.example_study_humidity"
+        self.hass.states.async_set(eid, "94", dict(self.hass.states.get(eid).attributes))
+        refresh_badges(self, sensors)
+        for kind in ("condensation", "mould"):
+            answer = await self.across(f"Is there a {kind} risk now?", exclude=("Kitchen", "99"))
+            self.assertEqual(answer["facts"]["risk"], "danger")
+            self.assertTrue(answer["facts"]["incomplete"])
 
     async def test_intentional_single_channel_is_outside_risk_coverage(self):
         publish_badges(self, study=50, kitchen=85, kitchen_humidity_only=True)
