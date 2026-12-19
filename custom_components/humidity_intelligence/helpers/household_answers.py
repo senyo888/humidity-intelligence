@@ -701,7 +701,8 @@ def _output_notices(d, attention, detail):
         # Absence of a published notice is narrower than an all-clear.
         lines.append("HI has no maintenance notices in this report.")
     if count := d["review_count"]:
-        lines.append(_diagnostic_review(count, setup=count == d["setup_count"]))
+        facts["review_is_setup"] = count == d["setup_count"]
+        lines.append(_diagnostic_review(count, setup=facts["review_is_setup"]))
     return lines, facts
 
 
@@ -868,7 +869,7 @@ def reporting_count(reply):
         if key in facts.get("maintenance", {}):
             caveat.append(SEMANTICS[key][0] + ".")
     if count := facts.get("review_count"):
-        caveat.append(_diagnostic_review(count))
+        caveat.append(_diagnostic_review(count, setup=facts.get("review_is_setup") is True))
     notice = " ".join(caveat)
     return replace(
         reply, answer=" ".join(filter(None, (number, notice))),

@@ -1099,7 +1099,7 @@ class Assist(AssistFixture):
         async with self.turn(self.second, "How many outputs are reporting?") as chat:
             result = await self.call(home.MONITOR, instance=chat.llm_api)
         notice = result.data["required"]
-        self.assertIn("2 diagnostic sources need", notice)
+        self.assertIn("2 diagnostic sources need a monitoring setup review.", notice)
         self.assertIn("incomplete", notice)
         self.assertNotIn("private", str(result.data))
         draft = "HI has readings from 1 mapped output. " + notice
