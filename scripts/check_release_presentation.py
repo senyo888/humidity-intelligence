@@ -77,14 +77,21 @@ def check_sources(root: Path, wiki_root: Path | None = None) -> list[str]:
         errors.append("Website must retain its established product header and navigation.")
     hero = re.search(r'<section class="hero".*?</section>', site, re.S)
     required = ('<h1 id="hero-title">Humidity Intelligence</h1>',
-                'class="hero-logo" src="assets/logo.png"', 'class="hero-copy"')
+                'class="hero-logo" src="assets/logo.png"', 'class="hero-copy"',
+                'href="#start">Get started</a>',
+                'href="https://github.com/senyo888/Humidity-Intelligence/wiki">Read the support manual</a>')
     if hero is None or any(item not in hero.group(0) for item in required):
         errors.append("Website must retain its original product hero and logo.")
     elif "release_banner/" in hero.group(0):
         errors.append("Release artwork belongs below the original product hero.")
-    release_art = 'src="assets/release_banner/v2.2_ventilation-guidance.jpg"'
-    if hero is None or release_art not in site[hero.end():]:
-        errors.append("Show v2.2 Ventilation Guidance artwork below the product hero.")
+    feature = re.search(r'<section [^>]*id="hi-mcp".*?</section>', site, re.S)
+    mcp_art = 'src="assets/release_banner/v2.3_hi-mcp.png"'
+    if hero is None or feature is None or feature.start() < hero.end() or mcp_art not in feature.group():
+        errors.append("Feature HI MCP below the product hero.")
+    archive_art = 'src="assets/release_banner/v2.2_ventilation-guidance.jpg"'
+    if feature is None or archive_art not in site[feature.end():]:
+        errors.append("Keep the v2.2 artwork with the earlier Ventilation Guidance feature.")
+
     stability = re.search(r'<section [^>]*id="stability".*?</section>', site, re.S)
     if stability is None or 'href="guides/stability-score/"' not in stability.group(0):
         errors.append("The Stability Score summary must link to its guide.")

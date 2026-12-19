@@ -18,6 +18,7 @@ on:
       - "assets/ui/v2.2/**"
       - "legacy/assets/ui/v2.1/**"
       - "assets/release_banner/v2.2_ventilation-guidance.jpg"
+      - "assets/release_banner/v2.3_hi-mcp.png"
       - "scripts/build_hi_inspector.py"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
@@ -85,6 +86,7 @@ jobs:
           cp legacy/assets/ui/v2.1/stability-score-92.png _site/assets/ui/v2.1/stability-score-92.png
           cp legacy/assets/ui/v2.1/time-gate-active.png _site/assets/ui/v2.1/time-gate-active.png
           cp assets/release_banner/v2.2_ventilation-guidance.jpg _site/assets/release_banner/v2.2_ventilation-guidance.jpg
+          cp assets/release_banner/v2.3_hi-mcp.png _site/assets/release_banner/v2.3_hi-mcp.png
           find _site -type f | sort
 
       - name: Upload Pages artifact

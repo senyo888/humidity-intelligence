@@ -1,5 +1,123 @@
 # Rendered UI revision
 
+**v2.3.0 (unpublished).** Mobile and Tablet advance from revision 71 to 72.
+The cards retain verified CO emphasis, reflect the selected AQ response and
+place score warnings once above the details. The generator rechecks alert
+context ownership before advertising a revision. Stamp schema 1 and generator
+contract 1 are unchanged. Refresh the mappings and replace both full layouts,
+including RC.2 exports. Standalone is unchanged. [Upgrade and rollback](releases/v2.3.0.md).
+
+**v2.3.0-rc.2 (unpublished).** UI unchanged and compatible with RC.1.
+Mobile and Tablet retain revision 71, stamp schema 1 and generator contract 1.
+Standalone is unchanged. [Upgrade and rollback](releases/v2.3.0-rc.2.md).
+
+**v2.3.0-rc.1 (unpublished).** UI unchanged and compatible with Beta 23.
+Mobile and Tablet retain revision 71, stamp schema 1 and generator contract 1.
+Standalone is unchanged. [Upgrade and rollback](releases/v2.3.0-rc.1.md).
+
+**v2.3.0-beta.23 (unpublished).** UI unchanged and compatible with Beta 22.
+Mobile and Tablet retain revision 71, stamp schema 1 and generator contract 1.
+Standalone is unchanged. [Upgrade and rollback](releases/v2.3.0-beta.23.md).
+
+**v2.3.0-beta.22 (unpublished).** UI unchanged and compatible with Beta 21.
+Mobile and Tablet retain revision 71, stamp schema 1 and generator contract 1.
+Standalone is unchanged. [Upgrade and rollback](releases/v2.3.0-beta.22.md).
+
+**v2.3.0-beta.21 (unpublished).** UI unchanged and compatible with Beta 20.
+Mobile and Tablet retain revision 71, stamp schema 1 and generator contract 1.
+The standalone ventilation card is unchanged. If you rename the Output Status
+entity ID, replace saved cards that contain its former ID.
+[Upgrade and rollback](releases/v2.3.0-beta.21.md).
+
+**v2.3.0-beta.20 (unpublished).** UI revision advanced against Beta 19.
+Mobile and Tablet revision 71 supersedes 68 and earlier candidate layouts 69 and 70. Stamp schema 1 and generator
+contract 1 retain their existing meaning. Refresh and replace each complete
+saved layout for direct lookups and separate warning chips in Current Air
+Control. A removed, disabled or differently owned alert context at export
+withholds the update target for both layouts. A registered, enabled source
+with a temporarily unavailable reading still has a valid binding.
+The standalone ventilation card is unchanged. [Upgrade and rollback](releases/v2.3.0-beta.20.md).
+
+**v2.3.0-beta.19 (unpublished).** UI unchanged and compatible with Beta 18.
+Mobile and Tablet retain revision 68, stamp schema 1 and generator contract 1.
+Only answers and package version checks changed. The standalone card is unchanged.
+
+**v2.3.0-beta.18 (unpublished).** UI unchanged and compatible with Beta 17.
+Mobile and Tablet retain revision 68, stamp schema 1 and generator contract 1.
+Published risk values can change near a threshold. Card templates are unchanged.
+
+**v2.3.0-beta.17 (unpublished).** UI unchanged and compatible with Beta 16.
+Mobile and Tablet remain at revision 68, stamp schema 1 and generator contract 1.
+The standalone card and generated layouts are unchanged.
+
+**v2.3.0-beta.16 (unpublished).** UI unchanged and compatible with Beta 15.
+Mobile and Tablet remain at revision 68, stamp schema 1 and generator contract 1.
+The standalone card and generated layouts are unchanged.
+
+**v2.3.0-beta.15 (unpublished).** UI unchanged and compatible with Beta 14.
+Mobile and Tablet remain at revision 68, stamp schema 1 and generator contract 1.
+The standalone card and generated layouts are unchanged.
+
+**v2.3.0-beta.14 (unpublished).** UI unchanged and compatible with Beta 13.
+Keep revision 68, stamp schema 1 and generator contract 1 on Mobile and Tablet.
+The additional answers read existing badge sources. The standalone card is unchanged.
+
+**v2.3.0-beta.13 (unpublished).** UI unchanged and compatible with Beta 12.
+Mobile and Tablet retain revision **68**, stamp schema 1 and generator contract 1.
+The existing logo and room table display the current backend comparison.
+
+**v2.3.0-beta.12 (unpublished).** UI unchanged and compatible with Beta 11.
+Keep revision **68** on Mobile and Tablet, stamp schema 1 and generator contract 1.
+Standalone ventilation and generated cards are unchanged.
+
+**v2.3.0-beta.11 (unpublished).** UI unchanged and compatible with Beta 10.
+Keep revision **68** on Mobile and Tablet, stamp schema 1 and generator contract 1.
+Standalone ventilation and generated cards are unchanged.
+
+**v2.3.0-beta.10 (unpublished).** UI unchanged and compatible with Beta 9.
+Keep Mobile and Tablet revision **68**, stamp schema 1 and generator contract 1.
+The standalone ventilation card and generated exports remain unchanged.
+
+**v2.3.0-beta.9 (unpublished).** UI unchanged and compatible with Beta 8.
+Keep Mobile and Tablet revision **68**, stamp schema 1 and generator contract 1.
+The standalone ventilation card and generated exports remain unchanged.
+
+**v2.3.0-beta.8 (unpublished).** UI unchanged and compatible with Beta 7.
+Mobile and Tablet retain revision **68**, stamp schema 1 and generator contract 1.
+Assist follow-ups require no card replacement or standalone export.
+
+**v2.3.0-beta.7 (unpublished).** UI unchanged and compatible with Beta 6.
+Both layouts remain at revision **68**, stamp schema 1 and generator contract 1.
+The additional room settings affect explanations only. No card replacement is needed.
+
+**v2.3.0-beta.6 (unpublished).** UI unchanged and compatible with Beta 5.
+Mobile and Tablet retain revision **68**, stamp schema 1 and generator contract 1.
+The additional guidance field requires no replacement or migration of saved cards.
+
+**v2.3.0-beta.5 (unpublished).** UI unchanged and compatible with Beta 4.
+Mobile and Tablet retain revision **68**, stamp schema 1 and generator contract 1.
+The Assist settings do not require replacing saved cards or the standalone export.
+
+**v2.3.0-beta.4 (unpublished).** UI unchanged and compatible with Beta 3.
+Both V2 layouts retain revision **68**, stamp schema 1 and generator contract 1.
+Household question routing does not change any saved card or standalone export.
+
+**v2.3.0-beta.3 (unpublished).** UI unchanged and compatible with Beta 2.
+Both V2 layouts retain revision **68**, stamp schema 1 and generator contract 1.
+Dashboard help describes the existing cards, including standalone gestures.
+
+**v2.3.0-beta.2 (unpublished).** V2 Mobile and Tablet retain revision **68**,
+stamp schema 1 and generator contract 1. Beta 1 exports remain compatible.
+The additional MCP permission has no effect on generated cards.
+
+**v2.3.0-beta.1 (unpublished).** V2 Mobile and Tablet advance to revision **68**,
+superseding 1–67. This adds recorded timing and warning explanations to
+both layouts. It also changes the Stability Score dialog, keyboard access and
+focus recovery. The stamp schema and generator contract stay at 1. Standalone
+cards are unchanged. Existing saved dashboards keep their previous layout until
+the card YAML is replaced. For a local rollback, restore the matching saved
+cards and package and verify dismissal, focus and page scrolling.
+
 The final v2.2.0 Mobile, Tablet and standalone cards match the final RC1 exports. Keep those saved cards when updating the integration. [Upgrading from earlier versions](releases/v2.2.0.md#updating-and-rollback)
 
 The v2.2.0-rc.1 candidate advanced both V2 layouts to revision **66**, superseding 1–65. This revision dismisses idle or disconnected guidance dialogs, shows pause errors inside the panel and withdraws obsolete corrective advice when an alert changes. A saved fallback with missing guidance keeps an unverified revision even after successful regeneration. Revision 65 keeps text readable against the dark dashboard surface in light and dark Home Assistant themes. Revision 64 names the opening in the closing headline and explains why beneath it. Revision 63 added a swipeable second line with named opening advice during a moisture alert. Revision 62 identifies rooms with a moisture alert and keeps ordinary guidance visible in the other rooms. Revision 61 lets you swipe long estimates at your own pace. Revision 60 introduced automatic scrolling for long warming and cooling estimates on a single line. Revision 59 adds a room-scoped warming or cooling estimate and lets the supporting text wrap. Revision 58 shows the majority room response and keeps the opening reminder with the selected room. Revision 57 labels the source of a partial combined-room comparison and explains the timing of the contributing readings. Revision 56 acknowledges openings and shows the next room action. Revision 55 shows named windows and exterior doors in room details. Revision 54 gives the ventilation headline more space on narrow phones.
