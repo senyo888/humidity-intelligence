@@ -14,14 +14,38 @@
 [![Sponsor](https://img.shields.io/badge/Sponsor-GitHub%20Sponsors-ea4aaa?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/senyo888)
 [![Star Humidity Intelligence](https://img.shields.io/badge/Star%20%2F%20Support-Humidity%20Intelligence-2ea44f?logo=github&logoColor=white)](https://github.com/senyo888/humidity-intelligence)
 
-**[HI MCP · v2.3.0 preview](#hi-mcp)** — “Should I open the window?” HI can explain how the air outside would affect the room. Explore all six read-only answers in the unpublished candidate. [Ventilation Guidance v2.2.0 remains the current Stable release](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.2.0).
+## HI MCP
+
+**Environmental intelligence, in conversation.**
+
+Ask which rooms need attention, what triggered an alert or whether opening a window would help. Your assistant can explain HI’s decisions in everyday language.
+
+*An example in signed-in Assist with a shared room name*
+
+> **You** — Would opening the window in the study help?
+>
+> **HI** — I’d wait. Humidity is already in range.
+>
+> **You** — Can you explain that, please?
+>
+> **HI** — The incoming air could make the study too dry.
+
+Ask about **window advice**, **air control**, **Stability Score**, **humidification**, **output monitoring** or **the dashboard**. All six tools are read-only.
+
+In [signed-in Assist](docs/assist-answers.md), follow up in the same conversation within two minutes. Say “the whole house” to broaden the question. An [authenticated Model Context Protocol client](docs/mcp-answers.md) or an [approved shared device](docs/household-answers.md) sends the full question each time. Each connection has its own setup.
+
+HI flags incomplete readings and counts rooms even when their names stay private.
+
+[When HI cannot advise on windows](docs/assist-answers.md#when-hi-cannot-advise-on-windows) · [Ask what a dashboard item means](docs/mcp-answers.md#explain-the-hi-dashboard)
+
+*HI MCP is part of the unpublished v2.3.0 build. [v2.2.0 remains the current Stable release](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.2.0).*
 
 ## Contents
 
+- [HI MCP](#hi-mcp)
 - [TL;DR](#tldr)
 - [Support Humidity Intelligence](#support-humidity-intelligence)
 - [What Is Humidity Intelligence](#what-is-humidity-intelligence)
-- [HI MCP](#hi-mcp)
 - [Ventilation Guidance](#ventilation-guidance)
 - [Standalone HI Ventilation Guidance card](#standalone-hi-ventilation-guidance-card)
 - [Stability Score](#stability-score)
@@ -109,24 +133,6 @@ Common situations include the following.
 The dashboard shows the active zone, seasonal targets, alerts and reason for the equipment response.
 
 ---
-
-## HI MCP
-
-**v2.3.0 · Unpublished preview** — An example in signed-in Assist with a shared room name
-
-> **You** — Would opening the window in the study help?
->
-> **HI** — I’d wait. Humidity is already in range.
->
-> **You** — Can you explain that, please?
->
-> **HI** — The incoming air could lower the humidity in the study below its target range.
-
-In the same Assist conversation, follow up within two minutes. Say “the whole house” to change the scope. MCP and household clients must send a complete question each time. When just part of a room reported, HI says so. It counts rooms even when it can’t share their names.
-
-Ask about **window advice**, **air control**, **Stability Score**, **humidification**, **output monitoring** or **the dashboard**. Choose [signed-in Assist](docs/assist-answers.md), an [authenticated Model Context Protocol client](docs/mcp-answers.md) or an [approved shared device](docs/household-answers.md). Each needs its own setup. Asking what a control does leaves it untouched.
-
-[When HI cannot advise on windows](docs/assist-answers.md#when-hi-cannot-advise-on-windows) · [Ask what a dashboard item means](docs/mcp-answers.md#explain-the-hi-dashboard)
 
 ## Ventilation Guidance
 
@@ -479,7 +485,7 @@ must be reviewable from tracked repository files.
 
 ## Current Release Highlights
 
-**HI MCP · v2.3.0 preview** adds [six explanations and follow-up questions](#hi-mcp). Mobile and Tablet use revision 71. [What changed since v2.2.0](docs/releases/v2.3.0.md)
+**[HI MCP](#hi-mcp) · v2.3.0 (unpublished)** adds six read-only tools and follow-up questions in Assist. Mobile and Tablet use revision 71. [What changed since v2.2.0](docs/releases/v2.3.0.md)
 
 **Ventilation Guidance · v2.2.0 Stable** adds window advice and optional opening contacts. Mobile and Tablet use revision 66, superseding 1–65. Run `refresh_ui`, export each layout with `view_cards` or `dump_cards`, and replace older saved cards in full. [Card compatibility and rollback](docs/releases/v2.2.0.md#updating-and-rollback)
 
