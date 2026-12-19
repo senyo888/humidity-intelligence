@@ -6,19 +6,29 @@ HA's registries, config-entry state events, state machine, Store and Recorder
 serializer are real. The HI parent package is isolated to avoid booting control.
 """
 import asyncio
+from datetime import timedelta
+import gc
 import importlib
 import json
+import logging
 from pathlib import Path
 import sys
 import tempfile
 from types import MappingProxyType, ModuleType, SimpleNamespace
 import unittest
 from unittest.mock import patch
+import weakref
 
+from homeassistant import core
+from homeassistant.components.diagnostics import ExtendedJSONEncoder
 from homeassistant.config_entries import ConfigEntries, ConfigEntry, ConfigEntryState
-from homeassistant.const import EntityCategory, EVENT_STATE_CHANGED
+from homeassistant.const import EntityCategory, EVENT_STATE_CHANGED, __version__ as HA_VERSION
 from homeassistant.core import HomeAssistant, Event
 from homeassistant.helpers import device_registry as dr, entity_registry as er
+from homeassistant.helpers import area_registry, issue_registry, label_registry, json as ha_json
+from homeassistant.helpers.entity import entity_sources
+from homeassistant.helpers.entity_platform import EntityPlatform
+from homeassistant.helpers.storage import Store
 from homeassistant.components.recorder.db_schema import StateAttributes
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -29,12 +39,29 @@ sys.modules[PACKAGE] = package
 coordinator = importlib.import_module(PACKAGE + '.adaptive_output.coordinator')
 sensor_module = importlib.import_module(PACKAGE + '.adaptive_output.sensor')
 DOMAIN = 'humidity_intelligence'
+HA_INSTANCES = []
+
+
+def tearDownModule():
+    """Release native registry caches before storage fragments are finalised."""
+    for getter in (er.async_get, dr.async_get, area_registry.async_get, issue_registry.async_get,
+                   label_registry.async_get, entity_sources):
+        clear = getattr(getter, 'cache_clear', None)
+        if callable(clear):
+            clear()
+    gc.collect()
+    if any(reference() is not None for reference in HA_INSTANCES):
+        raise AssertionError('Native adaptive fixture retained a Home Assistant instance')
+    HA_INSTANCES.clear()
 
 
 class NativeHomeAssistantTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
         self.hass = HomeAssistant(self.temp.name)
+        self.addAsyncCleanup(self.stop_hass)
+        HA_INSTANCES.append(weakref.ref(self.hass))
         self.hass.config_entries = ConfigEntries(self.hass, {})
         await self.hass.config_entries.async_initialize()
         setup = getattr(dr, "async_setup", None)
@@ -75,18 +102,28 @@ class NativeHomeAssistantTests(unittest.IsolatedAsyncioTestCase):
                 suggested_object_id='hi_example_' + key, config_entry=self.entry)
             self.hass.states.async_set(helper.entity_id, 'on' if key == 'air_control_enabled' else 'off')
         await self.hass.async_block_till_done()
-        self.observers = []
 
-    async def asyncTearDown(self):
-        for observer in self.observers:
-            if observer.active:
-                await observer.async_stop()
-        await self.hass.async_stop()
-        self.temp.cleanup()
+    async def stop_hass(self):
+        try:
+            # HA was initialised but never started. A normal stop is a no-op.
+            await self.hass.async_stop(force=True)
+            self.assertIs(self.hass.state, core.CoreState.stopped)
+        finally:
+            if core.async_get_hass_or_none() is self.hass:
+                core._hass.__dict__.clear()
+            self.hass = None
+
+    def make_observer(self):
+        observer = coordinator.OutputObserver(self.hass, self.entry)
+        self.addAsyncCleanup(self.stop_observer, observer)
+        return observer
+
+    async def stop_observer(self, observer):
+        if observer.active:
+            await observer.async_stop()
 
     async def start_observer(self):
-        observer = coordinator.OutputObserver(self.hass, self.entry)
-        self.observers.append(observer)
+        observer = self.make_observer()
         await observer.async_start()
         self.assertIsNotNone(observer.payload, observer.failure)
         return observer
@@ -258,8 +295,7 @@ class NativeHomeAssistantTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_first_setup_registry_events_accept_current_snapshot(self):
         self.entry._async_set_state(self.hass, ConfigEntryState.SETUP_IN_PROGRESS, None)
-        observer = coordinator.OutputObserver(self.hass, self.entry)
-        self.observers.append(observer)
+        observer = self.make_observer()
         await observer.async_start()
         self.assertIsNone(observer.payload)
         self.assertIsNone(observer.bridge.registry)
@@ -294,8 +330,7 @@ class NativeHomeAssistantTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_start_during_hi_setup_recovers_when_loaded(self):
         self.entry._async_set_state(self.hass, ConfigEntryState.SETUP_IN_PROGRESS, None)
-        observer = coordinator.OutputObserver(self.hass, self.entry)
-        self.observers.append(observer)
+        observer = self.make_observer()
         await observer.async_start()
         self.assertIsNone(observer.payload)
         self.entry._async_set_state(self.hass, ConfigEntryState.LOADED, None)
@@ -312,12 +347,159 @@ class NativeHomeAssistantTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNotNone(observer.payload, observer.failure)
 
     async def test_bad_custody_fails_closed(self):
-        observer = coordinator.OutputObserver(self.hass, self.entry)
-        self.observers.append(observer)
+        observer = self.make_observer()
         await observer.store.async_save({'target_id': 'different-entry', 'known': []})
         await observer.async_start()
         self.assertIsNone(observer.payload)
         self.assertIn('custody', observer.failure)
+
+    async def test_diagnostics_and_custody_round_trip_with_native_serializers(self):
+        diagnostics = importlib.import_module(PACKAGE + '.diagnostics')
+        observer = await self.start_observer()
+        self.hass.data[DOMAIN][self.entry.entry_id]['output_observer'] = observer
+        payload = await diagnostics.async_get_config_entry_diagnostics(self.hass, self.entry)
+        self.assertTrue(payload['output_observation']['available'])
+        encoded = json.dumps(payload, cls=ExtendedJSONEncoder, allow_nan=False)
+        wire = ha_json.json_bytes(payload)
+        self.assertEqual(json.loads(wire), json.loads(encoded))
+        self.assertNotIn(self.entry.entry_id, encoded)
+        if HA_VERSION == '2026.12.2':
+            # Verify HA's compatibility alias and Fragment path only for this pin.
+            import meteorjson
+            import orjson
+            self.assertIs(orjson, meteorjson)
+            self.assertIs(ha_json.orjson, meteorjson)
+            wrapped = ha_json.json_bytes({'diagnostics': orjson.Fragment(wire)})
+            self.assertEqual(json.loads(wrapped)['diagnostics'], json.loads(encoded))
+
+        expected = json.loads(json.dumps(observer._stored_data(), allow_nan=False))
+        self.assertEqual(expected['target_id'], self.entry.entry_id)
+        await observer.async_stop()
+        self.assertFalse(observer.active)
+        reopened = await Store(self.hass, 1, observer.store.key).async_load()
+        self.assertEqual(reopened, expected)
+
+    async def add_output_sensor(self):
+        platform = EntityPlatform(
+            hass=self.hass, logger=logging.getLogger(__name__), domain='sensor',
+            platform_name=DOMAIN, platform=None, scan_interval=timedelta(seconds=30),
+            entity_namespace=None)
+        platform.config_entry = self.entry
+        platform.async_prepare()
+        self.addAsyncCleanup(platform.async_destroy)
+        added = []
+        await sensor_module.async_setup_observation(self.hass, self.entry, added.extend)
+        entity, = added
+        self.addAsyncCleanup(self.stop_observer, entity.observer)
+        entity.entity_id = 'sensor.hi_example_output_status'
+        await platform.async_add_entities(added)
+        await self.hass.async_block_till_done()
+        self.assertIs(platform.entities[entity.entity_id], entity)
+        return entity
+
+    async def test_monitor_after_rename_proves_sensor_and_checks_current_access(self):
+        publications = importlib.import_module(PACKAGE + '.household_publications')
+        with patch.object(type(self.hass.services), 'async_call') as service_call:
+            sensor = await self.add_output_sensor()
+            old = sensor.entity_id
+            reader = publications.Publications(self.hass, self.entry)
+            def ask(allowed=None):
+                user = None if allowed is None else SimpleNamespace(
+                    permissions=SimpleNamespace(check_entity=lambda eid, _: eid == allowed))
+                return reader.read(user, publications.MONITOR)
+            baseline, before = ask()
+            self.assertEqual(baseline.status, 'answered')
+            other = SimpleNamespace(active=True, payload=sensor.observer.payload)
+            with patch.dict(reader.runtime, output_observer=other):
+                self.assertEqual(ask()[0].status, 'unavailable')
+            self.registry.async_update_entity(old, name='Equipment')
+            await self.hass.async_block_till_done()
+            result, after = ask()
+            self.assertEqual(result.status, 'answered')
+            self.assertIsNot(before[0], after[0])
+            new = 'sensor.hi_changed_output'
+            self.registry.async_update_entity(old, new_entity_id=new)
+            await self.hass.async_block_till_done()
+            self.hass.states.async_set(old, 'clear', dict(self.hass.states.get(new).attributes))
+            await self.set_and_observe(sensor.observer, self.source.entity_id, 'on')
+            self.assertEqual(ask(old)[0].status, 'denied')
+            self.assertEqual(ask(new)[0].status, 'answered')
+            self.assertEqual(ask()[0].status, 'answered')
+            self.assertIs(ask()[1][0], self.registry.async_get(new))
+            self.hass.states.async_set(new, 'unavailable')
+            self.assertEqual(ask()[0].status, 'unavailable')
+            self.registry.async_remove(new)
+            await self.hass.async_block_till_done()
+            self.assertEqual(ask()[0].status, 'unavailable')
+            service_call.assert_not_called()
+
+    async def test_output_status_follows_registry_renames_until_removal(self):
+        with patch.object(type(self.hass.services), 'async_call') as service_call:
+            entity = await self.add_output_sensor()
+            observer = self.hass.data[DOMAIN][self.entry.entry_id]['output_observer']
+            original = entity.entity_id
+            self.assertIs(entity.observer, observer)
+            self.assertEqual(self.hass.states.get(original).state, 'clear')
+            listener, = observer._listeners
+            self.registry.async_update_entity(original, name='Example display name')
+            await self.hass.async_block_till_done()
+            self.assertEqual(entity.entity_id, original)
+
+            for new_id, value, expected in (
+                ('sensor.hi_renamed_status', 'on', 'attention'),
+                ('sensor.hi_another_status', 'off', 'clear'),
+                (original, 'on', 'attention'),
+            ):
+                old_id = entity.entity_id
+                self.registry.async_update_entity(old_id, new_entity_id=new_id)
+                await self.hass.async_block_till_done()
+                self.assertEqual(entity.entity_id, new_id)
+                self.assertIs(entity.platform.entities[new_id], entity)
+                self.assertNotIn(old_id, entity.platform.entities)
+                self.assertIsNone(self.registry.async_get(old_id))
+                self.assertTrue(observer.active)
+                self.assertEqual(len(observer._listeners), 1)
+                self.assertIs(observer._listeners[0], listener)
+                self.assertNotEqual(self.hass.states.get(new_id).state, 'unavailable')
+                await self.set_and_observe(observer, self.source.entity_id, value)
+                self.assertIsNone(self.hass.states.get(old_id))
+                published = self.hass.states.get(new_id)
+                self.assertEqual(published.state, expected)
+                self.assertEqual(published.attributes['payload'], observer.payload)
+
+            self.registry.async_remove(entity.entity_id)
+            await self.hass.async_block_till_done()
+            self.assertFalse(observer.active)
+            self.assertFalse(observer._listeners)
+            self.assertIsNone(observer._state_unsub)
+            self.assertIsNone(observer._report_unsub)
+            self.assertIsNone(observer._scheduled)
+            self.hass.states.async_set(self.source.entity_id, 'off')
+            await self.hass.async_block_till_done()
+            self.assertIsNone(self.hass.states.get(original))
+            saved = await Store(self.hass, 1, observer.store.key).async_load()
+            self.assertEqual(saved['target_id'], self.entry.entry_id)
+            service_call.assert_not_called()
+
+    async def test_rename_preserves_unavailable_state_and_disable_stops_observation(self):
+        with patch.object(type(self.hass.services), 'async_call') as service_call:
+            entity = await self.add_output_sensor()
+            self.entry._async_set_state(self.hass, ConfigEntryState.UNLOAD_IN_PROGRESS, None)
+            await self.hass.async_block_till_done()
+            new_id = 'sensor.hi_example_renamed_status'
+            self.registry.async_update_entity(entity.entity_id, new_entity_id=new_id)
+            await self.hass.async_block_till_done()
+            self.assertIsNone(entity.observer.payload)
+            self.assertEqual(self.hass.states.get(new_id).state, 'unavailable')
+            self.entry._async_set_state(self.hass, ConfigEntryState.LOADED, None)
+            await self.hass.async_block_till_done()
+            self.assertEqual(self.hass.states.get(new_id).state, 'clear')
+            self.registry.async_update_entity(new_id, disabled_by=er.RegistryEntryDisabler.USER)
+            await self.hass.async_block_till_done()
+            self.assertFalse(entity.observer.active)
+            self.assertFalse(entity.observer._listeners)
+            self.assertIsNone(self.hass.states.get(new_id))
+            service_call.assert_not_called()
 
     async def test_recorder_serializer_excludes_payload_and_error(self):
         observer = await self.start_observer()

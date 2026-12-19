@@ -21,6 +21,47 @@ function expression(source, entity, key) {
 }
 for (const file of files) {
   const source = fs.readFileSync(path.join(root, file), 'utf8');
+  test(`${file}: AQ emphasis follows the decision even with an active floor helper`, () => {
+    const card = source.split('name: AQ\n')[1].split('- type: custom:button-card')[0];
+    const styles = [...card.matchAll(/\[\[\[([\s\S]*?)\]\]\]/g)]
+      .filter(([, body]) => body.includes('const active =') && body.includes('const red ='))
+      .map(([, body]) => new Function('entity', 'states', 'variables', body));
+    assert.equal(styles.length, 5);
+    const render = (state, on, co = false) => styles.map(fn => fn({state}, {
+      'input_boolean.air_aq_upstairs_active': {state: on ? 'on' : 'off'},
+      'input_boolean.air_aq_downstairs_active': {state: on ? 'on' : 'off'},
+    }, {hi_co_active: co}));
+    const idle = render('normal', false);
+    assert.deepEqual(render('normal', true), idle);
+    assert.deepEqual(render('cooking', true), idle);
+    assert.deepEqual(render('air_quality', false), render('air_quality', true));
+    assert.notDeepEqual(render('air_quality', false), idle);
+    assert.deepEqual(render('air_quality', true, true), render('co_emergency', false));
+  });
+  test(file + ': AQ levels only describe a selected AQ response and yield to CO', () => {
+    const status = expression(source, 'sensor.air_control_mode', 'status');
+    const mode = {state: 'air_quality'};
+    const states = {
+      'sensor.air_control_mode': mode,
+      'input_boolean.air_aq_downstairs_active': {state: 'on'},
+      'input_boolean.air_aq_upstairs_active': {state: 'on'},
+    };
+    const render = (co = false) => status(mode, states, {hi_co_active: co, hi_air_sources: {alerts: []}});
+    assert.match(render(), />AQ<.*>AQ Downstairs<.*>AQ Upstairs</s);
+    assert.match(render(true), />CO EMERGENCY</);
+    assert.doesNotMatch(render(true), />AQ /);
+    for (const state of ['normal', 'alert', 'co_emergency', 'global_gate', 'disabled', 'unavailable']) {
+      mode.state = state;
+      assert.doesNotMatch(render(), />AQ /, state);
+    }
+    mode.state = 'air_quality';
+    states['input_boolean.air_aq_downstairs_active'].state = 'off';
+    assert.match(render(), />AQ Upstairs</);
+    assert.doesNotMatch(render(), />AQ Downstairs</);
+    delete states['input_boolean.air_aq_upstairs_active'];
+    assert.match(render(), />AQ</);
+    assert.doesNotMatch(render(), />AQ /);
+  });
   for (const kind of ['condensation', 'mould']) {
     test(`${file}: ${kind} reads live severity independently of the room label`, () => {
       const room = 'sensor.worst_room_' + kind;
@@ -57,7 +98,8 @@ for (const file of files) {
     const start = source.indexOf('[[[', field) + 3;
     const end = source.indexOf(']]]', start);
     assert.ok(field >= 0 && end > start);
-    const render = new Function('states', source.slice(start, end));
+    const humidity = new Function('states', 'variables', source.slice(start, end));
+    const render = states => humidity(states, {hi_air_sources:{deltas:[], diagnostics:true}});
     const states = {
       'sensor.house_average_humidity': {state:'65'},
       'sensor.house_humidity_target_low': {state:'50'},
@@ -137,7 +179,8 @@ for (const file of files) {
     assert.ok(render(undefined, { ...base, 'sensor.house_humidity_target_low': { state: '70' } }).includes('Humidity: Unavailable.'));
   });
   test(`${file}: output summary uses resolved identities and observed states`, () => {
-    const render = expression(source, 'input_boolean.air_control_output_expanded', 'label');
+    const label = expression(source, 'input_boolean.air_control_output_expanded', 'label');
+    const render = (entity, states) => label(entity, states, {hi_co_active:false});
     const states = {
       'fan.kitchen_air': { state: 'on', attributes: { friendly_name: 'Study fan', percentage: 35 } },
       'fan.living_room_air': { state: 'off', attributes: { friendly_name: 'Bedroom fan' } },

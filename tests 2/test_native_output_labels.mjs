@@ -8,15 +8,27 @@ const paths = [
   'ui-gallery/default-v2-mobile-aq/card.yaml',
   'ui-gallery/default-v2-tablet-zone-1-cooking/card.yaml',
 ];
+const entry = 'example-entry';
+const coId = 'switch.example_co';
+const activeCo = () => ({state: 'on', attributes: {hi_air_source: {entry, kind: 'co'}}});
 function expression(path) {
   const source = fs.readFileSync(new URL('../' + path, import.meta.url), 'utf8');
   const card = source.indexOf('entity: input_boolean.air_control_output_expanded\n');
   assert.ok(card >= 0);
   const field = card + /^ +label:/m.exec(source.slice(card)).index;
+  const alias = /^ +variables:\n +hi_co_active: \*(\w+)$/m.exec(source.slice(card, field));
+  assert.ok(alias, path + ': missing Outputs CO variable');
+  const anchor = source.indexOf('&' + alias[1] + ' |');
+  assert.ok(anchor >= 0 && anchor < card, path + ': missing CO binding');
+  const open = source.indexOf('[[[', anchor) + 3;
+  const binding = source.slice(open, source.indexOf(']]]', open));
+  const co = new Function('states', binding.replace('const fallback = {}; // HI CO binding',
+    'const fallback = ' + JSON.stringify({entry, co: coId}) + ';'));
   const start = source.indexOf('[[[', field) + 3;
   const body = source.slice(start, source.indexOf(']]]', start));
   const ids = new Function('return ' + /const outputIds = (\[[^\n]+\]);/.exec(body)[1])();
-  return {body, ids, render: new Function('states', body)};
+  const evaluate = new Function('states', 'variables', body);
+  return {body, ids, render: states => evaluate(states, {hi_co_active: co(states)})};
 }
 const labels = paths.map(path => ({path, ...expression(path)}));
 test('all native label copies enforce the same boundary', () => {
@@ -56,11 +68,34 @@ for (const {path, ids, render} of labels) {
     assert.ok(render({}).includes('UNAVAILABLE'));
     const rendered = render({
       [ids[0]]: {state: 'on', attributes: {friendly_name: '  Fan & Filter  ', percentage: 0}},
-      'input_boolean.air_co_emergency_active': {state: 'on'},
+      [coId]: activeCo(),
       'input_boolean.air_isolate_fan_outputs': {state: 'on'},
       'input_boolean.air_isolate_humidifier_outputs': {state: 'on'},
     });
     assert.ok(rendered.includes('Fan &amp; Filter: 0%'));
     assert.ok(rendered.endsWith(' • CO EMERGENCY • FAN ISO • HUM ISO'));
+  });
+  test(path + ': CO follows either the published emergency or a verified switch', () => {
+    const mode = {state: 'normal'};
+    const states = {'sensor.air_control_mode': mode, 'input_boolean.air_co_emergency_active': {state: 'on'}};
+    assert.doesNotMatch(render(states), /CO EMERGENCY/);
+    states[coId] = activeCo();
+    assert.match(render(states), / • CO EMERGENCY$/);
+    for (const marker of [undefined, {entry: 'another-entry', kind: 'co'}, {entry, kind: 'alert'}]) {
+      states[coId].attributes.hi_air_source = marker;
+      assert.doesNotMatch(render(states), /CO EMERGENCY/);
+    }
+    states[coId] = activeCo();
+    const sources = {entry, co: null};
+    states['sensor.hi_diagnostics'] = {state: 'ok', attributes: {current_air_sources: sources}};
+    assert.doesNotMatch(render(states), /CO EMERGENCY/);
+    mode.state = 'co_emergency';
+    assert.match(render(states), / • CO EMERGENCY$/);
+    sources.co = coId;
+    assert.equal(render(states).match(/CO EMERGENCY/g).length, 1);
+    mode.state = 'unavailable';
+    assert.match(render(states), / • CO EMERGENCY$/);
+    delete states[coId];
+    assert.doesNotMatch(render(states), /CO EMERGENCY/);
   });
 }

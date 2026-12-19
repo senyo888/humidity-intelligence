@@ -1120,6 +1120,8 @@ def evaluate(
         "alert_airing": alert_airing,
         # Saved schema-1 cards recognise priority as a veto on room options.
         "status": "priority" if status in ("alert", "user_paused") else status, "cause": cause,
+        # Keep this independent of the first reading gap. Both can apply after startup.
+        **({"outdoor_coverage_unconfirmed": True} if status == "incomplete" and not representative else {}),
         "caption": caption, "source": source, "reason": reason, "house_note": house_note,
         **({"house_caption": house_caption} if house_caption else {}),
         "face_headline": face_headline, "face_detail": face_detail,

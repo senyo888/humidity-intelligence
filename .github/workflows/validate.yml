@@ -12,10 +12,12 @@ jobs:
   ha-compatibility:
     name: Home Assistant ${{ matrix.ha-version }} compatibility
     runs-on: ubuntu-latest
+    env:
+      PYTHONFAULTHANDLER: "1"
     strategy:
       fail-fast: false
       matrix:
-        ha-version: ["2026.5.1", "2026.10.1", "2026.11.0"]
+        ha-version: ["2026.12.2"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -25,6 +27,18 @@ jobs:
         env:
           HA_VERSION: ${{ matrix.ha-version }}
         run: python -m pip install "homeassistant==$HA_VERSION" "pytest==9.1.1"
+      - name: Install the pinned Conversation dependencies for Assist tests
+        shell: python
+        run: |
+          from importlib.resources import files
+          import json
+          import subprocess
+          import sys
+
+          manifest = files("homeassistant") / "components/conversation/manifest.json"
+          requirements = json.loads(manifest.read_text(encoding="utf-8"))["requirements"]
+          subprocess.run([sys.executable, "-m", "pip", "install", "--", *requirements], check=True)
+          subprocess.run([sys.executable, "-m", "pip", "check"], check=True)
       - name: Validate native Home Assistant contracts
         run: >-
           python -m pytest -q
@@ -32,6 +46,17 @@ jobs:
           "tests 2/test_config_flow_cancel_native.py"
           "tests 2/test_ha202611_native.py"
           "tests 2/test_lifecycle_native.py"
+          "tests 2/test_dashboard_help.py"
+          "tests 2/test_mcp_native.py"
+          "tests 2/test_household_native.py"
+          "tests 2/test_assist_native.py"
+      - name: Exercise optional household adapter on loopback
+        run: python tools/household_adapter/check_native.py
+      - name: Check native flow and persistence process exits
+        run: |
+          python -X faulthandler "tests 2/test_config_flow_cancel_native.py"
+          python -X faulthandler "tests 2/test_config_flow_cancel_native.py" \
+            NativeCancelTests.test_custom_meaning_main_save_persists_and_reopens_from_native_entry_store
       - name: Validate staged Options contracts
         run: >-
           python -m pytest -q
@@ -79,7 +104,7 @@ jobs:
         with:
           python-version: "3.14"
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
 

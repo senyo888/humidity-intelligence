@@ -12,6 +12,7 @@ from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.components.switch import SwitchEntity
 
+from .ui.revision import revision_metadata
 from .const import ALERT_TRIGGER_DEFS, DOMAIN, MAX_ALERTS, UI_DROPDOWN_AUTO_CLOSE_SECONDS
 
 _LOGGER = logging.getLogger(__name__)
@@ -42,6 +43,8 @@ DEFAULT_ON = {"air_control_enabled"}
 class HIInputSwitch(SwitchEntity, RestoreEntity):
     """Simple switch-like helper for HI UI compatibility."""
 
+    _unrecorded_attributes = frozenset({"hi_air_source"})
+
     def __init__(
         self,
         entry_id: str,
@@ -56,6 +59,10 @@ class HIInputSwitch(SwitchEntity, RestoreEntity):
         self._attr_name = name or f"HI {key.replace('_', ' ').title()}"
         self._attr_unique_id = f"hi_{entry_id}_input_{key}"
         self._attr_extra_state_attributes = attrs or {}
+        if key == "air_co_emergency_active":
+            self._attr_extra_state_attributes["hi_air_source"] = {
+                "entry": revision_metadata(entry_id)["entry"], "kind": "co"
+            }
         self._auto_close_task: asyncio.Task | None = None
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, "hi")},
@@ -137,6 +144,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
         )
     alert_switches: Dict[int, HIInputSwitch] = {}
     for idx, key, name, attrs in _alert_switch_definitions(entry):
+        attrs["hi_air_source"] = {"entry": revision_metadata(entry.entry_id)["entry"], "kind": "alert"}
         entity = HIInputSwitch(entry.entry_id, key, name=name, attrs=attrs)
         entities.append(entity)
         alert_switches[idx] = entity

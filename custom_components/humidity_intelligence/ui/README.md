@@ -1,5 +1,11 @@
 # Humidity Intelligence V2 UI
 
+The unpublished v2.3.0 build advances Mobile and Tablet to **revision 74**
+with stamp schema 1 and generator contract 1. Run `humidity_intelligence.refresh_ui`
+before exporting. Replace older layouts, including RC.2 revision 71 and
+the unpublished revisions 72 and 73. Replace any saved card that references a renamed
+Output Status entity ID. See [upgrade and rollback](../../../docs/releases/v2.3.0.md).
+
 V2.2.0 retains the final RC1 exports. It uses Mobile and Tablet revision **66**, with stamp schema
 **1** and generator contract **1**. The logo shows **Target humidity** with the profile and percentage range. The second logo line appears when there is a useful detail to show. The logo reflects active alerts
 and the majority response across included rooms. A confirmed opening that needs closing takes precedence. An optional single line shows where warming or cooling could help during a temperature hold. Swipe sideways to read long estimates, and the Whole house details show the complete sentence. To update saved cards at revision 65 or earlier,
@@ -310,8 +316,11 @@ high risk. These profile boundaries are not universal safe cutoffs.
 Missing or invalid high-risk bounds leave the affected humidity context neutral.
 
 The native Outputs summary renders names, presets and states as escaped text.
-Percentages appear only for finite numeric values (including zero); malformed
-percentages use the existing preset/on/off fallback. Gallery mirrors share this rule.
+Percentages appear only for finite numeric values (including zero). Malformed
+percentages use the existing preset/on/off fallback. The summary shows CO EMERGENCY
+when Air Control Mode reports `co_emergency` or this entry’s verified CO switch is on.
+The published emergency stays visible if the switch disappears. Gallery mirrors
+share these rules.
 
 Control row:
 
@@ -455,8 +464,12 @@ The panel must:
 - match active lane
 - reflect gate border color
 - display correct chip state
-- keep alert chipsets to the lane/status chip plus the resolved alert source/context chip only
-- show alert source/context chips only while the backend runtime mode or alert activity state says an alert lane is active
+- lead with the selected response and keep red emphasis for a selected alert or CO emergency
+- show selected alert context only when the published source matches the first non-degraded alert row at the head of the list
+- show one separate amber Warning only when a configured alert switch is on during READY, Zone 1, Zone 2 or AQ and there is no CO emergency
+- keep the Warning generic if context is missing or unmatched. Name the condition and room only when the switch index, trigger and degraded source summary agree with the published context
+- show active AQ level chips only while AQ is the selected response and there is no CO emergency
+- keep the skipped boost explanation in the backend reason, including when no warning chip is available
 - render backend `telemetry_unavailable` as degraded UI truth, not as normal/ready or unknown frontend failure
 - treat missing, unavailable, or unrecognized Air Control Mode telemetry as `UNKNOWN` without inventing a normal lane
 - show readable reason text

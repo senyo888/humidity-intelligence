@@ -124,6 +124,8 @@
         "title": "Temperature change settings",
         "description": "Temperature trend describes how quickly temperature is rising or falling. HI can calculate it from configured temperature sensors, use existing trend sensors, or leave it disabled.\n\n{advanced_note}\n\nAdvanced tuning contains source overrides and the optional Air Control temperature chip row.",
         "data": {
+          "action": "Next step",
+          "confirm_trend": "Use the selected trend sensor with the new temperature source",
           "slope_mode": "Temperature trend source",
           "slope_sources": "Temperature sensors for HI slope",
           "slope_sensors": "Existing slope sensors",
@@ -297,9 +299,9 @@
       },
       "aq_skip": {
         "title": "Air Quality",
-        "description": "Air quality lane not configured.",
+        "description": "No level has a suitable air quality sensor. You can continue without air quality control or go back through humidifiers and zones to review your sensors.",
         "data": {
-          "skip": "Skip air quality setup"
+          "action": "Next step"
         }
       },
       "aq_level1": {
@@ -427,6 +429,7 @@
         "title": "UI cards and dashboard add-ons",
         "description": "Choose the Manual-card layouts you intend to use. Selecting any layout exports the cached card set. Tablet is selected by default. Clear the selection to skip the setup export.\n\n**Dashboard add-ons**\n\n{dependencies}\n\nBackend control works without these optional frontend dependencies. You can revisit their status in HI Settings → Dashboard add-ons.\n\n**Using exported cards**\n\nHI writes card fragments under /config/humidity_intelligence/ui/. Open an exact path from the new notification in File Editor, then paste the complete YAML into a Manual card. HI does not create, register, replace, or delete dashboards.\n\nConfigured alerts:\n{configured_alerts}\n\nNext step: Configuration Walkthrough: {walkthrough_url}",
         "data": {
+          "level_review": "Sensor changes left these settings without a matching level. Review before saving.",
           "ui_layouts": "UI layouts to export",
           "skip": "Continue without reviewing dashboard add-ons"
         },
@@ -520,6 +523,7 @@
       "room_unknown": "Selected room is not in configured telemetry.",
       "room_missing_humidity": "Selected room has no humidity telemetry for room-scoped humidity danger.",
       "room_missing_temp_humidity": "Selected room needs both humidity and temperature telemetry for this room-scoped trigger.",
+      "review_trend_pairing": "A trend sensor was paired with a different temperature source. Check Advanced tuning, then confirm the new pairing or choose another sensor.",
       "ambiguous_slope_mapping": "Cannot uniquely pair every temperature source with a slope sensor. Use matching room names, or select one source and one slope sensor. Existing saved pairs are retained.",
       "guidance_source": "Select a distinct registered outdoor sensor of the indicated type. Indoor control sources cannot be reused.",
       "guidance_replacement": "The selected source changed. Review its current registration.",
@@ -550,6 +554,10 @@
       "init": {
         "title": "Settings",
         "menu_options": {
+          "options_assist": "Signed-in Assist answers",
+          "options_answer_rooms": "Room names in explanations",
+          "options_mcp": "Read-only MCP answers",
+          "options_household": "Household explanations",
           "options_dependencies": "Dashboard add-ons",
           "options_sensors": "Sensors",
           "options_gates": "Operating schedule & limits",
@@ -565,9 +573,48 @@
         },
         "description": "Changes stay in this settings session until you choose Save changes. Closing without saving discards them."
       },
+      "options_done": {
+        "title": "Save settings before approving devices",
+        "description": "These changes can reload HI and disconnect household devices. Keep editing to review your choices, or save the settings without approving new connections. After the reload, reconnect each device, verify its fingerprint and save its approval separately.",
+        "data": {
+          "action": "How would you like to continue?"
+        }
+      },
+      "options_answer_rooms": {
+        "title": "Room names in explanations",
+        "description": "Choose which rooms HI may name in window advice and in mould and condensation risk summaries. One answer can name several rooms. Start with anonymous summaries. A selection applies to all authorised clients on that route, including future clients. Assist and MCP providers may send these names to the cloud or keep them. Household devices can speak them to visitors. This does not enable a route or grant control.\n\nOnly recognised, distinct room names in the current guidance appear. Changing a destination's selection saves only the selected names and removes missing names. Unchanged lists keep their saved names, which can be shared again when they return. To drop only missing names, tick the removal option. To withdraw all names, clear the selections or tick the removal option if none are selected. Choose Save changes to confirm. When guidance is unavailable you can still remove saved names. Wait for current guidance to add names.",
+        "data": {
+          "assist_room_names": "Signed-in Assist",
+          "mcp_room_names": "Authenticated MCP clients",
+          "household_room_names": "Local household clients including shared devices"
+        }
+      },
+      "options_assist": {
+        "title": "Signed-in Assist answers",
+        "description": "Allow selected agents to receive HI explanations for signed-in users with access to the required sources. Their providers may send answers to the cloud and retain them in chat history. Select only agents you trust with these answers. This grants no control and never uses shared-device access.\n\nSave your choices, then add HI signed-in answers to each agent’s tools. Keep its existing tools. To stop, remove HI signed-in answers from the agent first, then clear its selection here and save. If no agents appear, set up a conversation agent first.",
+        "data": {
+          "assist_agents": "Agents allowed to receive explanations"
+        }
+      },
+      "options_household": {
+        "title": "Household explanations",
+        "description": "Share window advice, control decisions, Stability movement, humidification, output monitoring and dashboard help. Personal requests still need source permissions. Use only trusted local adapters. No cloud delivery. Anyone at an approved device, including visitors, can hear these answers without signing in.\n\nEnable and save first. Connect the device through its adapter, reopen this page and compare its certificate fingerprint before selecting it. Save within five minutes of connecting to approve. Deselect and save to revoke. A reconnect or restart requires fresh approval.",
+        "data": {
+          "household_answers": "Share household explanations",
+          "household_connections": "Approved local connections"
+        }
+      },
+      "options_mcp": {
+        "title": "Read-only MCP answers",
+        "description": "Live answers require read access to their sources. A conversation agent with HI selected can explain the dashboard without household readings. Use the first switch for a dedicated read-only HI server. Use both for a shared server or one that allows actions. Other tools keep their permissions. Clients may retain answers.\n\nTo withdraw sharing, turn off the second switch and save. Before disabling answers, remove HI from explicit selections in conversation agents and shared servers so other tools keep working. Servers exposing all AI tools need no server edit.",
+        "data": {
+          "mcp_read_only": "Enable read-only HI answers",
+          "mcp_shared": "Allow HI on a shared or action-capable MCP Server"
+        }
+      },
       "options_dependencies": {
         "title": "Dashboard add-ons",
-        "description": "Optional frontend custom cards used by the Humidity Intelligence dashboards.\n\n{dependencies}\n\nCustom card lines include upstream repository links. On Home Assistant 2026.11 or later, use Settings → Marketplace to install or verify optional cards; on earlier supported versions, use HACS. Also check Dashboard resources.\n\nNeed help finishing setup? Open the Configuration Walkthrough for the recommended dependency, dashboard, and first-run checks: {walkthrough_url}",
+        "description": "Optional frontend custom cards used by the Humidity Intelligence dashboards.\n\n{dependencies}\n\nCustom card lines include upstream repository links. Use Settings → Marketplace to install or verify optional cards. Also check Dashboard resources.\n\nNeed help finishing setup? Open the Configuration Walkthrough for the recommended dependency, dashboard, and first-run checks: {walkthrough_url}",
         "data": {
           "skip": "Continue without reviewing dashboard add-ons"
         }
@@ -922,6 +969,7 @@
         "title": "Temperature change settings",
         "description": "Temperature trend describes how quickly temperature is rising or falling. HI can calculate it from configured temperature sensors, use existing trend sensors, or leave it disabled.\n\n{advanced_note}\n\nAdvanced tuning contains source overrides and the optional Air Control temperature chip row.\n\nCurrent slope configuration:\n{configured_slope}",
         "data": {
+          "confirm_trend": "Use the selected trend sensor with the new temperature source",
           "slope_mode": "Temperature trend source",
           "slope_sources": "Temperature sensors used as slope sources",
           "slope_sensors": "Provided slope sensor entities",
@@ -1141,6 +1189,7 @@
       "meaning_in_use": "This meaning is used by saved rules. Choose a replacement or explicitly remove those rules.",
       "invalid_replacement": "Choose a different saved meaning or a standard classification as the replacement.",
       "invalid_instructions": "Use at most 240 characters of plain text. Line breaks are allowed; other control characters are not.",
+      "review_trend_pairing": "A trend sensor was paired with a different temperature source. Check Advanced tuning, then confirm the new pairing or choose another sensor.",
       "ambiguous_slope_mapping": "Cannot uniquely pair every temperature source with a slope sensor. Use matching room names, or select one source and one slope sensor. Existing saved pairs are retained.",
       "guidance_source": "Select a distinct registered outdoor sensor of the indicated type. Indoor control sources cannot be reused.",
       "guidance_replacement": "The selected source changed. Review its current registration.",
@@ -1169,6 +1218,8 @@
       "combined_source": "Choose a mean helper or a custom average with a source_entities list matching these rooms for this measurement."
     },
     "abort": {
+      "household_connection_unavailable": "A selected connection expired or disconnected. No changes were saved. Reconnect the device, reopen settings and check its fingerprint before saving within five minutes.",
+      "answer_access_changed": "Settings changed while you were editing. Reopen settings and review the current selections.",
       "user_cancelled": "Options closed without saving."
     }
   },

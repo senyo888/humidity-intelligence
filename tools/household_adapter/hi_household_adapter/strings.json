@@ -1,0 +1,23 @@
+{
+  "title": "HI Household Adapter",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect dedicated household devices",
+        "description": "This opens a local mutual TLS listener. Use loopback for a client on this host or one specific private LAN address. Anyone near an approved device can hear its answers. Check the device fingerprint in HI before approving it. Never forward this port.",
+        "data": {"address": "Local IPv4 address", "port": "Dedicated port"}
+      }
+    },
+    "error": {
+      "invalid_address": "Enter a specific loopback or private IPv4 address.",
+      "certificate_address": "Use the IP address on the server certificate or generate a new kit for this address.",
+      "invalid_keys": "Check the adapter certificate, private key permissions, CA and device list in the hi_household_adapter configuration folder."
+    },
+    "abort": {
+      "single_instance_allowed": "Only one HI household adapter is supported.",
+      "already_configured": "The household adapter is already configured.",
+      "need_hi": "Load one compatible Humidity Intelligence entry first.",
+      "enable_sharing": "Enable and save household explanations in Humidity Intelligence first."
+    }
+  }
+}
