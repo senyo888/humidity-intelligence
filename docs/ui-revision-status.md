@@ -1,5 +1,9 @@
 # Rendered UI revision
 
+**v2.3.0-rc.2 (unpublished).** UI unchanged and compatible with RC.1.
+Mobile and Tablet retain revision 71, stamp schema 1 and generator contract 1.
+Standalone is unchanged. [Upgrade and rollback](releases/v2.3.0-rc.2.md).
+
 **v2.3.0-rc.1 (unpublished).** UI unchanged and compatible with Beta 23.
 Mobile and Tablet retain revision 71, stamp schema 1 and generator contract 1.
 Standalone is unchanged. [Upgrade and rollback](releases/v2.3.0-rc.1.md).

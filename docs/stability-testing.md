@@ -1,9 +1,6 @@
 # Stability Score testing
 
-Status: formula 4 with V2 UI revision 13 in [published Stable v2.1.1](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.1.1),
-released on 24 October 2026. This guide describes validation of
-[the canonical contract](stability-score-accepted-baseline.md); it does not establish
-an individual deployment or live-observation result.
+The [v2.3.0-rc.2 preview](releases/v2.3.0-rc.2.md) retains formula 4 and uses Mobile and Tablet revision 71. [Published Stable v2.2.0](releases/v2.2.0.md) uses revision 66. This guide tests the [score contract](stability-score-accepted-baseline.md) with synthetic evidence.
 
 Review regressions must exercise real snapshot capture with no routine AQ sensors,
 CO-only configurations and configured-but-missing AQ. Only the last case blocks
@@ -35,6 +32,14 @@ speeds, scrubbing, stage jumps and all four LED-colour moments. The full replay 
 regression also sends every backend snapshot through the shipped renderer: available
 scores must retain a valid headline and reconciled deductions, while unavailable
 scores must not acquire a calculation.
+
+Open the badge during playback. The timeline should pause. Try **Recovery** with Enter, then **Live unavailable** with Space. The first has a calculation. The second explains the missing evidence. Close the dialog with its button or Escape. Focus should return to the badge at the same point on the timeline.
+
+To repeat the browser checks, use the [browser harness](../tests%202/browser_touch/README.md) Playwright installation and its `PLAYWRIGHT_MODULE` setting. This standalone check needs no button-card file, server or HA credentials.
+
+```sh
+node tools/stability-scenario/check_browser.mjs /tmp/hi-stability-scenario.html
+```
 
 | Area | Required regression evidence |
 | --- | --- |

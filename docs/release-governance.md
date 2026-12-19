@@ -13,7 +13,7 @@ write-ups below established content; README release artwork belongs in `Release 
 Do not change test baselines merely to make an unapproved redesign pass. The approved website
 placement retains the HI logo/name hero over `assets/first-interaction-welcome.png`,
 the same image used by the issue welcome message.
-Feature the v2.2 Ventilation Guidance release artwork below the product hero. The homepage links to the Stability Score guide, which preserves the v2.1 artwork, LEDs and pause control.
+Feature HI MCP below the product hero, keeping the existing Get started and support manual controls. Label the preview separately from the published Stable download. Keep the v2.2 artwork with Ventilation Guidance. The homepage links to the Stability Score guide, which preserves the v2.1 artwork, LEDs and pause control.
 
 Use `.github/pull_request_template.md` when preparing or updating a PR. Preserve its
 `Maintainer notes` section and any existing human-authored content verbatim. That
@@ -34,6 +34,7 @@ House review must assess these authority boundaries as well as internal consiste
 
 ## Canonical Version Model
 
+- `2.3.0-rc.2` is an unpublished candidate. **UI unchanged and compatible** against `2.3.0-rc.1`. Mobile and Tablet retain revision 71, stamp schema 1 and generator contract 1. Standalone unchanged. [Upgrade and rollback](releases/v2.3.0-rc.2.md).
 - `2.3.0-rc.1` is an unpublished candidate. **UI unchanged and compatible** against `2.3.0-beta.23`. Mobile and Tablet retain revision 71, stamp schema 1 and generator contract 1. Standalone unchanged. [Upgrade and rollback](releases/v2.3.0-rc.1.md).
 - `2.3.0-beta.23` is an unpublished candidate. **UI unchanged and compatible** against `2.3.0-beta.22`. Mobile and Tablet retain revision 71, stamp schema 1 and generator contract 1. Standalone unchanged. [Upgrade and rollback](releases/v2.3.0-beta.23.md).
 - `2.3.0-beta.22` is an unpublished candidate. **UI unchanged and compatible** against `2.3.0-beta.21`. Mobile and Tablet retain revision 71, stamp schema 1 and generator contract 1. Standalone unchanged. [Upgrade and rollback](releases/v2.3.0-beta.22.md).
@@ -833,6 +834,17 @@ runtime validation, Bella coherence review, Aetherwing validation, or version go
 Preflight findings are packaging/readiness findings only; they must not imply runtime
 behavior, service, diagnostics, UI generation, or configuration-flow changes unless a
 separate implementation patch is explicitly approved.
+
+### Checking local branding
+
+[Home Assistant](https://contributors.home-assistant.io/blog/2026/02/24/brands-proxy-api/) prefers the integration’s own `brand/` files. The [HACS validator](https://github.com/hacs/integration/blob/main/custom_components/hacs/validate/brands.py) checks the tracked component icon before using its external fallback. An external-only probe can report “No branding found” even with valid local images.
+
+Keep the raw result. Verify both tracked mirrors against the source PNGs, run the native local-image test in the [pinned HA environment](config-flow-testing.md), and [verify the exact ZIP](release-packaging.md). If those pass and the only branding finding is an external icon miss, record that specific finding as an external lookup limitation. Investigate missing, mismatched or unservable images and any separate HACS failure.
+
+```sh
+python -X faulthandler -m pytest "tests 2/test_ha202611_native.py" -k local_brand_images
+python "tests 2/test_workflows.py"
+```
 
 ## HA Lab Operational Beta Validation
 

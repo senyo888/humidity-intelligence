@@ -14,19 +14,20 @@
 [![Sponsor](https://img.shields.io/badge/Sponsor-GitHub%20Sponsors-ea4aaa?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/senyo888)
 [![Star Humidity Intelligence](https://img.shields.io/badge/Star%20%2F%20Support-Humidity%20Intelligence-2ea44f?logo=github&logoColor=white)](https://github.com/senyo888/humidity-intelligence)
 
-**v2.2 · Ventilation Guidance.** Would opening a window help a humid room, or just make it colder? HI compares the air on both sides and explains what could help. [v2.2.0 is the current Stable release](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.2.0). [What changes on the dashboard](#ventilation-guidance)
+**[HI MCP · v2.3.0-rc.2 preview](#hi-mcp)** — “Should I open the window?” HI can explain how the air outside would affect the room. Explore all six read-only answers in the unpublished candidate. [Ventilation Guidance v2.2.0 remains the current Stable release](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.2.0).
 
 ## Contents
 
 - [TL;DR](#tldr)
+- [Support Humidity Intelligence](#support-humidity-intelligence)
+- [What Is Humidity Intelligence](#what-is-humidity-intelligence)
+- [HI MCP](#hi-mcp)
 - [Ventilation Guidance](#ventilation-guidance)
 - [Standalone HI Ventilation Guidance card](#standalone-hi-ventilation-guidance-card)
 - [Stability Score](#stability-score)
 - [Project Site and Search Discovery](#project-site-and-search-discovery)
 - [Wiki and Support Manual](#wiki-and-support-manual)
-- [What Is Humidity Intelligence](#what-is-humidity-intelligence)
 - [V2 UI Example](#v2-ui-example)
-- [Support Humidity Intelligence](#support-humidity-intelligence)
 - [Why Environmental Stability Matters](#why-environmental-stability-matters)
 - [Air Quality and Environmental Stability](#air-quality-and-environmental-stability)
 - [Season-Aware Environmental Control](#season-aware-environmental-control)
@@ -49,20 +50,11 @@
 
 ## TL;DR
 
-Humidity Intelligence coordinates humidity and air quality control in Home Assistant. It also helps you decide whether to open a window. With an outside temperature and humidity sensor, HI compares the incoming air with each room and shows where venting could help, where to wait and when to consider closing a reported opening.
+Humidity Intelligence coordinates humidity and air quality in Home Assistant. It selects one ventilation response per cycle and evaluates humidification separately. With an outdoor sensor, HI can also tell you when opening a window could help.
 
-Each cycle, HI selects **one ventilation response** using indoor readings, moisture risks, carbon monoxide (CO), presence, time, pauses and overrides. It evaluates humidifier demand separately.
+**Coming in [HI MCP](#hi-mcp) · v2.3.0-rc.2, unpublished.** In signed-in Assist, you can ask about a shared room and follow up for clarification. HI explains its recommendation and flags any gaps in the readings. The six read-only tools are off by default. This candidate requires Home Assistant 2026.12.2 or newer.
 
-It gives you:
-
-- seasonal humidity targets
-- deterministic lane priority
-- safe degraded behavior when inputs are missing
-- exported Lovelace Manual-card YAML backed by runtime truth
-- native Home Assistant diagnostics for support and triage
-- services for dashboard export, self-check, diagnostics, pause/resume, and release validation
-
-For v2.2.0, back up your package, settings and saved cards. Install the complete update and restart Home Assistant. Refresh the HI mappings, then re-export each older layout you use. Mobile and Tablet use **revision 66**. At **revision 65 or earlier**, replace the entire Manual-card YAML with the new export. Replace older standalone cards too. You can keep all three final RC1 exports. [Updating and rollback](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.2.0#updating-and-rollback)
+**Current Stable · v2.2.0** — Back up your package, settings and saved cards. Install the complete update and restart Home Assistant. Refresh the HI mappings, then re-export each older layout you use. Mobile and Tablet use **revision 66**. At **revision 65 or earlier**, replace the entire Manual-card YAML with the new export. Replace older standalone cards too. You can keep all three final v2.2.0-rc.1 exports. [Updating and rollback](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.2.0#updating-and-rollback)
 
 Check [GitHub Releases](https://github.com/senyo888/humidity-intelligence/releases/latest)
 for publication status and confirm the version offered by Marketplace or HACS
@@ -70,6 +62,71 @@ separately from the loaded package. Optional Lab evidence is advisory; canonical
 tests, review, CI, version governance and maintainer decisions govern release.
 
 ---
+
+## Support Humidity Intelligence
+
+### Enjoying Humidity Intelligence?
+
+If you're finding Humidity Intelligence useful, insightful, or just interesting to explore, consider giving the repository a star.
+
+It helps others discover the project, supports ongoing development, and shows that this kind of deterministic, explainable approach to Home Assistant has community value.
+
+[⭐ Star Humidity Intelligence on GitHub](https://github.com/senyo888/Humidity-Intelligence)
+
+Optional sponsorship is also available through GitHub Sponsors:
+
+[Support the project on GitHub Sponsors](https://github.com/sponsors/senyo888)
+
+Sponsorship is optional and separate from support SLAs, private support obligations,
+feature guarantees, release commitments, and Home Assistant / HACS behavior.
+
+---
+
+## What Is Humidity Intelligence
+
+Humidity Intelligence uses room sensors and seasonal targets to coordinate your home’s fans, purifiers and humidity equipment. It tracks temperature drift, air quality, condensation and mould risk, then shows which condition took priority and why.
+
+In the 2.3 candidate, [HI MCP](#hi-mcp) makes these explanations available to compatible clients. Your assistant can put routine answers into its own words. HI supplies the evidence and retains control.
+
+Optional Ventilation Guidance adds the decision you make yourself. Using temperature and relative humidity from the same outside instrument, HI shows whether opening a window or exterior door could move a particular room closer to target. A mapped contact lets it follow the room while the opening is in use.
+
+With configured sensors, Humidity Intelligence can control devices such as:
+
+- air purifiers
+- dehumidifiers
+- extractor fans
+- humidifiers
+- ventilation systems
+- smart lighting alerts
+
+Common situations include the following.
+
+- rising bathroom humidity can trigger extractor and ventilation behaviour before condensation settles
+- poor air quality from cooking or occupancy can activate configured purification or ventilation zones
+- unstable overnight humidity can be corrected gradually to improve comfort and reduce moisture stress
+- dangerous conditions such as mould-risk humidity or carbon monoxide escalation can trigger higher-priority safety responses
+
+The dashboard shows the active zone, seasonal targets, alerts and reason for the equipment response.
+
+---
+
+## HI MCP
+
+**v2.3.0-rc.2 · Unpublished preview** — An example in signed-in Assist with a shared room name
+
+> **You** — Would opening the window in the study help?
+>
+> **HI** — I’d wait. Humidity is already in range.
+>
+> **You** — Can you explain that, please?
+>
+> **HI** — The incoming air could lower the humidity in the study below its target range.
+
+In the same Assist conversation, follow up within two minutes. Say “the whole house” to change the scope. MCP and household clients must send a complete question each time. When just part of a room reported, HI says so. It counts rooms even when it can’t share their names.
+
+Ask about **window advice**, **air control**, **Stability Score**, **humidification**, **output monitoring** or **the dashboard**. Choose [signed-in Assist](docs/assist-answers.md), an [authenticated Model Context Protocol client](docs/mcp-answers.md) or an [approved shared device](docs/household-answers.md). Each needs its own setup. Asking what a control does leaves it untouched.
+
+[When HI cannot advise on windows](docs/assist-answers.md#when-hi-cannot-advise-on-windows) · [Ask what a dashboard item means](docs/mcp-answers.md#explain-the-hi-dashboard)
 
 ## Ventilation Guidance
 
@@ -137,30 +194,6 @@ repository source, release notes, GitHub releases, and
 
 ---
 
-## What Is Humidity Intelligence
-
-Humidity Intelligence uses room sensors and seasonal targets to coordinate your home’s fans, purifiers and humidity equipment. It tracks temperature drift, air quality, condensation and mould risk, then shows which condition took priority and why.
-
-Optional Ventilation Guidance adds the decision you make yourself. Using temperature and relative humidity from the same outside instrument, HI shows whether opening a window or exterior door could move a particular room closer to target. A mapped contact lets it follow the room while the opening is in use.
-
-With configured sensors, Humidity Intelligence can control devices such as:
-
-- air purifiers
-- dehumidifiers
-- extractor fans
-- humidifiers
-- ventilation systems
-- smart lighting alerts
-
-Common situations include the following.
-
-- rising bathroom humidity can trigger extractor and ventilation behaviour before condensation settles
-- poor air quality from cooking or occupancy can activate configured purification or ventilation zones
-- unstable overnight humidity can be corrected gradually to improve comfort and reduce moisture stress
-- dangerous conditions such as mould-risk humidity or carbon monoxide escalation can trigger higher-priority safety responses
-
-The dashboard shows the active zone, seasonal targets, alerts and reason for the equipment response.
-
 ## V2 UI Example
 
 The main cards keep window advice, the equipment response and Stability Score together. These Mobile and Tablet screenshots show how to read them in context. Select either picture to see it at full size.
@@ -178,25 +211,6 @@ Here, eight of nine rooms have usable comparisons. Expand **Whole house** for th
 ### Conditions and response
 
 An active alert owns the logo. A named window or exterior door can still appear underneath if brief venting could help the affected room recover. Tap the status chip for the equipment response and its history. [Browse the UI Gallery](ui-gallery/README.md)
-
----
-
-## Support Humidity Intelligence
-
-### Enjoying Humidity Intelligence?
-
-If you're finding Humidity Intelligence useful, insightful, or just interesting to explore, consider giving the repository a star.
-
-It helps others discover the project, supports ongoing development, and shows that this kind of deterministic, explainable approach to Home Assistant has community value.
-
-[⭐ Star Humidity Intelligence on GitHub](https://github.com/senyo888/Humidity-Intelligence)
-
-Optional sponsorship is also available through GitHub Sponsors:
-
-[Support the project on GitHub Sponsors](https://github.com/sponsors/senyo888)
-
-Sponsorship is optional and separate from support SLAs, private support obligations,
-feature guarantees, release commitments, and Home Assistant / HACS behavior.
 
 ---
 
@@ -465,30 +479,19 @@ must be reviewable from tracked repository files.
 
 ## Current Release Highlights
 
-**V2.2.0** adds optional window and exterior-door advice. Tap the HI logo to see which rooms could benefit from outdoor air. When a mapped opening is already open, HI follows the room’s response and can explain when to close it. [Ventilation guidance](docs/ventilation-guidance.md)
+**HI MCP · v2.3.0-rc.2 preview** adds [six explanations and follow-up questions](#hi-mcp). Mobile and Tablet use revision 71. [What changed since v2.2.0](docs/releases/v2.3.0-rc.2.md)
 
-V2.2.0 uses **revision 66** for Mobile and Tablet, superseding 1–65. For older layouts, run `refresh_ui`, export each one you use with `view_cards` or `dump_cards`, and replace the complete saved card. The final RC1 exports, including its compact HI Ventilation Guidance card, remain compatible. [Card compatibility and rollback](docs/releases/v2.2.0.md#updating-and-rollback)
+**Ventilation Guidance · v2.2.0 Stable** adds window advice and optional opening contacts. Mobile and Tablet use revision 66, superseding 1–65. Run `refresh_ui`, export each layout with `view_cards` or `dump_cards`, and replace older saved cards in full. [Card compatibility and rollback](docs/releases/v2.2.0.md#updating-and-rollback)
 
 ---
 
 ## Installation
 
-For v2.2.0, see the [upgrade steps for your saved cards](docs/releases/v2.2.0.md#updating-and-rollback), including Mobile, Tablet and the standalone Ventilation Guidance card.
+**Stable v2.2.0** uses Mobile and Tablet revision 66. Refresh the HI mappings with `refresh_ui`, then use `view_cards` or `dump_cards` for the [layouts you need to replace](docs/releases/v2.2.0.md#updating-and-rollback).
 
-**v2.3.0-rc.1 (unpublished)** requires Home Assistant **2026.12.2** or newer for every
-installation method. Upgrade Core first. After a package update restart Home
-Assistant. Beta 23's [revision 71](docs/releases/v2.3.0-rc.1.md) remains compatible.
-Refresh and replace older layouts and any saved card using a former entity ID.
-[Read-only MCP answers](docs/mcp-answers.md) and shared access default to off.
+**Preview v2.3.0-rc.2** requires Home Assistant **2026.12.2** or newer. Upgrade Core first. Back up the package, settings and saved cards. Install the complete package and restart Home Assistant. Sampling starts over. Replace revision 66 Mobile and Tablet cards with the full revision 71 exports. Beta 23’s revision 71 cards remain compatible. Refresh any saved reference to a renamed Output Status entity. [Upgrade and rollback](docs/releases/v2.3.0-rc.2.md)
 
-[Household explanations](docs/household-answers.md) require separate setup.
-The optional [local adapter](tools/household_adapter/README.md) connects dedicated
-household devices through individual certificates and explicit HI approval.
-The [dashboard guide](docs/mcp-answers.md#explain-the-hi-dashboard) can also
-explain labels, gestures and history destinations without live readings.
-
-[Signed-in Assist answers](docs/assist-answers.md) require separate approval in
-HI and selection in the conversation agent. Cloud agents may retain answers.
+Choose which of the [three access routes](#hi-mcp) to enable. Approve Assist in both HI and the agent. Cloud providers may retain answers. Shared devices require a trusted local adapter and explicit HI approval. The [example adapter](tools/household_adapter/README.md) is a separate development tool. Review existing grants before upgrading. Reapprove shared connections after restart. All three [room-name lists](docs/assist-answers.md#room-names-in-explanations) start empty.
 
 ### Option A - Marketplace or HACS (Recommended)
 
@@ -629,6 +632,14 @@ Setup shape:
 7. Air Quality
 8. Alerts and CO Emergency
 9. UI cards and optional dashboard add-on status
+
+**New in RC.2.** Choose **Back to humidifiers** on the Air Quality
+page if you need to add a missing sensor. From **Zones**, go back to
+**Temperature change settings** or directly to **Sensors** if you have no
+temperature sensors. **Back to sensors** keeps your last confirmed trend
+settings. If the temperature sensors or their assignments change, review the
+trend sources again. Before saving, HI flags any humidifier or air quality
+settings left without a matching level.
 
 Key setup guidance:
 
@@ -796,18 +807,21 @@ CO emergency pressure. Details are in
 
 ## Release Notes
 
-### v2.3.0-rc.1 — HI MCP (Unpublished candidate)
+### v2.3.0-rc.2 — HI MCP (Unpublished candidate)
 
 ![Humidity Intelligence v2.3 · HI MCP · Ask HI about your home](assets/release_banner/v2.3_hi-mcp.png)
 
-“Would opening the window in the study help?” Ask a compatible assistant,
-then ask “Why?” HI checks the latest readings and tells you when only part
-of the room reported. Explore six read-only answers through [Assist](docs/assist-answers.md),
+Ask “Would opening the window in the study help?” in signed-in Assist.
+If HI recommends waiting, you can ask “What would need to change?”
+HI checks the latest readings and tells you if only some sensors in the room reported. Explore six read-only answers through [Assist](docs/assist-answers.md),
 [MCP](docs/mcp-answers.md) or a [shared device](docs/household-answers.md).
+
+Ask “Do any HI outputs need my attention?” and follow up with “Please explain”.
+With Output Status access, Assist can explain filter, refill, cleaning and low battery notices.
 
 Requires Home Assistant 2026.12.2 or newer. Mobile and Tablet retain revision 71.
 
-[Upgrade and rollback](docs/releases/v2.3.0-rc.1.md)
+[Upgrade and rollback](docs/releases/v2.3.0-rc.2.md) · [Remove HI selections before downgrading](docs/mcp-answers.md#stop-access-or-roll-back)
 
 ### v2.2.0 — Ventilation Guidance (Current Stable)
 
@@ -815,235 +829,41 @@ Published 6 December 2026. [Release and downloads](https://github.com/senyo888/h
 
 ![Humidity Intelligence v2.2 Ventilation Guidance release illustration](assets/release_banner/v2.2_ventilation-guidance.jpg)
 
-The optional **HI Ventilation Guidance** card shows room and outdoor conditions at a glance. Tap its logo for the humidity target graph or its body for room details and history. Mapped windows and exterior doors help HI explain when to keep venting or consider closing. Final RC1 cards remain compatible. Upgrading from v2.1.3? Refresh the HI mappings and re-export each layout you use. Replace the complete saved card at revision 65 or earlier. [What’s new, card upgrades and rollback](docs/releases/v2.2.0.md)
+The optional **HI Ventilation Guidance** card shows room and outdoor conditions at a glance. Tap its logo for the humidity target graph or its body for room details and history. Mapped windows and exterior doors help HI explain when to keep venting or consider closing. Final RC1 cards remain compatible with v2.2.0. Upgrading from v2.1.3? Refresh the HI mappings and re-export each layout you use. Replace the complete saved card at revision 65 or earlier. [What’s new, card upgrades and rollback](docs/releases/v2.2.0.md)
 
 <!-- Current Stable is expanded. Earlier releases and candidates remain
 under Previous Releases; CHANGELOG.md retains the complete detailed history. -->
 <details>
 <summary>Previous Releases</summary>
 
-### v2.3.0-beta.23 — Follow up about a room (Earlier unpublished candidate)
-
-Ask “Which rooms could benefit from airing?” then “What about the study?”
-HI checks that room against the latest guidance and your current access.
-You can also ask “How many fans are on?” or follow a question about the
-ventilation logo with “What about tapping it?” Asking leaves controls alone.
-
-Requires Home Assistant 2026.12.2 or newer. Mobile and Tablet stay at revision 71.
-
-[Upgrade and rollback](docs/releases/v2.3.0-beta.23.md)
-
-### v2.3.0-beta.22 — Ask about current conditions (Earlier unpublished candidate)
-
-Ask “Are the HI outputs reporting?” and then “How many?” to check reporting
-and coverage. Ask about the chip rows or follow a logo hold question with
-“And if I just tap it?” to hear what the card does. Signed-in readers with
-access to the mapped fans can ask how many mapped fan outputs are reported on, separately from HI’s
-decision. The answer gives counts and cannot confirm physical airflow.
-
-Requires Home Assistant 2026.12.2 or newer. Mobile and Tablet stay at revision 71.
-
-[Upgrade and rollback](docs/releases/v2.3.0-beta.22.md)
-
-### v2.3.0-beta.21 — Keep Output Status connected after a rename (Earlier unpublished candidate)
-
-Changing the Output Status entity ID now keeps monitoring connected. The next
-source update appears under the new ID. Disabling or removing a running sensor
-stops its current observer. Turn off output monitoring in HI to keep it off.
-Equipment control is unchanged.
-
-Requires Home Assistant 2026.12.2 or newer. Mobile and Tablet stay at revision
-71. Replace saved cards that reference the former ID.
-[Upgrade and rollback](docs/releases/v2.3.0-beta.21.md)
-
-### v2.3.0-beta.20 — Current Air Control on busy dashboards (Earlier unpublished candidate)
-
-Current Air Control checks the sources it needs on busy dashboards. AQ stays
-first if air quality controls ventilation. A separate amber warning can name
-a room when HI can verify the source. Read the reason for any skipped boost,
-even if the warning is absent.
-
-Requires Home Assistant 2026.12.2 or newer. Replace the full Mobile and Tablet
-cards with revision 71. The standalone ventilation card is unchanged.
-[Upgrade and rollback](docs/releases/v2.3.0-beta.20.md)
-
-### v2.3.0-beta.19 — When automatic control is on hold (Earlier unpublished candidate)
-
-Ask “How’s HI today?” for a house summary, or “Is there an alert?” for the
-last alert check. HI explains what it could verify during a hold. Ask how a
-fan affects humidity, then ask for more detail.
-
-Requires Home Assistant 2026.12.2 or newer. Keep revision 68 cards.
-[Changes and rollback](docs/releases/v2.3.0-beta.19.md)
-
-### v2.3.0-beta.18 — Which rooms need attention? (Earlier unpublished candidate)
-
-Ask “Which rooms are at risk of condensation?” HI groups the rooms it can check
-and explains any gaps. Ask “Tell me more” in Assist for details. You can also
-ask whether the selected equipment can dry the air.
-
-Requires Home Assistant 2026.12.2 or newer. Keep revision 68 cards.
-[Changes, risk readings and rollback](docs/releases/v2.3.0-beta.18.md)
-
-### v2.3.0-beta.17 — Alerts alongside ventilation (Earlier unpublished candidate)
-
-Ask “Is there an alert?” or “Is AQ active?”
-HI separates the alerts it recorded from the response it selected. If it
-couldn’t match an alert to equipment for a boost, you’ll hear that too.
-
-Requires Home Assistant 2026.12.2 or newer. Keep revision 68 cards.
-[Changes and rollback](docs/releases/v2.3.0-beta.17.md)
-
-### v2.3.0-beta.16 — Follow up in Assist (Earlier unpublished candidate)
-
-Ask “Is Zone 1 active?” then “And Zone 2?” HI checks each answer afresh.
-During collection, ask “How many samples does the Stability Score still need?”
-
-Requires Home Assistant 2026.12.2 or newer. Keep revision 68 cards.
-[Changes and rollback](docs/releases/v2.3.0-beta.16.md)
-
-### v2.3.0-beta.15 — Correct a room in Assist (Earlier unpublished candidate)
-
-Asked about condensation in the wrong room? Say “I meant the study.”
-HI checks the new room before answering. You can also ask “Is HI showing
-Ready or an alert?” or “What needs to change before we open a window
-in the study?” HI uses its latest verified decision or comparison.
-
-Requires Home Assistant 2026.12.2 or newer. Keep revision 68 cards.
-[Changes and rollback](docs/releases/v2.3.0-beta.15.md)
-
-### v2.3.0-beta.14 — Ask about the house and individual rooms (Earlier unpublished candidate)
-
-Ask “How’s the house humidity?” or “What’s the mould risk in the study?”
-Follow up with “And the kitchen?” Check which zone HI selected, what
-triggered the response or how humidity compares with its seven-day mean.
-
-Requires Home Assistant 2026.12.2 or newer. Keep revision 68 cards.
-[Changes, data sharing and rollback](docs/releases/v2.3.0-beta.14.md)
-
-### v2.3.0-beta.13 — Window advice during an equipment hold (Earlier unpublished candidate)
-
-When everyone is recorded as away, HI can still answer “Would airing the
-study help?” It checks current conditions and moisture risks while the
-existing hold continues to govern equipment. Room sharing stays as configured.
-
-Requires Home Assistant 2026.12.2 or newer. Keep revision 68 cards.
-[Changes and rollback](docs/releases/v2.3.0-beta.13.md)
-
-### v2.3.0-beta.12 — Shorter follow-ups (Earlier unpublished candidate)
-
-Ask whether airing a shared room could help. If HI is waiting for
-readings, ask “What needs to change?” to hear what the comparison needs.
-After checking outputs, ask “How many are reporting?” for a count.
-When every mapped output has reported, Assist can answer briefly and
-keep any setup or maintenance notice.
-
-Requires Home Assistant 2026.12.2 or newer. Keep revision 68 cards.
-[Changes and rollback](docs/releases/v2.3.0-beta.12.md)
-
-### v2.3.0-beta.11 — Room advice in conversation (Earlier unpublished candidate)
-
-Ask “Would airing the kitchen help?” and follow up with “And the study?”
-or “What would need to change?” HI uses the room’s latest comparison
-and keeps its cautions with the answer. Choose which room names each
-destination can share in [HI options](docs/assist-answers.md).
-
-Ask “How many more do we need?” after checking the Stability Score or
-“How many are reporting?” after asking about outputs. Assist can follow
-the topic and recognise common spelling slips.
-
-Requires Home Assistant 2026.12.2 or newer. Keep revision 68 cards.
-[Changes and rollback](docs/releases/v2.3.0-beta.11.md)
-
-### v2.3.0-beta.10 — Explaining an alert (Earlier unpublished candidate)
-
-Try “How’s HI today?” and then “Stability Score”. Assist can give the
-current score or explain how far collection has progressed. An assistant
-can put ordinary results into its own words and suggest a useful follow-up.
-
-Ask why HI gave an alert priority or what needs to change before it can
-reconsider. [Signed-in Assist](docs/assist-answers.md) keeps short replies
-about window choices on topic during an alert. All six tools tell clients
-when to keep HI’s exact wording. The assistant controls the final reply.
-
-Requires Home Assistant 2026.12.2 or newer. Keep revision 68 cards.
-[Changes and rollback](docs/releases/v2.3.0-beta.10.md)
-
-### v2.3.0-beta.9 — Which room do you mean? (Earlier unpublished candidate)
-
-If outdoor air is too cold for one room but could help another, ask “Which one?”
-[Signed-in Assist](docs/assist-answers.md) can offer both reasons. Say “The
-cold one” or “Both”, then ask “What would need to change?” HI checks the
-latest evidence each time. All six tools remain read-only.
-
-Requires Home Assistant 2026.12.2 or newer. Keep revision 68 cards.
-[Changes and rollback](docs/releases/v2.3.0-beta.9.md)
-
-### v2.3.0-beta.8 — Keep talking to HI (Earlier unpublished candidate)
-
-“Why those two rooms?” A routine sensor update can arrive while you’re
-asking. HI checks the rooms and their reasons again. If the group still
-matches, ask “What would need to change?” to hear what would help each room.
-
-[Signed-in Assist](docs/assist-answers.md) can also recheck a missing result
-and explain what a fan decision can tell you. All six tools remain read-only.
-Requires Home Assistant 2026.12.2 or newer. Keep revision 68 cards.
-[Changes and rollback](docs/releases/v2.3.0-beta.8.md)
-
-### v2.3.0-beta.7 — Follow the explanation (Earlier unpublished candidate)
-
-“Would opening the windows help?” If the answer varies by room, ask “Which
-rooms?” or “What would need to change?” Compatible assistants can explain
-the current comparison in their own words. HI supplies the evidence and
-keeps control of the decision. Alerts, holds and gaps still take priority.
-
-[Choose which room names to share](docs/assist-answers.md#room-names-in-explanations)
-separately for Assist, MCP and local household devices. Each list starts empty.
-Requires Home Assistant 2026.12.2 or newer. Keep revision 68 cards.
-[Changes and rollback](docs/releases/v2.3.0-beta.7.md)
-
-### v2.3.0-beta.6 — Clearer window advice (Earlier unpublished candidate)
-
-“Why should I open the windows?” HI can now explain when a reading is
-missing or the outdoor location still needs confirmation. Both can apply
-even when some rooms have useful advice. [What to check](docs/assist-answers.md#when-hi-cannot-advise-on-windows)
-
-All six [Assist answers](docs/assist-answers.md) remain read-only and opt-in.
-Keep revision 68 cards. Requires Home Assistant 2026.12.2 or newer.
-[Upgrade and rollback](docs/releases/v2.3.0-beta.6.md)
-
-### v2.3.0-beta.5 — Ask HI in Assist (Earlier unpublished candidate)
-
-“Why should I open the windows?” A compatible Assist agent can now ask HI
-for the reason, including any hold or missing evidence. It can also explain
-fan decisions, Stability Score movement, humidification, output monitoring
-and the dashboard. All six tools are read-only.
-
-[Signed-in Assist answers](docs/assist-answers.md) start off. Choose a trusted
-agent and add HI to its tools. Each answer uses the signed-in person’s access.
-A cloud agent may retain answers. [Shared household devices](docs/household-answers.md)
-keep their separate local connection. Requires Home Assistant 2026.12.2 or newer.
-Keep revision 68 cards. [Upgrade and rollback](docs/releases/v2.3.0-beta.5.md)
-
-### v2.3.0-beta.4 (Earlier unpublished candidate)
-
-Beta 4 added everyday English questions and improved interrupted responses
-in the optional household client. [Beta 4 notes](docs/releases/v2.3.0-beta.4.md)
-
-### v2.3.0-beta.3 (Earlier unpublished candidate)
-
-Beta 3 introduced all six read-only household explanations and support for
-approved shared devices. [Beta 3 notes](docs/releases/v2.3.0-beta.3.md)
-
-### v2.3.0-beta.2 (Earlier unpublished candidate)
-
-Beta 2 allowed the five live tools to coexist with other APIs on Home
-Assistant’s MCP Server. [Beta 2 notes](docs/releases/v2.3.0-beta.2.md)
-
-### v2.3.0-beta.1 (Earlier unpublished candidate)
-
-Beta 1 introduced revision 68 and five optional explanations on a dedicated
-read-only MCP Server. [Beta 1 notes](docs/releases/v2.3.0-beta.1.md)
+### Earlier v2.3 candidates · Unpublished
+
+The [changelog](CHANGELOG.md) retains the full development history. Each entry below links to its original candidate notes.
+
+- [v2.3.0-rc.1 — HI MCP](docs/releases/v2.3.0-rc.1.md)
+- [v2.3.0-beta.23 — Follow up about a room](docs/releases/v2.3.0-beta.23.md)
+- [v2.3.0-beta.22 — Ask about current conditions](docs/releases/v2.3.0-beta.22.md)
+- [v2.3.0-beta.21 — Keep Output Status connected after a rename](docs/releases/v2.3.0-beta.21.md)
+- [v2.3.0-beta.20 — Current Air Control on busy dashboards](docs/releases/v2.3.0-beta.20.md)
+- [v2.3.0-beta.19 — When automatic control is on hold](docs/releases/v2.3.0-beta.19.md)
+- [v2.3.0-beta.18 — Which rooms need attention?](docs/releases/v2.3.0-beta.18.md)
+- [v2.3.0-beta.17 — Alerts alongside ventilation](docs/releases/v2.3.0-beta.17.md)
+- [v2.3.0-beta.16 — Follow up in Assist](docs/releases/v2.3.0-beta.16.md)
+- [v2.3.0-beta.15 — Correct a room in Assist](docs/releases/v2.3.0-beta.15.md)
+- [v2.3.0-beta.14 — Ask about the house and individual rooms](docs/releases/v2.3.0-beta.14.md)
+- [v2.3.0-beta.13 — Window advice during an equipment hold](docs/releases/v2.3.0-beta.13.md)
+- [v2.3.0-beta.12 — Shorter follow-ups](docs/releases/v2.3.0-beta.12.md)
+- [v2.3.0-beta.11 — Room advice in conversation](docs/releases/v2.3.0-beta.11.md)
+- [v2.3.0-beta.10 — Explaining an alert](docs/releases/v2.3.0-beta.10.md)
+- [v2.3.0-beta.9 — Which room do you mean?](docs/releases/v2.3.0-beta.9.md)
+- [v2.3.0-beta.8 — Keep talking to HI](docs/releases/v2.3.0-beta.8.md)
+- [v2.3.0-beta.7 — Follow the explanation](docs/releases/v2.3.0-beta.7.md)
+- [v2.3.0-beta.6 — Clearer window advice](docs/releases/v2.3.0-beta.6.md)
+- [v2.3.0-beta.5 — Ask HI in Assist](docs/releases/v2.3.0-beta.5.md)
+- [v2.3.0-beta.4 — Everyday questions](docs/releases/v2.3.0-beta.4.md)
+- [v2.3.0-beta.3 — Shared devices](docs/releases/v2.3.0-beta.3.md)
+- [v2.3.0-beta.2 — Alongside other MCP tools](docs/releases/v2.3.0-beta.2.md)
+- [v2.3.0-beta.1 — Five read-only explanations](docs/releases/v2.3.0-beta.1.md)
 
 ### v2.2.0-rc.1 (Earlier unpublished candidate)
 

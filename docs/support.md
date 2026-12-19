@@ -2,6 +2,16 @@
 
 Use Home Assistant's native diagnostics download when reporting a Humidity Intelligence issue. This is the preferred GitHub support bundle for v2.0.5 and later.
 
+## HI MCP preview
+
+The [v2.3.0-rc.2 preview](releases/v2.3.0-rc.2.md) requires Home Assistant 2026.12.2 or newer. Identify the route before troubleshooting.
+
+- **[Assist](assist-answers.md)** — Check the selected agent and its tool call. An answer based on sensor readings alone may miss HI’s actual decision.
+- **[MCP](mcp-answers.md)** — Refresh discovery with the same authenticated client. Seeing the tools here cannot confirm that Assist selected them.
+- **[Shared device](household-answers.md)** — Verify the approved connection. Keep certificates, device identifiers and connection details private.
+
+If a result is missing, distinguish denied access, stale evidence and incomplete coverage. For an unexpected follow-up, give a short example with fictional room names, the versions, expected answer and actual behaviour. Leave out raw conversations, traces, private readings and credentials. [Check for a matching issue](https://github.com/senyo888/humidity-intelligence/issues) before reporting a reproducible bug.
+
 ## Home Assistant 2026.11
 
 For an installation failure, collect the relevant Marketplace logs: HI diagnostics
@@ -102,7 +112,7 @@ for the separate package, restart, and registration checks.
 
 The historical `v205_release_check` service name is unchanged. Its accepted manifest
 range and result wording cover v2.0.5-v2.0.12 plus v2.1.0-v2.1.2 beta/rc/stable and the
-exact versions v2.1.3-beta.1, v2.1.3-rc.1, v2.1.3, v2.2.0-beta.1, v2.2.0-beta.2, v2.2.0-beta.3, v2.2.0-beta.4, v2.2.0-beta.5, v2.2.0-beta.6, v2.2.0-rc.1, v2.2.0, v2.3.0-beta.1, v2.3.0-beta.2, v2.3.0-beta.3, v2.3.0-beta.4, v2.3.0-beta.5, v2.3.0-beta.6, v2.3.0-beta.7, v2.3.0-beta.8, v2.3.0-beta.9, v2.3.0-beta.10, v2.3.0-beta.11, v2.3.0-beta.12, v2.3.0-beta.13, v2.3.0-beta.14, v2.3.0-beta.15, v2.3.0-beta.16, v2.3.0-beta.17, v2.3.0-beta.18, v2.3.0-beta.19, v2.3.0-beta.20, v2.3.0-beta.21, v2.3.0-beta.22, v2.3.0-beta.23 and v2.3.0-rc.1. The service remains
+exact versions v2.1.3-beta.1, v2.1.3-rc.1, v2.1.3, v2.2.0-beta.1, v2.2.0-beta.2, v2.2.0-beta.3, v2.2.0-beta.4, v2.2.0-beta.5, v2.2.0-beta.6, v2.2.0-rc.1, v2.2.0, v2.3.0-beta.1, v2.3.0-beta.2, v2.3.0-beta.3, v2.3.0-beta.4, v2.3.0-beta.5, v2.3.0-beta.6, v2.3.0-beta.7, v2.3.0-beta.8, v2.3.0-beta.9, v2.3.0-beta.10, v2.3.0-beta.11, v2.3.0-beta.12, v2.3.0-beta.13, v2.3.0-beta.14, v2.3.0-beta.15, v2.3.0-beta.16, v2.3.0-beta.17, v2.3.0-beta.18, v2.3.0-beta.19, v2.3.0-beta.20, v2.3.0-beta.21, v2.3.0-beta.22, v2.3.0-beta.23, v2.3.0-rc.1 and v2.3.0-rc.2. The service remains
 admin-only and runtime/device read-only, writes under
 `<config>/humidity_intelligence/exports/`, and cannot prove physical moisture output.
 Treat its entity-bearing report as local/private until reviewed or sanitized.

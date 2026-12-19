@@ -1,6 +1,6 @@
 # Ask Humidity Intelligence in Assist
 
-The unpublished v2.3.0-rc.1 candidate offers six read-only tools to a
+The unpublished v2.3.0-rc.2 candidate offers six read-only tools to a
 compatible Home Assistant conversation
 agent. Access starts off. It works independently of the [MCP Server](mcp-answers.md) and
 [local household devices](household-answers.md). No personal MCP setup is needed.
@@ -13,6 +13,28 @@ agent. Access starts off. It works independently of the [MCP Server](mcp-answers
 | Is more humidity needed? | Humidification demand, command attempts and reported operation. |
 | Are the outputs reporting? | Monitoring coverage, pending reports and faults. Reporting alone cannot establish equipment health. |
 | What happens when I hold the logo? | What the gesture does. Asking leaves the control untouched. |
+
+## Asking for an explanation
+
+**New in RC.2.** Try “Should I open the study window?” and follow up
+with “Please explain” or “Could you explain your reasoning?” HI checks the
+latest comparison for the study. If a warning has taken priority, you hear
+that warning. “Please explain your reason” after a question about Zone 2
+refers to Zone 2. To ask about the dashboard itself, name the Reason field.
+
+Stay in the same signed-in conversation and follow up on the preceding topic
+within two minutes. HI checks access again. If the subject is unclear, name
+the room or topic in a complete question. An explanation never operates equipment.
+
+“What’s the window advice at the moment?” checks the current guidance.
+Follow up with “What is the explanation?” for the reason behind that advice.
+If you name a room, HI checks the same room again.
+
+“What does HI say about air quality?” asks whether air quality called for a
+response at the last check. “What about the air quality chip row?” asks what
+the measurements mean. Check the row in **Current Air Control** for the
+actual values and units. A control decision cannot tell you the current
+particle concentration or rule out a carbon monoxide alarm.
 
 ## Fan reports
 
@@ -39,6 +61,29 @@ that?” or “How many are reporting?” in the same chat. An immediate tap
 question can refer to the logo you just asked about. A change of subject,
 an expired conversation context or an ambiguous item requires a new reference.
 
+## Output notices and the card version
+
+**New in RC.2.** Ask “Do any HI output devices need my
+attention?”, “Do any output devices need maintenance?” or “Are the outputs working
+correctly?” With permission to read Output Status, Assist can report filter
+replacement, refill, cleaning or low battery notices. Ask “Please explain”
+for the suggested checks. HI counts notices and affected outputs separately.
+One output can have several notices. A diagnostic source needing review is a
+monitoring issue. It does not establish a device fault. A clear report
+cannot prove equipment is working. Open Outputs to identify the devices.
+
+Existing authorised Assist agents and their model providers can receive these
+additional categories and counts. No device names or source labels are shared.
+The local household interface continues to give broad categories.
+
+“Is the HI UI up to date?” asks about the card revision. Assist cannot see
+the saved card on your screen. At the bottom left, **UI current** means the
+displayed revision matches installed HI. **UI update** means a newer
+compatible card is available. **UI differs** means there is no confirmed
+upgrade path between revisions, for example after rolling back HI. Use a
+matching export. **UI unverified** means revision evidence is missing,
+incompatible or disconnected. The integration update indicator is separate.
+
 ## Rooms and quantities
 
 Ask “How is the kitchen doing?” for HI’s current humidity comparison.
@@ -51,7 +96,7 @@ two-room choice.
 Try “What about the study?” on the next turn, even if no room could
 benefit. HI checks the room again, including current warnings and access.
 After a filtered list, name the room rather than saying “the other one”.
-If HI gave advice for a single named room, you can still ask “Why?”
+If HI gives advice for one room, ask “Can you explain that, please?” to hear the reasoning behind it.
 
 After asking what the ventilation logo does, try “What about tapping it?”
 or “What about holding it?” These questions explain the gesture without
@@ -74,7 +119,7 @@ does the Stability Score mean?” for the guide instead.
 
 ### Room comparisons
 
-After one room, “Why?” asks about that room. For a different room, name it.
+After a recommendation for one room, “What makes you say that?” keeps the focus on that room. To switch rooms, name the next one.
 If “Which ones?” has no clear group, HI asks what you mean. Ask “Should I
 open the windows?” to start a new house comparison. HI checks access and
 current warnings again, including after a pause.
@@ -126,9 +171,9 @@ conditions separately. This works with room names turned off. A unique
 choice requires two distinct groups of one and no other conflicting
 subgroup. For other ties or a changed comparison, ask for fresh advice.
 
-A moisture alert takes priority. Ask “Why?” for where to check it, or
-“What needs to change?” to hear why HI must reassess before giving routine
-advice. Replies like “Both” during an alert stay on window advice and cannot
+A moisture alert takes priority. Ask “Can you tell me more?” to find out
+where to check the alert, or “What needs to change?” to hear why HI must
+reassess before giving routine advice. Replies like “Both” during an alert stay on window advice and cannot
 select a room. Each follow-up repeats the warning before its explanation.
 A question never clears an alert.
 

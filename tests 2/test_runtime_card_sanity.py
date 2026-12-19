@@ -3876,7 +3876,8 @@ def test_advanced_tuning_uses_collapsible_sections_not_submit_reveal():
     assert "_advanced_toggle" not in config_source
     assert "self._advanced_visible" not in config_source
     assert "self._advanced_inputs" not in config_source
-    assert 'slope_sources = _sanitize_entity_ids(user_input.get("slope_sources") or temp_entities)' in config_source
+    # Setup source defaults and revisits are exercised through HA's flow manager
+    # in test_config_flow_cancel_native and the collapsed-source sanity test.
     assert 'slope_sources = _sanitize_entity_ids(user_input.get("slope_sources") or default_sources)' in config_source
     assert '"run_duration": user_input.get("run_duration", existing.get("run_duration", 30))' in config_source
 
@@ -5890,7 +5891,7 @@ def test_v205_release_check_service_is_documented_and_registered():
     assert "wiki/Services-Reference" in readme_source
     assert "wiki/Release-Validation-for-Users" in readme_source
     assert "humidity_intelligence_v205_release_check.json" in services_yaml
-    assert manifest["version"] == "2.3.0-rc.1"
+    assert manifest["version"] == "2.3.0-rc.2"
 
 
 def test_owned_ui_path_discovery_and_legacy_cleanup_guidance_is_explicit():
@@ -7177,6 +7178,7 @@ def test_release_check_rejects_unsupported_or_malformed_v21_versions():
     assert services._release_check_manifest_status("2.2.0")[0] == "pass"
     assert services._release_check_manifest_status("2.3.0-beta.1")[0] == "pass"
     assert services._release_check_manifest_status("2.3.0-beta.5")[0] == "pass"
+    assert services._release_check_manifest_status("2.3.0-rc.2")[0] == "pass"
     assert services._release_check_manifest_status("2.3.0-rc.1")[0] == "pass"
     assert services._release_check_manifest_status("2.3.0-beta.23")[0] == "pass"
     assert services._release_check_manifest_status("2.3.0-beta.22")[0] == "pass"
@@ -7201,7 +7203,7 @@ def test_release_check_rejects_unsupported_or_malformed_v21_versions():
     assert services._release_check_manifest_status("2.3.0-beta.2")[0] == "pass"
     for version in ("2.1.3-beta.2", "2.1.3-rc.2", "2.1.3-rc.01", "2.1.4",
                     "2.2.0-beta.7", "2.2.0-rc.2", "2.2.0-rc.01", "2.2.1", "2.1.2-beta.0",
-                    "2.3.0", "2.3.0-rc.01", "2.3.0-rc.2", "2.3.0-rc.1+build", "2.3.0-beta.24", "2.3.0-beta.023", "2.3.0-beta.022", "2.3.0-beta.021", "2.3.0-beta.020", "2.3.0-beta.019", "2.3.0-beta.018", "2.3.0-beta.017", "2.3.0-beta.016", "2.3.0-beta.015", "2.3.0-beta.014", "2.3.0-beta.013", "2.3.0-beta.012", "2.3.0-beta.011", "2.3.0-beta.010", "2.3.0-beta.09", "2.3.0-beta.08", "2.3.0-beta.07", "2.3.0-beta.06", "2.3.0-beta.05", "2.3.0-beta.04", "2.3.0-beta.03", "2.3.0-beta.01", "2.3.0-beta.02",
+                    "2.3.0", "2.3.0-rc.01", "2.3.0-rc.3", "2.3.0-rc.02", "2.3.0-rc.2+build", "2.3.0-rc.1+build", "2.3.0-beta.24", "2.3.0-beta.023", "2.3.0-beta.022", "2.3.0-beta.021", "2.3.0-beta.020", "2.3.0-beta.019", "2.3.0-beta.018", "2.3.0-beta.017", "2.3.0-beta.016", "2.3.0-beta.015", "2.3.0-beta.014", "2.3.0-beta.013", "2.3.0-beta.012", "2.3.0-beta.011", "2.3.0-beta.010", "2.3.0-beta.09", "2.3.0-beta.08", "2.3.0-beta.07", "2.3.0-beta.06", "2.3.0-beta.05", "2.3.0-beta.04", "2.3.0-beta.03", "2.3.0-beta.01", "2.3.0-beta.02",
                     "2.1.0-beta.01", "2.1.0-alpha.1", "2.1.0-beta.1extra"):
         status, _ = services._release_check_manifest_status(version)
         assert status == "fail", version

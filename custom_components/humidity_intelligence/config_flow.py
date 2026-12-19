@@ -127,6 +127,29 @@ CONFIGURATION_WALKTHROUGH_URL = (
 )
 
 
+def _moves_trend(saved, bindings):
+    """A retained provider must not follow an edited source automatically."""
+    previous = saved.get("bindings")
+    if isinstance(previous, dict):
+        # A pruned (even empty) map explicitly leaves a provider unbound.
+        retained = _sanitize_entity_ids(saved.get("provided_sensors"))
+        return any(sensor in retained and previous.get(source) != sensor
+                   for source, sensor in bindings.items())
+    # Older rows can predate explicit bindings.
+    return (set(bindings) != set(_sanitize_entity_ids(saved.get("source_entities")))
+            and bool(set(bindings.values()).intersection(_sanitize_entity_ids(saved.get("provided_sensors")))))
+
+
+def _setup_navigation(forward: str, back: str) -> selector.SelectSelector:
+    return selector.SelectSelector(selector.SelectSelectorConfig(
+        options=[
+            SelectOptionDict(value="continue", label=forward),
+            SelectOptionDict(value="back", label=back),
+        ],
+        mode=selector.SelectSelectorMode.LIST,
+    ))
+
+
 def _advanced_section(fields: Dict[Any, Any], *, collapsed: bool = True) -> Any:
     return section(vol.Schema(fields), {"collapsed": collapsed})
 
@@ -406,12 +429,14 @@ class HumidityIntelligenceConfigFlow(VentilationGuidanceEditor, VocIndexEditor, 
     def __init__(self) -> None:
         self._data: Dict[str, Any] = {}
         self._telemetry: List[Dict[str, Any]] = []
+        self._trend_inventory = None
         self._zones: Dict[str, Dict[str, Any]] = {}
         self._humidifiers: Dict[str, Dict[str, Any]] = {}
         self._aq: Dict[str, Dict[str, Any]] = {}
         self._alerts: List[Dict[str, Any]] = []
         self._pending_zone_key: Optional[str] = None
         self._pending_aq_level: Optional[str] = None
+        self._pending_trend = None
         self._gate_advanced_retry: Dict[str, Any] = {}
         self._cancel_return_step = "telemetry"
 
@@ -950,8 +975,10 @@ class HumidityIntelligenceConfigFlow(VentilationGuidanceEditor, VocIndexEditor, 
 
     async def async_step_slope(self, user_input: Optional[Dict[str, Any]] = None):
         """Configure temperature slope sensors."""
+        pending, self._pending_trend = self._pending_trend, None
         temp_entities = self._temperature_entities()
         if not temp_entities:
+            self._trend_inventory = None
             self._data["slope"] = {
                 "mode": SLOPE_MODE_NONE,
                 "source_entities": [],
@@ -959,29 +986,47 @@ class HumidityIntelligenceConfigFlow(VentilationGuidanceEditor, VocIndexEditor, 
             }
             return await self.async_step_zones()
 
+        # An override may be outside telemetry. Keep it on a plain revisit.
+        # A changed room, level or sensor must never inherit an old trend
+        # through the single-source pairing shortcut.
+        inventory = {
+            row["entity_id"]: (row.get("room"), row.get("level"))
+            for row in self._telemetry if row["sensor_type"] == "temperature"
+        }
+        saved = self._data["slope"] if self._trend_inventory is not None else {}
+        changed = self._trend_inventory is not None and self._trend_inventory != inventory
+        sources = saved.get("source_entities") or temp_entities
+        if changed:
+            removed = self._trend_inventory.keys() - inventory.keys()
+            sources = [source for source in sources if source not in removed] or temp_entities
+        provided = [] if changed else saved.get("provided_sensors", [])
+        review = changed and saved.get("mode") == SLOPE_MODE_PROVIDED
+        chips = saved.get(CONF_SHOW_TEMPERATURE_CHIPS, DEFAULT_SHOW_TEMPERATURE_CHIPS)
         errors: Dict[str, str] = {}
         if user_input is not None:
+            if user_input.get("action") == "back":
+                return await self.async_step_telemetry()
             user_input = _flatten_advanced_section_input(user_input)
 
             mode = user_input["slope_mode"]
-            slope_sources = _sanitize_entity_ids(user_input.get("slope_sources") or temp_entities)
-            provided_sensors = user_input.get("slope_sensors", [])
-            show_temperature_chips = bool(
-                user_input.get(
-                    CONF_SHOW_TEMPERATURE_CHIPS,
-                    DEFAULT_SHOW_TEMPERATURE_CHIPS,
-                )
-            )
+            slope_sources = _sanitize_entity_ids(user_input.get("slope_sources", sources) or temp_entities)
+            provided_sensors = user_input.get("slope_sensors", provided)
+            show_temperature_chips = bool(user_input.get(CONF_SHOW_TEMPERATURE_CHIPS, chips))
             if mode == SLOPE_MODE_CALCULATED and not slope_sources:
                 errors["slope_sources"] = "required"
             if mode == SLOPE_MODE_PROVIDED and not provided_sensors:
                 errors["slope_sensors"] = "required"
             bindings = {}
             if mode == SLOPE_MODE_PROVIDED and provided_sensors:
-                bindings = bindings_for_save(self.hass, slope_sources or temp_entities, provided_sensors,
-                                             self._telemetry, self._data.get("slope", {}).get("bindings"))
+                bindings = bindings_for_save(self.hass, slope_sources, provided_sensors,
+                                             self._telemetry, None if changed else saved.get("bindings"))
                 if len(bindings) != len(set(slope_sources or temp_entities)):
                     errors["slope_sensors"] = "ambiguous_slope_mapping"
+                elif _moves_trend(saved, bindings) and not (
+                    pending == bindings and user_input.get("confirm_trend") is True
+                ):
+                    self._pending_trend = bindings
+                    errors["base"] = "review_trend_pairing"
             if not errors:
                 slope_data: Dict[str, Any] = {
                     "mode": mode,
@@ -995,11 +1040,13 @@ class HumidityIntelligenceConfigFlow(VentilationGuidanceEditor, VocIndexEditor, 
                     slope_data["provided_sensors"] = provided_sensors
                     slope_data["bindings"] = bindings
                 self._data["slope"] = slope_data
+                self._trend_inventory = inventory
                 return await self.async_step_zones()
 
         slope_default = lambda field, default: _form_input_default(user_input, field, default)
+        default_mode = saved.get("mode", SLOPE_MODE_CALCULATED)
         schema_fields: Dict[Any, Any] = {
-            vol.Required("slope_mode", default=slope_default("slope_mode", SLOPE_MODE_CALCULATED)): selector.SelectSelector(
+            vol.Required("slope_mode", default=slope_default("slope_mode", default_mode)): selector.SelectSelector(
                 selector.SelectSelectorConfig(
                     options=[
                         SelectOptionDict(value=SLOPE_MODE_CALCULATED, label="HI calculates slope"),
@@ -1011,23 +1058,31 @@ class HumidityIntelligenceConfigFlow(VentilationGuidanceEditor, VocIndexEditor, 
             ),
         }
         schema_fields[vol.Optional(ADVANCED_OPTIONS_FIELD)] = _advanced_section({
-            vol.Optional("slope_sources", default=slope_default("slope_sources", temp_entities)): selector.EntitySelector(
+            vol.Optional("slope_sources", default=slope_default("slope_sources", sources)): selector.EntitySelector(
                 selector.EntitySelectorConfig(domain="sensor", multiple=True)
             ),
-            vol.Optional("slope_sensors", default=slope_default("slope_sensors", [])): selector.EntitySelector(
+            vol.Optional("slope_sensors", default=slope_default("slope_sensors", provided)): selector.EntitySelector(
                 selector.EntitySelectorConfig(domain="sensor", multiple=True)
             ),
             vol.Optional(
                 CONF_SHOW_TEMPERATURE_CHIPS,
-                default=slope_default(CONF_SHOW_TEMPERATURE_CHIPS, DEFAULT_SHOW_TEMPERATURE_CHIPS),
+                default=slope_default(CONF_SHOW_TEMPERATURE_CHIPS, chips),
             ): selector.BooleanSelector(),
-        })
+        }, collapsed=not (review or errors))
+        if self._pending_trend:
+            schema_fields[vol.Optional("confirm_trend", default=False)] = selector.BooleanSelector()
+        schema_fields[vol.Required("action", default="continue")] = _setup_navigation(
+            "Continue to zones", "Back to sensors"
+        )
         schema = vol.Schema(schema_fields)
         return self.async_show_form(
             step_id="slope",
             data_schema=schema,
             errors=errors,
-            description_placeholders={"advanced_note": ADVANCED_DEFAULTS_NOTE},
+            description_placeholders={"advanced_note": (
+                "Temperature sensors or their room assignments changed. Review the sources and select "
+                "the corresponding trend sensors again." if review else ADVANCED_DEFAULTS_NOTE
+            )},
         )
 
     async def async_step_zones(self, user_input: Optional[Dict[str, Any]] = None):
@@ -1244,7 +1299,7 @@ class HumidityIntelligenceConfigFlow(VentilationGuidanceEditor, VocIndexEditor, 
         levels = _configured_levels(self._telemetry)
         if not levels:
             levels = [LEVELS[0]["value"]]
-        self._data.setdefault("levels", levels)
+        self._data["levels"] = levels
         options = [f"humidifier_{lvl}" for lvl in levels] + ["humidifiers_done", "humidifiers_back"]
         return self.async_show_menu(step_id="humidifiers", menu_options=options)
 
@@ -1314,9 +1369,13 @@ class HumidityIntelligenceConfigFlow(VentilationGuidanceEditor, VocIndexEditor, 
 
     async def async_step_aq_skip(self, user_input: Optional[Dict[str, Any]] = None):
         if user_input is not None:
-            return await self.async_step_alerts()
+            if user_input.get("action") == "back":
+                return await self.async_step_aq_back()
+            return await self.async_step_aq_done()
         schema = vol.Schema({
-            vol.Optional("skip", default=True): selector.BooleanSelector()
+            vol.Required("action", default="continue"): _setup_navigation(
+                "Continue to alerts and emergencies", "Back to humidifiers"
+            ),
         })
         return self.async_show_form(step_id="aq_skip", data_schema=schema)
 
@@ -1660,6 +1719,21 @@ class HumidityIntelligenceConfigFlow(VentilationGuidanceEditor, VocIndexEditor, 
 
     async def async_step_ui_install(self, user_input: Optional[Dict[str, Any]] = None):
         """Final step: choose UI layouts to export."""
+        # Backtracking can hide a configured level. Leave the draft intact
+        # until the user explicitly discards the affected choices at finish.
+        missing = {
+            "aq": self._aq.keys() - set(_levels_with_aq(self._telemetry)),
+            "humidifiers": self._humidifiers.keys() - set(self._data.get("levels", ())),
+        }
+        review = any(missing.values())
+        if review and user_input is not None:
+            if user_input.get("level_review") != "discard":
+                return await self.async_step_telemetry()
+            for section_key, obsolete in missing.items():
+                if obsolete:
+                    self._data[section_key] = {
+                        level: config for level, config in self._data[section_key].items() if level not in obsolete
+                    }
         if user_input is not None:
             self._data["skip_dependencies"] = user_input.get("skip", False)
             self._data["ui_layouts"] = user_input.get("ui_layouts", [])
@@ -1671,7 +1745,7 @@ class HumidityIntelligenceConfigFlow(VentilationGuidanceEditor, VocIndexEditor, 
             SelectOptionDict(value="v1_mobile", label="V1 Mobile (deprecated - use V2 Mobile)"),
             SelectOptionDict(value="view_cards_button", label="View Cards Button"),
         ]
-        schema = vol.Schema({
+        fields = {
             vol.Optional("ui_layouts", default=["v2_tablet"]): selector.SelectSelector(
                 selector.SelectSelectorConfig(
                     options=options,
@@ -1680,10 +1754,23 @@ class HumidityIntelligenceConfigFlow(VentilationGuidanceEditor, VocIndexEditor, 
                 )
             ),
             vol.Optional("skip", default=False): selector.BooleanSelector(),
-        })
+        }
+        if review:
+            labels = {"aq": "air quality", "humidifiers": "humidifiers"}
+            affected = ", ".join(
+                f"{labels[key]} ({_level_choice_label(level, self._data)})"
+                for key, levels in missing.items() for level in sorted(levels)
+            )
+            fields[vol.Required("level_review")] = selector.SelectSelector(selector.SelectSelectorConfig(
+                options=[
+                    SelectOptionDict(value="back", label="Back to sensors"),
+                    SelectOptionDict(value="discard", label=f"Save without these settings: {affected}"),
+                ],
+                mode=selector.SelectSelectorMode.LIST,
+            ))
         return self.async_show_form(
             step_id="ui_install",
-            data_schema=schema,
+            data_schema=vol.Schema(fields),
             description_placeholders={
                 "dependencies": await async_render_dependency_status(self.hass, include_links=False),
                 "configured_alerts": _render_alerts_summary(self._alerts),
@@ -1748,6 +1835,7 @@ class HumidityIntelligenceOptionsFlow(VentilationGuidanceEditor, VocIndexEditor,
         self._pending_zone_key: Optional[str] = None
         self._pending_humidifier_level: Optional[str] = None
         self._pending_aq_level: Optional[str] = None
+        self._pending_trend = None
         self._aq_review: _AQThresholdReview | None = None
         self._pending_alert_index: Optional[int] = None
         self._pending_presence_gate: Optional[Dict[str, Any]] = None
@@ -1838,6 +1926,17 @@ class HumidityIntelligenceOptionsFlow(VentilationGuidanceEditor, VocIndexEditor,
             return
 
         mode = slope.get("mode", SLOPE_MODE_NONE)
+        if mode == SLOPE_MODE_PROVIDED and "bindings" not in slope:
+            # Preserve only matches that existed before deletion. Otherwise a
+            # legacy entry could acquire a new singleton match on reload.
+            original = self._section("telemetry", [])
+            sources = _sanitize_entity_ids(slope.get("source_entities")) or [
+                item["entity_id"] for item in original
+                if item.get("sensor_type") == "temperature" and item.get("entity_id")
+            ]
+            providers = _sanitize_entity_ids(slope.get("provided_sensors"))
+            if removed_entity_id in sources or removed_entity_id in providers:
+                slope["bindings"] = bindings_for_save(self.hass, sources, providers, original)
         source_entities = [
             entity_id
             for entity_id in _sanitize_entity_ids(slope.get("source_entities", []))
@@ -2443,11 +2542,11 @@ class HumidityIntelligenceOptionsFlow(VentilationGuidanceEditor, VocIndexEditor,
                 errors["selection"] = "required"
             elif action == "delete":
                 removed = telemetry.pop(idx)
-                self._options["telemetry"] = telemetry
                 removed_entity_id = _sanitize_optional_entity_id(removed.get("entity_id"))
                 if removed_entity_id:
                     self._purge_deleted_telemetry_associations(removed_entity_id, telemetry)
                     _LOGGER.info("Removed telemetry sensor via options flow: %s", removed_entity_id)
+                self._options["telemetry"] = telemetry
                 return await self.async_step_options_telemetry()
             elif action == "edit":
                 self._pending_telemetry_index = idx
@@ -3576,6 +3675,7 @@ class HumidityIntelligenceOptionsFlow(VentilationGuidanceEditor, VocIndexEditor,
 
     async def async_step_options_slope(self, user_input: Optional[Dict[str, Any]] = None):
         """Edit temperature slope configuration from post-setup options."""
+        pending, self._pending_trend = self._pending_trend, None
         telemetry = list(self._section("telemetry", []))
         temp_entities = [
             item.get("entity_id")
@@ -3596,7 +3696,7 @@ class HumidityIntelligenceOptionsFlow(VentilationGuidanceEditor, VocIndexEditor,
 
             mode = user_input.get("slope_mode", default_mode)
             slope_sources = _sanitize_entity_ids(user_input.get("slope_sources") or default_sources)
-            provided_sensors = _sanitize_entity_ids(user_input.get("slope_sensors", []))
+            provided_sensors = _sanitize_entity_ids(user_input.get("slope_sensors", default_provided))
             show_temperature_chips = bool(
                 user_input.get(CONF_SHOW_TEMPERATURE_CHIPS, default_show_temperature_chips)
             )
@@ -3611,6 +3711,11 @@ class HumidityIntelligenceOptionsFlow(VentilationGuidanceEditor, VocIndexEditor,
                                              telemetry, slope.get("bindings"))
                 if len(bindings) != len(set(slope_sources or temp_entities)):
                     errors["slope_sensors"] = "ambiguous_slope_mapping"
+                elif _moves_trend(slope, bindings) and not (
+                    pending == bindings and user_input.get("confirm_trend") is True
+                ):
+                    self._pending_trend = bindings
+                    errors["base"] = "review_trend_pairing"
             if not errors:
                 slope_data: Dict[str, Any] = {
                     "mode": mode,
@@ -3650,7 +3755,9 @@ class HumidityIntelligenceOptionsFlow(VentilationGuidanceEditor, VocIndexEditor,
                 CONF_SHOW_TEMPERATURE_CHIPS,
                 default=slope_default(CONF_SHOW_TEMPERATURE_CHIPS, default_show_temperature_chips),
             ): selector.BooleanSelector(),
-        })
+        }, collapsed=not errors)
+        if self._pending_trend:
+            schema_fields[vol.Optional("confirm_trend", default=False)] = selector.BooleanSelector()
         schema = vol.Schema(schema_fields)
         return self.async_show_form(
             step_id="options_slope",

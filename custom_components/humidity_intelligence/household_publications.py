@@ -221,6 +221,8 @@ class Publications:
         if (fan_context and topic == CONTROL and facts["response"] != "co_emergency"
                 and "co_warning" not in facts.get("panel", {}).get("triggers", ())):
             return PROJECT[topic](facts, fan_context=True), tuple(links)
+        if topic == MONITOR and user is not None and self.channel == ASSIST_ROOMS:
+            return PROJECT[topic](facts, detail=detail, notices=True), tuple(links)
         if detail and topic in (HUMIDIFY, MONITOR):
             return PROJECT[topic](facts, detail=True), tuple(links)
         return PROJECT[topic](facts), tuple(links)

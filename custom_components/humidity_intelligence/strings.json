@@ -124,6 +124,8 @@
         "title": "Temperature change settings",
         "description": "Temperature trend describes how quickly temperature is rising or falling. HI can calculate it from configured temperature sensors, use existing trend sensors, or leave it disabled.\n\n{advanced_note}\n\nAdvanced tuning contains source overrides and the optional Air Control temperature chip row.",
         "data": {
+          "action": "Next step",
+          "confirm_trend": "Use the selected trend sensor with the new temperature source",
           "slope_mode": "Temperature trend source",
           "slope_sources": "Temperature sensors for HI slope",
           "slope_sensors": "Existing slope sensors",
@@ -297,9 +299,9 @@
       },
       "aq_skip": {
         "title": "Air Quality",
-        "description": "Air quality lane not configured.",
+        "description": "No level has a suitable air quality sensor. You can continue without air quality control or go back through humidifiers and zones to review your sensors.",
         "data": {
-          "skip": "Skip air quality setup"
+          "action": "Next step"
         }
       },
       "aq_level1": {
@@ -427,6 +429,7 @@
         "title": "UI cards and dashboard add-ons",
         "description": "Choose the Manual-card layouts you intend to use. Selecting any layout exports the cached card set. Tablet is selected by default. Clear the selection to skip the setup export.\n\n**Dashboard add-ons**\n\n{dependencies}\n\nBackend control works without these optional frontend dependencies. You can revisit their status in HI Settings → Dashboard add-ons.\n\n**Using exported cards**\n\nHI writes card fragments under /config/humidity_intelligence/ui/. Open an exact path from the new notification in File Editor, then paste the complete YAML into a Manual card. HI does not create, register, replace, or delete dashboards.\n\nConfigured alerts:\n{configured_alerts}\n\nNext step: Configuration Walkthrough: {walkthrough_url}",
         "data": {
+          "level_review": "Sensor changes left these settings without a matching level. Review before saving.",
           "ui_layouts": "UI layouts to export",
           "skip": "Continue without reviewing dashboard add-ons"
         },
@@ -520,6 +523,7 @@
       "room_unknown": "Selected room is not in configured telemetry.",
       "room_missing_humidity": "Selected room has no humidity telemetry for room-scoped humidity danger.",
       "room_missing_temp_humidity": "Selected room needs both humidity and temperature telemetry for this room-scoped trigger.",
+      "review_trend_pairing": "A trend sensor was paired with a different temperature source. Check Advanced tuning, then confirm the new pairing or choose another sensor.",
       "ambiguous_slope_mapping": "Cannot uniquely pair every temperature source with a slope sensor. Use matching room names, or select one source and one slope sensor. Existing saved pairs are retained.",
       "guidance_source": "Select a distinct registered outdoor sensor of the indicated type. Indoor control sources cannot be reused.",
       "guidance_replacement": "The selected source changed. Review its current registration.",
@@ -958,6 +962,7 @@
         "title": "Temperature change settings",
         "description": "Temperature trend describes how quickly temperature is rising or falling. HI can calculate it from configured temperature sensors, use existing trend sensors, or leave it disabled.\n\n{advanced_note}\n\nAdvanced tuning contains source overrides and the optional Air Control temperature chip row.\n\nCurrent slope configuration:\n{configured_slope}",
         "data": {
+          "confirm_trend": "Use the selected trend sensor with the new temperature source",
           "slope_mode": "Temperature trend source",
           "slope_sources": "Temperature sensors used as slope sources",
           "slope_sensors": "Provided slope sensor entities",
@@ -1177,6 +1182,7 @@
       "meaning_in_use": "This meaning is used by saved rules. Choose a replacement or explicitly remove those rules.",
       "invalid_replacement": "Choose a different saved meaning or a standard classification as the replacement.",
       "invalid_instructions": "Use at most 240 characters of plain text. Line breaks are allowed; other control characters are not.",
+      "review_trend_pairing": "A trend sensor was paired with a different temperature source. Check Advanced tuning, then confirm the new pairing or choose another sensor.",
       "ambiguous_slope_mapping": "Cannot uniquely pair every temperature source with a slope sensor. Use matching room names, or select one source and one slope sensor. Existing saved pairs are retained.",
       "guidance_source": "Select a distinct registered outdoor sensor of the indicated type. Indoor control sources cannot be reused.",
       "guidance_replacement": "The selected source changed. Review its current registration.",

@@ -1,6 +1,6 @@
 # Ask HI at home
 
-In the unpublished v2.3.0-rc.1 candidate, anyone at an approved shared
+In the unpublished v2.3.0-rc.2 candidate, anyone at an approved shared
 device can ask what HI recorded without signing in. The device needs a
 compatible local adapter. An ordinary phone uses its own verified resident
 session. HI never operates equipment in response to an explanation request.

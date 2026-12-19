@@ -856,7 +856,12 @@ drafts must retain mandatory precautions and notices once. For an explicit
 output count, a complete set of linked readings can support a short answer
 despite separate setup or maintenance notices. Each notice remains mandatory.
 Pending checks, missing reports and safety or fault notices retain full
-protection. The optional writer checks count digits against the fallback. The helper cannot verify every
+protection. With Output Status read permission, signed-in Assist can also
+report published maintenance categories and counts, affected output totals
+and the separate diagnostic review count. Follow-ups can include HI’s fixed
+maintenance guidance. These come from the same checked publication. Device
+labels, source identifiers and raw text stay private. The local household
+interface retains its broad categories. The optional writer checks count digits against the fallback. The helper cannot verify every
 factual claim. HI does not intercept a provider’s stream or modify its chat
 log. Verify final transcripts separately from tool results.
 Focused panel questions distinguish selected, not selected and not assessed.

@@ -33,7 +33,7 @@ from .helpers.conversation import (
     spoken_room,
     window_focus,
 )
-from .helpers.dashboard_help import BadgeQuery, conversation_choice, logo_follow_up, unresolved_risk
+from .helpers.dashboard_help import BadgeQuery, conversation_choice, logo_follow_up, output_follow_up, unresolved_risk
 from .helpers.dashboard_topics import (
     CONTROL,
     GUIDANCE,
@@ -62,10 +62,14 @@ _PROMPT = (
     "For running fans or fan control use HI control. Reported on does not establish airflow or ownership. "
     "For current humidity, mould or condensation, rooms needing attention, related follow-ups, "
     "equipment capability, seven-day drift or all four badges, "
-    "use the dashboard tool. For alerts, zone selection and monitoring use the control tool. "
+    "use the dashboard tool. For alerts, zone selection, HI's air quality assessment and monitoring "
+    "use the control tool. Keep the AQ decision separate from pollutant readings. "
+    "For the air quality chip row use dashboard help. "
     "For a room check, its humidity relative to target, whether fresh air could help, or a "
     "room name on its own after window advice, use window guidance. For how many are reporting "
-    "use output monitoring. For how many more samples use Stability. Treat spelling slips naturally. "
+    "use output monitoring. Also use it for output health, advice, maintenance, filter or refill notices. "
+    "For whether the HI card is up to date use dashboard help. For how many more samples use Stability. "
+    "Treat spelling slips naturally. "
     "For a general HI check-in call only the HI control tool. For a short topic reply or a "
     "recognisable misspelling, switch to the named tool. Use the dashboard tool for meanings. "
     "Lead with what matters in this room or decision. For an ordinary check-in give the "
@@ -125,7 +129,7 @@ _TOPICS = {
     CONTROL: "HI status, alerts, active zone, Ready, air quality, holds, reported fan states and who controls the fans.",
     MOVEMENT: "Stability Score, including short replies. Check the score, progress or movement.",
     HUMIDIFICATION: "Is more humidity needed? Explain demand and reported operation.",
-    MONITORING: "Are the outputs reporting? How many? Explain counts, monitoring gaps and warnings.",
+    MONITORING: "Output health, maintenance advice, notices, reporting counts, gaps and warnings.",
     DASHBOARD: "About HI, house humidity %, room risks, equipment, drift, badges, chip rows and gesture follow-ups.",
 }
 # A gap can keep the topic, but never a failed room label or its evidence.
@@ -345,6 +349,11 @@ class _Answer(llm.Tool):
         choice_of_topic = conversation_choice(message.content)
         quantity = count_focus(message.content)
         subject = self.subject
+        if (topic is None and subject.preceding(chat)
+                and (subject.topic == MONITORING or subject.topic == DASHBOARD
+                     and subject.selector in ("outputs", "adaptive"))
+                and output_follow_up(message.content)):
+            topic = MONITORING
         if (self.name in (DASHBOARD, GUIDANCE) and subject.topic == DASHBOARD and subject.selector == "logo"
                 and subject.preceding(chat) and topic is None and reply.reason == "clarify"
                 and logo_follow_up(message.content)):
@@ -428,6 +437,13 @@ class _Answer(llm.Tool):
                 }):
             # A resident can explicitly widen the question after a clarification.
             topic, hint = GUIDANCE, None
+        # A named measurement row takes precedence over an ambiguous
+        # “what about ...” room follow-up, even straight after window advice.
+        if (topic is None and reply.reason == "explained"
+                and reply.facts["subject"] in {"pollution", "readings"}
+                and self.name in (DASHBOARD, CONTROL)):
+            subject.record(chat, DASHBOARD, reply.facts["subject"])
+            return reply
         focus = follow_up(message.content) if topic is None else None
         # A reply to window guidance is still about windows when an alert
         # prevented an offer. It cannot create a pair or select a room.
@@ -461,12 +477,16 @@ class _Answer(llm.Tool):
             elif focus != "detail" and subject.topic != GUIDANCE:
                 return _CLARIFY
             if subject.topic == DASHBOARD:
-                if self.name != DASHBOARD:
+                if self.name != DASHBOARD and not (
+                    self.name == CONTROL and subject.selector in {"pollution", "readings"}
+                ):
                     return _CLARIFY
                 _, definition, _ = _resolve_request(None, {"selected": subject.selector})
                 subject.record(chat, DASHBOARD, subject.selector)
                 return definition or _CLARIFY
             topic = subject.topic
+            if topic == CONTROL and focus == "detail" and subject.selector in PANEL_FOCUS:
+                hint = (subject.selector, None, None)
             if topic == GUIDANCE:
                 hint = (
                     "logo",
@@ -478,7 +498,9 @@ class _Answer(llm.Tool):
                         previous_count=subject.count,
                     ),
                 )
-        if topic == MONITORING and quantity == "reports":
+        if topic == MONITORING and (quantity == "reports" or question_words(message.content) in {
+            "what should i check", "what maintenance is needed",
+        }):
             focus = "detail"
         if topic == MOVEMENT and quantity == "score_count":
             focus = "progress"
@@ -646,7 +668,7 @@ class _Answer(llm.Tool):
                 window.count if window and groups else None,
                 pair=pair,
             )
-            if topic == CONTROL and hint and hint[0] in {"zone1", "zone2"}:
+            if topic == CONTROL and hint and hint[0] in PANEL_FOCUS:
                 subject.selector = hint[0]
             if (topic == CONTROL and getattr(result, "facts", {}).get("family") == "moisture_alert"
                     and delivery(result) == "explain"):
@@ -677,8 +699,9 @@ class _Answer(llm.Tool):
             and not (hint and hint[1])
             and not (window and (window.room or window.count is not None))
         ):
-            # An unscoped gap can keep the question family alone.
-            subject.record(chat, topic)
+            # Retain the requested check, never the expired answer or colour.
+            panel = hint[0] if topic == CONTROL and hint and hint[0] in PANEL_FOCUS else None
+            subject.record(chat, topic, panel)
         else:
             subject.record(chat, None)
         if choice_of_topic == "check_in" and result.reason == "monitoring" and topic == CONTROL:
@@ -710,6 +733,10 @@ class _Answer(llm.Tool):
             return reporting_count(result)
         if focus == "latest" and result.reason == "movement":
             return replace(result, facts={**result.facts, "focus": "latest_change"})
+        if topic == CONTROL and hint and hint[0] in PANEL_FOCUS and focus == "detail":
+            # The focused panel already explains this check. A general fan
+            # summary would replace the zone, notification or alert answer.
+            return result
         if focus in {"detail", "conditions", "latest"}:
             return explain_detail(topic, result, conditions=focus == "conditions")
         return result

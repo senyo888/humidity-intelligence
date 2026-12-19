@@ -223,7 +223,8 @@ TOPICS = {
     ),
     "pollution": Topic(
         "Air quality readings",
-        "Read the metric, scope and recorded unit. IAQ and VOC indices are not concentrations."
+        "The air quality row in Current Air Control shows the available readings and their units."
+        " IAQ is an indoor air quality index. IAQ and VOC indices are not concentrations."
         " PM2.5, VOC concentration and CO each need their own units. A pollutant chip can be lit"
         " while a higher priority controls ventilation. An average cannot rule out a CO alert.", _CHIP,
     ),
@@ -289,9 +290,11 @@ TOPICS = {
     ),
     "footer": Topic(
         "Revision footer",
-        "The left indicator compares saved card revision with the backend target."
-        " The separate right indicator can report Marketplace or HACS software updates."
-        " A saved card can be older than the integration.",
+        "I can’t see your saved card. Check the bottom left. UI current means its revision matches"
+        " installed HI. UI update means a newer compatible card is available. UI differs means the"
+        " revisions differ without a confirmed upgrade path. Use the matching export from HI."
+        " UI unverified means HI couldn’t check the revision. The separate indicator on the right"
+        " is for Marketplace or HACS software updates.",
         "Tap for details. View update, when available, opens the provider’s details.",
     ),
 }

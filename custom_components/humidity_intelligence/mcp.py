@@ -24,9 +24,13 @@ from .ui.revision import UI_LAYOUT_REVISIONS, revision_metadata
 _LOGGER = logging.getLogger(__name__)
 _PROMPT = (
     "Use fresh HI tools for each question and follow-up. Explain the recorded facts naturally. "
+    "For 'please explain' or 'explain your reason', repeat the previous HI read with the same "
+    "subject and room in this conversation. If unclear, ask which answer they mean. "
     "For equipment capability, rooms needing attention, house humidity, room risks, seven-day drift "
     "or a summary of the four badges, pass the complete question to hi_explain_dashboard without a selection. "
     "For alerts, zones, readiness or AQ use hi_explain_control. "
+    "For output advice, health or maintenance use hi_get_output_monitoring. "
+    "For card revision questions use dashboard help. "
     "Correct mistaken premises. Use only named rooms in the returned comparisons. For a room "
     "airing question call hi_explain_dashboard with selected logo and a complete room question, "
     "for example Would airing the kitchen help? Use the requested room on follow-ups. "

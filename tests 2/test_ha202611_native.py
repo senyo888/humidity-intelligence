@@ -64,6 +64,39 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
         await dr.async_load(self.hass)
         await er.async_load(self.hass)
 
+    async def test_local_brand_images_are_served_without_cdn_or_cache(self):
+        """Exercise HA discovery and its authenticated integration image handler."""
+        from homeassistant.components import brands
+        from homeassistant import loader
+        from aiohttp import web
+        from unittest.mock import MagicMock, patch
+
+        domain = "humidity_intelligence"
+        root = ModuleType("custom_components")
+        root.__path__ = [str(ROOT / "custom_components")]
+        # The native loader temporarily prepends the test configuration directory.
+        with patch.object(sys, "path", sys.path.copy()):
+            loader.async_setup(self.hass)
+            integration = await self.hass.async_add_executor_job(
+                loader.Integration.resolve_from_root, self.hass, root, domain
+            )
+        self.assertIsNotNone(integration)
+        self.assertTrue(integration.has_branding)
+        self.hass.data[loader.DATA_CUSTOM_COMPONENTS] = {domain: integration}
+        self.hass.data[brands.DOMAIN] = ()
+        view = brands.BrandsIntegrationView(self.hass)
+        with patch.object(view, "_serve_from_cache_or_cdn", side_effect=AssertionError("local image missing")):
+            for image in ("icon.png", "logo.png"):
+                with self.subTest(image=image):
+                    request = MagicMock(spec=web.Request, query={})
+                    request.__getitem__.side_effect = {brands.KEY_AUTHENTICATED: True}.__getitem__
+                    response = await view.get(request, domain, image)
+                    self.assertEqual(response.status, 200)
+                    self.assertEqual(response.content_type, "image/png")
+                    expected = await self.hass.async_add_executor_job((ROOT / "brand" / image).read_bytes)
+                    self.assertTrue(expected.startswith(b"\x89PNG\r\n\x1a\n"))
+                    self.assertEqual(response.body, expected)
+
     async def stop(self):
         try:
             await self.hass.async_stop(force=True)

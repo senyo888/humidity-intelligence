@@ -2,6 +2,7 @@
 
 from dataclasses import replace
 
+from ..adaptive_output.model import SEMANTICS
 from .conversation import HOLD_NOTICE, PANEL_FOCUS, collecting_progress, plain_hold
 from .dashboard_topics import CONTROL, MOVEMENT
 from .dashboard_topics import HUMIDIFICATION as HUMIDIFY
@@ -660,7 +661,44 @@ def humidification(d, *, detail=False):
     )
 
 
-def monitoring(d, *, detail=False):
+_MAINTENANCE = ("replace_filter", "refill", "clean", "battery_low")
+_SETUP_NOTICES = {"mapping_invalid", "mapping_conflict", "unsupported"}
+
+
+def _output_notices(d, attention, detail):
+    """Only fixed meanings from verified Output Status. Never repeat device or source labels."""
+    maintenance = {k: d["reports"][k] for k in _MAINTENANCE if k in d["reports"]}
+    facts = {k: d[k] for k in ("conditions", "affected", "review_count")}
+    facts["maintenance"] = maintenance
+    lines = []
+    if maintenance:
+        if d["affected"]:
+            outputs = "one output" if d["affected"] == 1 else f"{d['affected']} outputs"
+            notices = "one notice" if d["conditions"] == 1 else f"{d['conditions']} notices"
+            if sum(maintenance.values()) == d["conditions"]:
+                notices = notices.replace("notice", "maintenance notice")
+            lines.append(f"HI has {notices} affecting {outputs}.")
+        for key in maintenance:
+            title, guidance = SEMANTICS[key][:2]
+            lines.append(title + ".")
+            if detail:
+                lines.append(guidance)
+    elif not d["conditions"] and not d["awaiting_new_reports"] and (
+        d["coverage"] == "complete" or (
+            d["coverage"] == "incomplete" and attention == {"setup"} and d["review_count"]
+            and not d["retired_count"] and d["configured"] == d["reporting"] > 0
+        )
+    ):
+        # Absence of a published notice is narrower than an all-clear.
+        lines.append("HI has no maintenance notices in this report.")
+    if count := d["review_count"]:
+        review = "a monitoring setup review" if count == d["setup_count"] else "review"
+        source = "One diagnostic source needs" if count == 1 else f"{count} diagnostic sources need"
+        lines.append(f"{source} {review}.")
+    return lines, facts
+
+
+def monitoring(d, *, detail=False, notices=False):
     state = d["coverage"]
     parts = [
         {
@@ -705,9 +743,9 @@ def monitoring(d, *, detail=False):
     for key in d["reports"]:
         if key in {"fault", "problem", "obstruction", "safety_conflict"}:
             attention.add("safety" if key == "safety_conflict" else "problem")
-        elif key in {"replace_filter", "refill", "clean", "battery_low"}:
+        elif key in _MAINTENANCE:
             attention.add("maintenance")
-        elif key in {"mapping_invalid", "mapping_conflict", "unsupported"}:
+        elif key in _SETUP_NOTICES:
             attention.add("setup")
         elif key == "generic_attention":
             attention.add("attention")
@@ -725,8 +763,15 @@ def monitoring(d, *, detail=False):
         "attention": "another notice",
         "reporting": "a reporting gap",
     }
-    if attention:
-        notice = "HI flagged " + " and ".join(labels[k] for k in sorted(attention)) + "."
+    visible = attention.copy()
+    if notices:
+        if d["affected"] and attention <= {"maintenance", "setup"}:
+            visible.discard("maintenance")
+        if (d["review_count"] and d["setup_count"] in (0, d["review_count"])
+                and not d["retired_count"] and _SETUP_NOTICES.isdisjoint(d["reports"])):
+            visible.discard("setup")
+    notice = "HI flagged " + " and ".join(labels[k] for k in sorted(visible)) + "." if visible else ""
+    if notice:
         parts.append(notice)
     if (state == "incomplete" and detail and not pending and d["reporting"] == d["mapped"]
             and attention and attention <= {"maintenance", "setup"} and d["runtime_context_complete"]):
@@ -742,7 +787,15 @@ def monitoring(d, *, detail=False):
             )
     if not d["runtime_context_complete"]:
         parts.append("Control context is incomplete.")
-    parts.append("Coverage alone cannot confirm equipment health, failure or current operation.")
+    extra = {}
+    if notices:
+        lines, extra = _output_notices(d, attention, not overview)
+        if attention & {"safety", "problem"}:
+            parts.extend(lines)
+        else:
+            parts[:0] = lines
+    parts.append("Reports alone can’t confirm that equipment is working." if notices else
+                 "Coverage alone cannot confirm equipment health, failure or current operation.")
     return result(
         "monitoring",
         parts,
@@ -754,6 +807,7 @@ def monitoring(d, *, detail=False):
             "attention": sorted(attention),
             "context_incomplete": not d["runtime_context_complete"],
             "health": "unconfirmed",
+            **extra,
             **({"focus": "reports_and_coverage"} if detail else {}),
         },
     )

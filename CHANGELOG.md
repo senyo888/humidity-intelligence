@@ -6,11 +6,30 @@ All notable changes to Humidity Intelligence will be documented in this file.
 
 This project follows a practical changelog format for Home Assistant and HACS users. Add new entries under a fresh `Unreleased` section before publishing a future release.
 
-## Unreleased — v2.3.0-rc.1
+## Unreleased — v2.3.0-rc.2
 
-- Keep follow-ups about a single room scoped to that room. Clarify ambiguous group references and recheck access, warnings and freshness before answering.
+- In signed-in Assist, “Please explain” and “Please explain your reason” now refer to the preceding HI answer. HI rechecks the current evidence and access for the same subject, including a named room or zone. [Follow-up examples](docs/assist-answers.md#asking-for-an-explanation)
+- Asking for current window advice returns guidance. Follow up with “What is the explanation?” for the reason. HI distinguishes its air quality decision from help with the measurement row.
+- Output advice and maintenance questions use the monitoring report. With permission to read Output Status, signed-in Assist can distinguish filter, refill, cleaning and battery notices and explain the suggested checks. Card update questions explain the revision indicator.
+- First setup now offers a way back from Air Quality when no level has a suitable sensor. You can also return to Sensors from Temperature change settings without losing your last confirmed trend choice. HI asks you to reselect provided trend sensors after a temperature sensor change. Setup and Options require confirmation before moving a trend sensor to another source. First setup also flags settings left without a matching level. Existing installations need no migration.
+- Mobile and Tablet retain revision 71. [Upgrade and rollback](docs/releases/v2.3.0-rc.2.md)
+
+## v2.3.0-rc.1 (earlier unpublished candidate)
+
+### HI MCP
+
+Six optional read-only tools explain Stability Score, air control, ventilation, humidification, output monitoring and the dashboard. Connect [Assist](docs/assist-answers.md), an [authenticated MCP client](docs/mcp-answers.md) or an [approved household device](docs/household-answers.md) separately. Access is off by default. The candidate requires Home Assistant 2026.12.2 or newer.
+
+### Changes since Beta 23
+
+- Keep signed-in Assist follow-ups about a single room scoped to that room. Clarify ambiguous group references and recheck access, warnings and freshness before answering.
 - Report partial coverage with the affected airing advice. Include unnamed rooms in list totals without revealing their identities.
 - Retain Mobile and Tablet revision 71. [Upgrade and rollback](docs/releases/v2.3.0-rc.1.md)
+
+### Testing and documentation
+
+- Restore the offline Stability Score demo, including playback, calculation access and focus after dismissal.
+- Verify that Home Assistant can serve both packaged brand images locally. The integration images and equipment behaviour are unchanged.
 
 ## v2.3.0-beta.23 (unpublished)
 

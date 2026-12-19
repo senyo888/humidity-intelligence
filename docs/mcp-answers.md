@@ -1,6 +1,6 @@
 # Read-only HI answers
 
-The unpublished v2.3.0-rc.1 candidate provides five direct live answers and a
+The unpublished v2.3.0-rc.2 candidate provides five direct live answers and a
 dashboard guide with current badge and control answers on Home Assistant Core 2026.12.2 or newer. To use these six
 answers on a shared device without a personal account, see the separate
 [local household interface](household-answers.md). Its permissions and output
@@ -25,6 +25,18 @@ For compatibility the original humidification tool can report an inactive
 demand with degraded reconciliation when an enabled lane has no mapped
 output. That combination cannot establish that no moisture was needed.
 The resident explanation marks demand as unassessed for that lane.
+
+## Keeping a follow-up in context
+
+When someone says “Please explain your reason”, the client should repeat the
+relevant read with the same question and room in the same conversation. For
+instance, after a question about airing the study, send “Would airing the
+study help?” again with the logo selected. Use the new result, including any
+warning or gap. If the previous subject is unclear, ask what they mean.
+
+The server does not carry a room across requests. Selecting the logo alone
+identifies the window guidance panel, not an individual room. [Signed-in
+Assist](assist-answers.md#asking-for-an-explanation) handles its own context.
 
 ## Room comparisons
 
@@ -56,6 +68,11 @@ A scoped response uses only that comparison and its cautions after priority
 checks. Avoid interpreting a missing room as a whole-house recommendation.
 A generic equipment hold and current window advice can coexist. Use the
 published guidance for the comparison. Do not infer occupancy from either answer.
+For output advice or maintenance use `hi_get_output_monitoring`. The
+condition counts distinguish suggestions such as refilling and checking a
+filter. A separate diagnostic review count is not a device fault. The
+dashboard guide explains the revision footer but cannot see the open card.
+
 For output counts ask “How many outputs are reporting?”.
 
 ## Add HI to the native MCP Server

@@ -317,6 +317,7 @@ def words(text):
         return "what about now"
     return (
         text.removesuffix(" please")
+        .removesuffix(" at the moment")
         .removesuffix(" right now")
         .removesuffix(" now")
         .removesuffix(" please")
@@ -559,6 +560,23 @@ def group_size(text):
     )
 
 
+# Match a complete request. An extra room, time range, negation or action
+# must never be discarded to make an old subject fit a new question.
+_EXPLANATION = re.compile(
+    r"(?:(?:can|could|would) you (?:please )?)?"
+    r"(?:(?:explain|expalin|clarify)(?: (?:that|this|it|why|what you mean|"
+    r"(?:your|the) (?:answer|advice|recommendation|decision|reasoning|reasons?)(?: for that)?))?"
+    r"|tell me (?:why|your reason)|elaborate(?: on that)?"
+    r"|(?:what is|what s|whats) (?:the|your) (?:reason|explanation)(?: for that)?)"
+    r"(?: in more detail| to me)?"
+)
+
+
+def asks_for_explanation(text):
+    """Recognise a request for detail without inferring its subject."""
+    return _EXPLANATION.fullmatch(words(text)) is not None
+
+
 def follow_up(text):
     if words(text) in {
         "what about the latest change",
@@ -605,15 +623,13 @@ def follow_up(text):
         "what would help",
     }:
         return "conditions"
-    if query in {
+    if asks_for_explanation(text) or query in {
         "why",
         "why is that",
         "why not",
         "tell me more about that", "why there though", "why is that the case",
         "why do you say that", "why not there", "why would that help", "what makes you say that",
         "tell me more",
-        "can you explain",
-        "can you explain that",
         "what does that mean",
         "go on",
         "say more",

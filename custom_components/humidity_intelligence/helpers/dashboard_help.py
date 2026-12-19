@@ -5,8 +5,8 @@ import re
 from dataclasses import dataclass
 
 from .conversation import (
-    airing_list, count_focus, follow_up, normalise, one_edit, question_words, room_question, spoken_room,
-    window_change,
+    airing_list, asks_for_explanation, count_focus, follow_up, normalise, one_edit, question_words,
+    room_question, spoken_room, window_change,
 )
 from .dashboard_topics import (
     COMPATIBLE_GUIDES,
@@ -17,6 +17,23 @@ from .dashboard_topics import (
     logo_gesture,
     logo_tap,
 )
+
+_OUTPUTS = r"(?:(?:all|any|some) )?(?:(?:of )?(?:the|my|our) )?(?:(?:hi|humidity intelligence) )?outputs?(?: devices?)?"
+_OUTPUT_STATUS = r"working(?: (?:correctly|properly|ok))?|healthy|reporting"
+_OUTPUT_NEEDS = r"needs? (?:any )?(?:maintenance|(?:(?:my|our|your) )?attention|servicing|a refill|a new filter)"
+_NOTICES = r"(?:(?:are|is) there |(?:do we|does hi) have |have we got )?(?:any |some )?"
+_NOTICE_TYPES = r"(?:notices?|advice|warnings?|issues?|problems?|maintenance)(?: (?:on|from) hi)?"
+
+
+def output_follow_up(question):
+    """Only with a recent Outputs subject or an explicit selection."""
+    return re.fullmatch(
+        rf"{_NOTICES}{_NOTICE_TYPES}|(?:do|does) (?:any of them|they|any) {_OUTPUT_NEEDS}"
+        rf"|are (?:they|they all|all of them) {_OUTPUT_STATUS}"
+        r"|what (?:maintenance is needed|needs maintenance|are the notices|are they|should i check)",
+        question_words(question),
+    )
+
 
 # These are whole questions, never keyword searches. Map to the card subject so
 # MCP and shared clients use the same live evidence and the same layout checks.
@@ -66,6 +83,12 @@ _LIVE_QUESTIONS = {
         r"|are (?:the |my |our )?(?:(?:hi|humidity intelligence)(?: s)? )?(?:outputs|devices) (?:reporting|healthy)"
         r"|is everything reporting|are there any output warnings|is anything missing"
         r"|is (?:all )?(?:my |the )?equipment (?:reporting|working properly)"
+        rf"|(?:is|are) {_OUTPUTS} {_OUTPUT_STATUS}"
+        rf"|(?:do|does) {_OUTPUTS} {_OUTPUT_NEEDS}"
+        rf"|{_NOTICES}(?:hi )?outputs?(?: device)? {_NOTICE_TYPES}"
+        rf"|{_NOTICES}(?:hi )?(?:filter(?: replacement)?|refill|cleaning|low battery) (?:notices?|warnings?)"
+        rf"|(?:what|which) {_OUTPUTS} {_OUTPUT_NEEDS}"
+        r"|what output (?:advice|notices) (?:does hi have|are there)"
     ),
 }
 
@@ -198,9 +221,10 @@ _PHRASES = (
     ("outputs", r"outputs?|everything healthy|fan shows|fan on|devices reporting|native list"),
     ("manual", r"manual|override|auto mode"),
     ("system", r"system|armed|disabled control"),
-    ("footer", r"revision|footer|hacs|marketplace|software update|view update|update indicator"),
+    ("footer", r"revision|footer|hacs|marketplace|software update|view update|update indicator"
+               r"|ui (?:current|update|unverified|differs)|(?:ui|card|dashboard) (?:currently )?(?:up to date|current|out of date)"),
     ("humidity_strip", r"humidity (?:strip|chips?|delta|row)|(?:room|level) humidity|humidity by level"),
-    ("pollution", r"pollution|pollutant|voc|pm2 5|iaq|concentration|air quality (?:index|chip|readings?)"),
+    ("pollution", r"pollution|pollutant|voc|pm2 5|iaq|concentration|(?:air quality|aq) (?:index|chips?|readings?|row|strip)"),
     ("temperature", r"temperature|slope|comfort band"),
     ("readings", r"measurement|measurements|readings|reading strips?|sensor rows?|chip rows?"),
     ("ready", r"ready"),
@@ -476,6 +500,11 @@ def explain_dashboard(question="", *, selected=None, layout=None, revision=None)
     if revision is not None and (layout == "standalone" or revision not in COMPATIBLE_GUIDES):
         return {"status": "unsupported_revision",
                 "answer": "I can describe revisions 68 through 71 of the full cards. I can’t verify that card revision."}
+    # A request for “your reason” is not a selection of the Reason strip.
+    # Assist can resolve it against its own conversation. Stateless callers
+    # must supply the intended subject explicitly.
+    if not selected and asks_for_explanation(question):
+        return _clarify("Which HI answer would you like me to explain?")
     if not selected and layout != "standalone" and re.fullmatch(
         r"(?:(?:(?:can|could) you )?tell me (?:more )?about|what is) (?:hi|humidity intelligence)"
         r"|what does (?:hi|humidity intelligence) do", question_words(question)
@@ -509,7 +538,15 @@ def explain_dashboard(question="", *, selected=None, layout=None, revision=None)
     else:
         requested, room = _live_badge(question, selected)
     focus = None
-    if requested == "aq" and not re.search(r"\b(active|selected|running|control|response|off|on)\b", query):
+    # “What does HI say ...” asks for HI's recorded assessment, whereas
+    # “What does the AQ badge mean?” is a question about the interface.
+    aq_decision = re.fullmatch(
+        r"what (?:does|did) (?:hi|humidity intelligence) say about (?:the |our )?(?:air quality|aq)",
+        question_words(question),
+    )
+    if aq_decision:
+        requested = "aq"
+    elif requested == "aq" and not re.search(r"\b(active|selected|running|control|response|off|on)\b", query):
         return _clarify("Do you mean the air quality readings or whether HI selected air quality control?")
     if requested == "co_status":
         requested, focus = "control", "co_status"
@@ -550,7 +587,9 @@ def explain_dashboard(question="", *, selected=None, layout=None, revision=None)
         return explain_dashboard(selected="overview")
     elif choice:
         live = choice
-    if selected == "outputs" and count_focus(query) in {"report_followup", "count"}:
+    if selected in ("outputs", "adaptive") and (
+        count_focus(query) in {"report_followup", "count"} or output_follow_up(query)
+    ):
         live = "outputs"
     if selected == "stability" and follow_up(query) in {"latest", "progress", "count"}:
         live = "stability"
@@ -632,7 +671,8 @@ def explain_dashboard(question="", *, selected=None, layout=None, revision=None)
     elif re.search(r"\b(?:snapshot|on my screen|when i opened|when it opened)\b", words):
         response.update(status="unavailable", basis="snapshot_not_supplied")
         response["answer"] += " The open panel may show an earlier snapshot. I cannot verify its contents."
-    elif live or (not gesture and _CURRENT.search(words) and not _GENERAL.search(words)):
+    elif live or (not gesture and _CURRENT.search(words) and not _GENERAL.search(words)
+                  and subject != "footer"):
         if (not selected and not choice and not requested and count_focus(query) != "score_count"
                 and re.search(r"\b(?:and|then|also)\b", query)):
             return _clarify("Which one HI result would you like me to explain?")

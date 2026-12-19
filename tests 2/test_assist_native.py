@@ -273,8 +273,19 @@ class Assist(AssistFixture):
                         )
                         expected = self.host.ask(self.person, question=text)
                         data = (await self.call(name, instance=api)).data
-                        assert {k: data[k] for k in vars_reply(expected)} == vars_reply(expected)
-                        assert data["facts"] == expected.facts
+                        if name == home.MONITOR:
+                            # Personal Assist can explain verified maintenance notices.
+                            # The local interface still supplies the broader categories.
+                            assert (data["status"], data["reason"]) == (expected.status, expected.reason)
+                            extras = {"maintenance": {"replace_filter": 1}, "conditions": 2,
+                                      "affected": 1, "review_count": 0}
+                            assert extras.keys().isdisjoint(expected.facts)
+                            assert data["facts"] == expected.facts | extras
+                            assert "filter" in data["answer"].lower() and "filter" not in expected.answer.lower()
+                            assert "problem" in data["answer"] and "waiting" in data["answer"]
+                        else:
+                            assert {k: data[k] for k in vars_reply(expected)} == vars_reply(expected)
+                            assert data["facts"] == expected.facts
                         assert data["delivery"] in {"preserve", "explain"}
                         assert data["status"] == "answered", data
             writes.assert_not_awaited()
@@ -692,6 +703,50 @@ class Assist(AssistFixture):
             assert (await self.question(self.first, home.CONTROL, question))["status"] == "unavailable"
             service.assert_not_called()
 
+    async def test_current_window_advice_and_its_explanation_after_a_check_in(self):
+        self.rooms()
+        await self.room_options("assist_room_names")
+        for agent in (self.first, self.second):
+            for tool in (home.TOPIC, home.DASHBOARD):
+                async with self.turn(agent, "HI update") as chat:
+                    await self.call(home.CONTROL, instance=chat.llm_api)
+                async def ask(text):
+                    return await self.question(agent, tool, text, conversation_id=chat.conversation_id)
+
+                current = await ask("What’s the window advice at the moment")
+                assert "room_counts" in current["facts"], current
+                detail = await ask("What is the explanation")
+                assert "room_counts" in detail["facts"] and "meaning" not in detail["facts"]
+                room = await ask("What's the window advice in the study at the moment?")
+                assert room["facts"]["room"] == "Study" and "Kitchen" not in str(room)
+                assert (await ask("What's the explanation?"))["facts"]["room"] == "Study"
+                self.rooms(gate="co")
+                assert (await ask("What is the explanation?"))["reason"] == "co"
+                self.rooms()
+
+    async def test_air_quality_decision_then_chip_row_is_not_a_request_for_another_room(self):
+        self.score([40])
+        for agent in (self.first, self.second):
+            for tool in (home.DASHBOARD, home.CONTROL):
+                async with self.turn(agent, "Stability score") as chat:
+                    await self.call(home.MOVEMENT, instance=chat.llm_api)
+                async def ask(text):
+                    return await self.question(agent, tool, text, conversation_id=chat.conversation_id)
+
+                answer = await ask("What does HI say about air quality")
+                assert "panel" in answer.get("facts", {}) and "air quality" in answer["answer"].lower(), answer
+                assert "display_score" not in answer["facts"]
+                row = await ask("What about the air quality chip row")
+                assert row["facts"]["subject"] == "pollution"
+                assert row["facts"]["basis"] == "card_definition"
+                assert "PM2.5" in row["answer"] and "IAQ" in row["answer"]
+                assert (await ask("Please explain"))["facts"]["subject"] == "pollution"
+        self.runtime.pop("completed_control")
+        missing = await self.question(self.first, home.DASHBOARD, "What does HI say about air quality?")
+        assert missing["status"] != "answered" and "facts" not in missing
+        help_text = await self.question(self.first, home.DASHBOARD, "What about the AQ chip row?")
+        assert help_text["facts"]["subject"] == "pollution"
+
     async def test_general_hi_and_chip_questions_need_no_live_report(self):
         self.runtime.pop("completed_control")
         for question, terms in (
@@ -720,6 +775,133 @@ class Assist(AssistFixture):
         assert shared.facts["report_counts"]["reporting"] == 1
         native = await self.call(home.DASHBOARD, question="How many outputs are reporting?")
         assert native.data["evidence"]["reporting"] == 1
+
+    async def test_output_advice_reads_notices_and_followups_recheck_without_naming_devices(self):
+        def publish():
+            self.set("output_status", "attention", source="home_assistant", payload=self.monitor,
+                     counts=self.monitor["counts"])
+
+        m = self.monitor
+        m["records"][0]["observation_pending"] = False
+        m["records"].append(dict(entity_id="private_second", mapping_count=1, reporting_count=1))
+        m["counts"].update(configured=2, mapped=2, reporting=2, affected=2)
+        m["attention"][0].update(code="refill", entity_id="private_second", label="private label")
+        m["discovery"]["review_count"] = 1
+        m["coverage"]["state"] = "incomplete"
+        m["runtime_context_complete"] = True
+        publish()
+        questions = (
+            "Are all output device working correctly", "Do any output devices need maintenance",
+            "Are there any output advice on hi", "Do any HI output devices need my attention?",
+            "Do any of our outputs need attention?", "Are all the output devices working properly?",
+            "Does any HI output need maintenance?", "Any output notices right now?",
+            "Any filter notices?", "Are there any refill notices?",
+        )
+        with patch.object(type(self.hass.services), "async_call") as actions:
+            for agent in (self.first, self.second):
+                for tool in (home.DASHBOARD, home.MONITOR):
+                    async with self.turn(agent, "Are the outputs reporting?") as chat:
+                        await self.call(home.MONITOR, instance=chat.llm_api)
+                    for q in (*questions, "Do any of them need maintenance?", "Any notices?", "Please explain"):
+                        data = await self.question(agent, tool, q, conversation_id=chat.conversation_id)
+                        assert data["reason"] == "monitoring" and data["delivery"] == "preserve", (q, data)
+                        facts = data["facts"]
+                        assert facts["maintenance"] == {"replace_filter": 1, "refill": 1}
+                        assert facts["conditions"] == facts["affected"] == 2 and facts["review_count"] == 1
+                        assert facts["health"] == "unconfirmed"
+                        assert all(x in data["answer"].lower() for x in
+                                   ("filter", "refill", "suggest", "diagnostic source", "review", "incomplete"))
+                        assert "private" not in str(data).lower() and "**" not in data["answer"]
+                    for text in ("Please explain", "What should I check?", "What maintenance is needed?"):
+                        detail = await self.question(agent, tool, text, conversation_id=chat.conversation_id)
+                        assert "water level" in detail["answer"] and "check the filter" in detail["answer"].lower()
+            actions.assert_not_called()
+        for q in questions:
+            shared = self.host.ask(self.shared, question=q)
+            assert shared.reason == "monitoring" and "maintenance" in shared.facts["attention"]
+            assert "filter" not in str(shared) and "refill" not in str(shared)
+            native = (await self.call(home.DASHBOARD, question=q)).data
+            assert native["evidence"]["reports"] == {"refill": 1, "replace_filter": 1}
+        m["attention"][0]["code"] = "safety_conflict"
+        m["attention"][1]["code"] = "clean"
+        publish()
+        fresh = await self.question(self.second, home.MONITOR, "What maintenance is needed?",
+                                    conversation_id=chat.conversation_id)
+        assert "safety conflict" in fresh["answer"] and "cleaning" in fresh["answer"].lower()
+        assert "filter" not in str(fresh) and "refill" not in str(fresh)
+        m["attention"][0]["code"] = "mapping_invalid"
+        publish()
+        mixed = await self.question(self.second, home.MONITOR, questions[3])
+        assert "setup" in mixed["answer"] and "diagnostic source" in mixed["answer"]
+        assert "cleaning" in mixed["answer"].lower()
+        self.runtime["output_observer"].active = False
+        unavailable = await self.question(self.second, home.MONITOR, questions[1])
+        assert unavailable["status"] == "unavailable" and "facts" not in unavailable
+        self.runtime["output_observer"].active = True
+        await self.auth.async_update_user(self.reader, group_ids=[])
+        denied = await self.question(self.second, home.DASHBOARD, questions[2])
+        assert denied["status"] == "denied" and "facts" not in denied
+
+    async def test_last_maintenance_notice_clears_while_setup_still_needs_review(self):
+        m = self.monitor
+        m["coverage"]["state"] = "incomplete"
+        m["runtime_context_complete"] = True
+        m["records"][0]["observation_pending"] = False
+        m["discovery"].update(review_count=1, setup_count=1)
+        m["attention"][0]["code"] = "refill"
+        cid = None
+        for remaining in (2, 1, 0):
+            m["state"] = "attention" if remaining else "unmonitored"
+            m["counts"].update(conditions=remaining, affected=int(bool(remaining)))
+            self.set("output_status", m["state"], source="home_assistant", payload=m, counts=m["counts"])
+            q = "Do any HI output devices need my attention?" if cid is None else "Please explain"
+            async with self.turn(self.first, q, conversation_id=cid) as chat:
+                cid = chat.conversation_id
+                current = (await self.call(home.MONITOR, instance=chat.llm_api)).data
+            assert current["delivery"] == "preserve"
+            assert current["facts"]["conditions"] == remaining
+            assert current["facts"]["affected"] == int(bool(remaining))
+            answer = current["answer"].lower()
+            assert ("refill" in answer) == (remaining == 2)
+            assert ("filter" in answer) == (remaining > 0)
+            assert ("no maintenance" in answer) == (remaining == 0)
+            assert all(key in answer for key in ("diagnostic source", "setup", "incomplete"))
+            assert current["facts"]["health"] == "unconfirmed"
+            if remaining:
+                m["attention"].pop(0)
+
+    async def test_output_advice_needs_a_subject_and_does_not_assume_maintenance(self):
+        self.monitor["attention"].clear()
+        self.monitor["counts"].update(conditions=0, affected=0)
+        self.monitor["runtime_context_complete"] = True
+        self.monitor["records"][0]["observation_pending"] = False
+        self.set("output_status", "attention", source="home_assistant", payload=self.monitor,
+                 counts=self.monitor["counts"])
+        clean = await self.question(self.first, home.MONITOR, "Do any outputs need maintenance?")
+        assert clean["facts"]["maintenance"] == {} and clean["facts"]["health"] == "unconfirmed"
+        assert "no maintenance" in clean["answer"].lower()
+        absent = await self.question(self.first, home.MONITOR, "Any filter notices?")
+        assert absent["facts"]["maintenance"] == {} and "no maintenance" in absent["answer"].lower()
+        for q in ("Any notices?", "What maintenance is needed?", "What does the Outputs panel mean?",
+                  "What does a filter notice mean?",
+                  "Any output notices last week?", "Are the bedroom output devices working?",
+                  "Turn off all outputs", "Do any of them need maintenance?"):
+            answer = await self.question(self.first, home.DASHBOARD, q)
+            assert "report_counts" not in answer.get("facts", {}), q
+
+    async def test_card_currency_explains_the_visible_footer_without_claiming_to_see_it(self):
+        for q in ("Is hi ui currently up to date", "Is the HI dashboard up-to-date?",
+                  "Is my HI card current?", "What does UI current mean?", "What does UI differs mean?"):
+            for agent in (self.first, self.second):
+                result = await self.question(agent, home.DASHBOARD, q)
+                assert result["facts"]["subject"] == "footer", (q, result)
+                assert result["facts"]["basis"] == "card_definition" and "evidence" not in result
+                assert all(label in result["answer"] for label in ("UI current", "UI update", "UI unverified", "UI differs"))
+            assert self.host.ask(self.shared, question=q).facts["subject"] == "footer"
+            native = (await self.call(home.DASHBOARD, question=q, revision=71)).data
+            assert native["status"] == "explained" and "evidence" not in native
+        other = (await self.call(home.DASHBOARD, question=q, layout="standalone")).data
+        assert other["status"] == "not_on_layout"
 
     async def test_report_count_after_setup_notice_uses_new_evidence(self):
         def publish():
@@ -1864,6 +2046,88 @@ class Assist(AssistFixture):
         assert "missing" in result["answer"] and "error" in result["answer"]
         assert "cannot confirm mist" in result["answer"]
 
+    async def test_explanation_keeps_the_named_room_across_clients_and_rechecks_access(self):
+        self.rooms()
+        await self.room_options("assist_room_names")
+        with patch.object(type(self.hass.services), "async_call") as actions:
+            for agent in (self.first, self.second):
+                for tool in (home.TOPIC, home.DASHBOARD):
+                    async with self.turn(agent, "Should I air the study?") as chat:
+                        first = (await self.call(tool, instance=chat.llm_api)).data
+                        assert first["facts"]["room"] == "Study"
+
+                    async def ask(text):
+                        return await self.question(agent, tool, text, conversation_id=chat.conversation_id)
+
+                    for text in (
+                        "Please explain", "Please explain your reason.", "Could you please explain that?",
+                        "Explain your reasoning, please", "What’s the reason for that?",
+                        "Can you clarify your answer?", "Tell me why", "Please expalin",
+                        "Would you explain that in more detail?", "Explain it to me, please",
+                    ):
+                        result = await ask(text)
+                        assert result["reason"] == "room_guidance", (text, result)
+                        assert result["facts"]["room"] == "Study" and "Kitchen" not in str(result)
+                    self.rooms(gate="co")
+                    warning = await ask("Please explain your reason")
+                    assert warning["reason"] == "co" and "facts" not in warning
+                    self.rooms()
+                    assert (await ask("What about the kitchen?"))["facts"]["room"] == "Kitchen"
+                    assert (await ask("Please explain"))["facts"]["room"] == "Kitchen"
+            await self.auth.async_update_user(self.reader, group_ids=[])
+            assert await ask("Please explain your reason") == vars_reply(home.DENIED)
+            await self.auth.async_update_user(self.reader, group_ids=[GROUP_ID_READ_ONLY])
+            assert (await ask("Please explain"))["reason"] == "clarify"
+        actions.assert_not_called()
+
+    async def test_explanations_do_not_guess_a_topic_or_drop_qualifiers(self):
+        self.score([40, 45, 43])
+        for phrase in ("Please explain", "Please explain your reason"):
+            empty = await self.question(self.first, home.DASHBOARD, phrase)
+            assert empty["reason"] == "clarify" and "facts" not in empty
+        for phrase in ("Please explain yesterday", "Explain your reason for zone 3",
+                       "Don't explain", "Explain and open the windows", "Please explain Room 2"):
+            async with self.turn(self.first, "Stability score") as chat:
+                await self.call(home.MOVEMENT, instance=chat.llm_api)
+            answer = await self.question(self.first, home.MOVEMENT, phrase, conversation_id=chat.conversation_id)
+            assert "facts" not in answer and answer["status"] != "answered", (phrase, answer)
+        async with self.turn(self.first, "Stability score") as chat:
+            await self.call(home.MOVEMENT, instance=chat.llm_api)
+        with patch.object(assist, "monotonic", return_value=10**14):
+            expired = await self.question(self.first, home.DASHBOARD, "Please explain your reason",
+                                          conversation_id=chat.conversation_id)
+        assert expired["reason"] == "clarify" and "facts" not in expired
+
+    async def test_control_explanation_rechecks_zone_after_a_gap_but_not_denial(self):
+        async with self.turn(self.first, "Is Zone 2 active?") as chat:
+            initial = (await self.call(home.CONTROL, instance=chat.llm_api)).data
+            assert "Zone 2" in initial["answer"]
+
+        async def follow():
+            return await self.question(self.first, home.CONTROL, "Please explain", conversation_id=chat.conversation_id)
+
+        control = self.runtime["completed_control"]
+        expires = control["expires"]
+        control["expires"] = 0
+        gap = await follow()
+        assert gap["reason"] == "expired" and "facts" not in gap
+        control["expires"] = expires
+        recovered = await follow()
+        assert "Zone 2" in recovered["answer"] and "Zone 1" not in recovered["answer"]
+        await self.auth.async_update_user(self.reader, group_ids=[])
+        assert await follow() == vars_reply(home.DENIED)
+        await self.auth.async_update_user(self.reader, group_ids=[GROUP_ID_READ_ONLY])
+        assert (await follow())["reason"] == "clarify"
+
+    async def test_explanation_keeps_zone_before_switching_to_other_zone(self):
+        async with self.turn(self.first, "Is Zone 1 active?") as chat:
+            first = (await self.call(home.CONTROL, instance=chat.llm_api)).data
+            assert "Zone 1" in first["answer"]
+        for question, zone in (("Please explain your reason", 1), ("And the other zone?", 2),
+                               ("Please explain", 2)):
+            reply = await self.question(self.first, home.CONTROL, question, conversation_id=chat.conversation_id)
+            assert f"Zone {zone}" in reply["answer"], reply
+
     async def test_followup_binding_and_six_question_families(self):
         self.score([40, 45, 43], partial=True, warning=True)
         for name, text, key in (
@@ -1883,8 +2147,9 @@ class Assist(AssistFixture):
                     assert reply["facts"]["recorded_warning"] in reply["answer"]
                 if name == home.MONITOR:
                     assert reply["facts"][key]["awaiting"] == 1
-            follow = await self.question(self.first, name, "Tell me more", conversation_id=cid)
-            assert key in follow["facts"], follow
+            for text in ("Tell me more", "Please explain", "Please explain your reason"):
+                follow = await self.question(self.first, name, text, conversation_id=cid)
+                assert key in follow["facts"], follow
             async with self.turn(self.first, "An unrelated request", conversation_id=cid):
                 pass
             assert (await self.question(self.first, name, "Why?", conversation_id=cid))[

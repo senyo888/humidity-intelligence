@@ -266,6 +266,41 @@ class NativeAnswers(NativeFixture):
         hi._stop_mcp(self.runtime)
         self.assertTrue((await self.call(DASHBOARD, instance=host, question="Explain Outputs")).error)
 
+    async def test_present_questions_and_chip_definition_on_mcp(self):
+        self.ordinary_window_conditions()
+        client = await self.instance()
+        async def ask(question):
+            return (await self.call(DASHBOARD, instance=client, question=question)).data
+
+        advice = await ask("What's the window advice at the moment?")
+        self.assertEqual(advice["status"], "answered")
+        self.assertIn("evidence", advice)
+        self.assertEqual((await ask("What is the explanation?"))["status"], "clarify")
+        air = await ask("What does HI say about air quality?")
+        self.assertEqual(air["status"], "answered")
+        self.assertEqual(air["subject"], "aq")
+        self.assertIn("evidence", air)
+        await self.hass.auth.async_update_user(self.reader, group_ids=[])
+        self.assertEqual((await ask("What does HI say about air quality?"))["status"], "denied")
+        row = await ask("What about the air quality chip row?")
+        self.assertEqual(row["subject"], "pollution")
+        self.assertEqual(row["basis"], "card_definition")
+        self.assertNotIn("evidence", row)
+
+    async def test_explanation_requires_explicit_context_on_mcp(self):
+        client = await self.instance()
+        self.ordinary_window_conditions()
+        for phrase in ("Please explain", "Please explain your reason"):
+            scoped = (await self.call(DASHBOARD, instance=client, question=phrase, selected="logo")).data
+            self.assertIn("evidence", scoped)
+            unscoped = (await self.call(DASHBOARD, instance=client, question=phrase)).data
+            self.assertEqual(unscoped["status"], "clarify")
+            self.assertNotIn("evidence", unscoped)
+        await self.hass.auth.async_update_user(self.reader, group_ids=[])
+        denied = (await self.call(DASHBOARD, instance=client, question="Please explain", selected="logo")).data
+        self.assertEqual(denied["status"], "denied")
+        self.assertNotIn("evidence", denied)
+
     async def test_dashboard_help_checks_identity_expiry_and_source_permission_every_time(self):
         self.ordinary_window_conditions()
         instance = await self.instance()

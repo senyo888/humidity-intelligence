@@ -28,6 +28,20 @@ independent temperature edits. A rejected edit leaves both groups unstaged.
 First-run coverage checks empty, Mobile and Tablet layout selections and the
 status shown when Home Assistant cannot inspect optional dashboard resources.
 
+Navigation checks use Home Assistant’s flow managers to follow the no-air-quality
+route back from Alerts to Sensors, add a sensor and finish with a single entry.
+The temperature route tests recovery from a rejected edit, retaining the
+confirmed trend choice and cancelling setup. A changed temperature source,
+room or level needs a fresh selection of provided trend sensors. An unchanged
+advanced override survives a return visit. If sensor edits leave draft air
+quality or humidifier settings without a matching level, the user must return
+to Sensors or explicitly discard those settings before saving. These checks
+apply to first setup. Both setup and Options ask for confirmation if editing
+an advanced source would move an existing trend sensor to a different source.
+Changing the proposed pair invalidates the prior confirmation. The Options walkthrough visits
+every top-level editor, returns without committing, cancels a draft, and checks
+that explicit MCP changes survive Save and reopen.
+
 The persistence case creates a custom monitoring meaning and detection rule,
 then uses HI's actual **Save changes** step and Home Assistant's unmodified
 options-flow finish handler. Changes must remain staged until that boundary.
