@@ -1,11 +1,11 @@
 # Rendered UI revision
 
-**v2.3.0 (unpublished).** Mobile and Tablet advance from revision 71 to 72.
+**v2.3.0 (unpublished).** Mobile and Tablet advance from RC.2 revision 71 to revision 74.
 The cards retain verified CO emphasis, reflect the selected AQ response and
 place score warnings once above the details. The generator rechecks alert
 context ownership before advertising a revision. Stamp schema 1 and generator
 contract 1 are unchanged. Refresh the mappings and replace both full layouts,
-including RC.2 exports. Standalone is unchanged. [Upgrade and rollback](releases/v2.3.0.md).
+including RC.2 and revisions 72 and 73. Standalone is unchanged. [Upgrade and rollback](releases/v2.3.0.md).
 
 **v2.3.0-rc.2 (unpublished).** UI unchanged and compatible with RC.1.
 Mobile and Tablet retain revision 71, stamp schema 1 and generator contract 1.
