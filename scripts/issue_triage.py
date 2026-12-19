@@ -446,17 +446,14 @@ def _redact_issue_summary_privacy(value: str) -> str:
     )
     text = _BEARER_TOKEN_RE.sub("Bearer [redacted]", text)
     text = _JWT_RE.sub("[redacted token]", text)
-    # Both assignment patterns require a separator. Avoid rescanning every
-    # suffix of a long Markdown decoration when neither pattern can match.
-    if "=" in text or ":" in text:
-        text = _SENSITIVE_ASSIGNMENT_RE.sub(
-            lambda match: f"{match.group('key')}=[redacted]",
-            text,
-        )
-        text = _DEVICE_ID_RE.sub(
-            lambda match: f"{match.group('key')}=[redacted]",
-            text,
-        )
+    text = _SENSITIVE_ASSIGNMENT_RE.sub(
+        lambda match: f"{match.group('key')}=[redacted]",
+        text,
+    )
+    text = _DEVICE_ID_RE.sub(
+        lambda match: f"{match.group('key')}=[redacted]",
+        text,
+    )
     text = _LOCAL_PATH_RE.sub("[redacted local path]", text)
     text = _LOCAL_HOST_RE.sub("[redacted private host]", text)
     text = _IP_ADDRESS_RE.sub(_redact_private_address, text)

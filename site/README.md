@@ -1,8 +1,8 @@
 # Humidity Intelligence website
 
-The product hero introduces HI. The approved HI MCP artwork and signed-in Assist example lead the v2.3.0 preview below it. Keep the candidate clearly separate from the published Stable installation, badges and release links. When promoting, check the actual GitHub Release, package and card revisions before changing those labels.
+The release presentation introduces v2.2 Ventilation Guidance, with a separate installation block for the published Stable version. Verify publication and card revisions when promoting the release.
 
-The Ventilation Guidance section preserves the v2.2 artwork and [dashboard examples](../assets/ui/v2.2/README.md). The [Stability Score guide](guides/stability-score/index.html) retains the v2.1 artwork, optional animation and historical dashboard capture.
+The product hero introduces HI. The v2.2 projection artwork opens the Ventilation Guidance feature directly below it. Interface examples use the [v2.2 visual guide](../assets/ui/v2.2/README.md). The [Stability Score guide](guides/stability-score/index.html) preserves the v2.1 artwork, optional animation and historical dashboard capture.
 
 Build the static site using the Pages workflow. It also builds the browser-local Support Bundle Inspector and preserves earlier public image URLs. Pages publishes from `main`. A local preview lets you verify the release presentation before publication.
 
@@ -12,7 +12,7 @@ Check phone, tablet and desktop layouts, image links and keyboard disclosures. I
 
 The homepage uses the positioning “Humidity and Air Quality Control for Home
 Assistant”. Page titles, descriptions and social previews describe the same scope;
-the homepage links the current Stable release to its installation and card upgrade instructions.
+the homepage introduces the upcoming version alongside the published Stable release.
 
 Three static guides under `site/guides/` explain coordinated control, condensation
 and mould-risk context, and Stability Score. They are introductory explanations

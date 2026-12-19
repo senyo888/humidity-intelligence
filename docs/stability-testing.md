@@ -1,6 +1,9 @@
 # Stability Score testing
 
-The [v2.3.0 preview](releases/v2.3.0.md) retains formula 4 and uses Mobile and Tablet revision 71. [Published Stable v2.2.0](releases/v2.2.0.md) uses revision 66. This guide tests the [score contract](stability-score-accepted-baseline.md) with synthetic evidence.
+Status: formula 4 with V2 UI revision 13 in [published Stable v2.1.1](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.1.1),
+released on 24 October 2026. This guide describes validation of
+[the canonical contract](stability-score-accepted-baseline.md); it does not establish
+an individual deployment or live-observation result.
 
 Review regressions must exercise real snapshot capture with no routine AQ sensors,
 CO-only configurations and configured-but-missing AQ. Only the last case blocks
@@ -33,14 +36,6 @@ regression also sends every backend snapshot through the shipped renderer: avail
 scores must retain a valid headline and reconciled deductions, while unavailable
 scores must not acquire a calculation.
 
-Open the badge during playback. The timeline should pause. Try **Recovery** with Enter, then **Live unavailable** with Space. The first has a calculation. The second explains the missing evidence. Close the dialog with its button or Escape. Focus should return to the badge at the same point on the timeline.
-
-To repeat the browser checks, use the [browser harness](../tests%202/browser_touch/README.md) Playwright installation and its `PLAYWRIGHT_MODULE` setting. This standalone check needs no button-card file, server or HA credentials.
-
-```sh
-node tools/stability-scenario/check_browser.mjs /tmp/hi-stability-scenario.html
-```
-
 | Area | Required regression evidence |
 | --- | --- |
 | Formula | All six components; inclusive seasonal/custom bounds; nearest-rank p95; timestamp-based recovery through gaps; missing drift treatment |
@@ -53,7 +48,7 @@ node tools/stability-scenario/check_browser.mjs /tmp/hi-stability-scenario.html
 | Movement | Atomic headline/reference/net/latest-delta publication; first actual observation per ten-minute slot, at most seven within 60 minutes; actual span and shorter warm-up; one net angle conversion and round trips; latest-update colour on either arc side; expiry-only neutral/no pulse; exact eleven-minute continuity boundary; unavailable/source-reset/restart; duplicate/out-of-order timestamps; pure reads and unchanged graph history |
 | Rendering | Four identical Mobile/Tablet/gallery renderers; 82px footprint; classification halo; independent soft-green/bright-green/orange/red LEDs; blue baseline collection; 6s Partial pulse and reduced motion |
 | Collection rendering | One blue tick per valid sample at 0, 1, 4, 151, 302 and 303; centred slots and hidden origin after first tick; strict integer count/target bounds and matching rounded backend ratio; no early full circle; separate red fixed-slot history; malformed history fails closed |
-| Interaction | Whole-badge tap/click/keyboard; detached snapshot dialog; fixed title and Close, independently scrolling details, Escape and backdrop; focus restoration; deduplication; refresh, navigation and owner-removal cleanup; unsupported-modal Diagnostics fallback; existing badge is focusable; Enter/short Space retain normal tap, held Space uses the hold action |
+| Interaction | Whole-badge tap/click/keyboard; detached snapshot dialog; sticky Close/Escape/backdrop; focus restoration; deduplication; refresh, navigation and owner-removal cleanup; unsupported-modal Diagnostics fallback; existing badge is focusable; Enter/short Space retain normal tap, held Space uses the hold action |
 | Presentation preference | Hold-only toggle, visible Disabled aurora/LEDs, retained tap details/history, native authenticated HA user-data boolean, refresh/cross-session persistence, user/opaque-entry isolation, explicit read/save failure feedback, visible backend badge during preference loading/rejection/timeout, no extra control or localStorage fallback, no backend/control effects |
 | Score explanation | Backend headline and qualifier; reconciled rows and total; one bottom calculation; 64.91 calculated / 65 displayed / 91 ceiling; ties-to-even rounding, exact zero and deductions above 100; missing, contradictory or malformed arithmetic remains unavailable |
 | Score history | Actual ten-minute scores, 432-slot bound, fixed 0–100 scale, disconnected gaps, single point, empty/null-only/malformed history, interval-specific counts, no read-driven growth/backfill, restart reset and expiry, separate latest update; full Stability attribute excluded from Recorder, no history duplication in the legacy summary |
@@ -192,23 +187,3 @@ a beta to a production instance is not publication as a Stable release.
 
 Rollback restores the package plus a restart and separately restores dashboard YAML.
 Both restarting the new package and reverting it discard the in-memory baseline.
-
-
-### Checking generated Stability details
-
-Run the [browser touch harness](../tests%202/browser_touch/README.md) with
-`TOUCH_CASE=Stability` and both engines. Check the generated button and the
-single native modal, column and row headers, End and Home within the details,
-reverse Tab from collecting history, dismissal and recovery after reopening.
-Run `python3 scripts/sync_stability_presentation.py --check` to compare the
-shared preference and dialog sources with both templates and gallery examples.
-
-In an isolated dashboard, start with a different focused control. Record
-focus before tapping the badge, through Close, disposal and the next key.
-Include document and shadow-root events plus deep active-element samples.
-Repeat on a short and a scrolling view. Check page position, dialog and body
-offsets, horizontal fit and visible Close while scrolling and after dismissal.
-Test route changes, a second badge, hidden timeout, entry or account changes,
-failed opening and disconnect. A later cleanup must leave the new owner alone.
-Test both pre-existing page locks and conflicting host styles separately.
-Browser results do not establish physical screen reader behaviour.

@@ -58,34 +58,6 @@ While HI refreshes the preference, the chips keep the last verified filter for t
 
 **Request accepted by Home Assistant** means Home Assistant acknowledged the request. If it cannot store the change, your previous choice may return after a restart. **Request unconfirmed** offers **Resend** for the attempted choice. A late acknowledgement clears that warning unless you have made a newer choice. An unconfirmed request also returns for the same connection, account and HI entry when Diagnostics recovers. If the read also fails, both messages and actions appear. **Retry read** leaves the unconfirmed request available. **Resend** sends the displayed choice again and keeps a subscription that delivered a valid preference during the resend. Both actions are available when connected.
 
-## Stability Score details
-
-On V2 Mobile and Tablet, open the badge to read a snapshot. Close stays beside
-the title while the details scroll. The score and its qualification come first.
-For a scored comparison, read the movement and LED explanation before **How the
-score was calculated**. Read each contribution across to its points. History
-remains at the end. Reopen to see a later reading.
-
-Tab moves through the existing controls. With Close or the dialog focused,
-the arrow keys for up and down, Page Up, Page Down, Home and End scroll the
-details. Space activates Close. Escape and an intentional tap outside also
-dismiss. Ordinary dismissal, including the two-minute idle timeout, returns
-to the original badge while it remains valid in the active view.
-
-If the view changes, the old panel releases focus. When Home Assistant leaves
-focus empty on the same dashboard, the card briefly checks for a visible,
-selected navigation tab. It yields to user input, another dialog or a focus
-choice by the host. A disconnected, inactive or replaced session gets no
-delayed return to its badge. A failed opening can use Diagnostics more-info
-only while the original context is still valid.
-
-The vertical lock applies only to the open Stability modal. A conflicting
-host style such as inline vertical overflow on the page root, or another
-scroll container, can still let the dashboard move. The card does not rewrite
-host styles. Test the target layout before replacing a saved card. If a new
-layout fails, restore the matching previous cards and check scrolling and
-focus again. Regenerating YAML alone leaves saved cards unchanged.
-
 ## Stability display preference
 
 Hold the existing Stability badge to switch its presentation off or on. Disabled
