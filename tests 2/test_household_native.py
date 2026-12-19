@@ -1217,6 +1217,52 @@ class Household(HouseholdFixture):
             red = (await self.call(DASHBOARD, selected="logo", question="Why is it red?")).data
             assert red["status"] == "unavailable" and "towards target" not in red["answer"]
 
+    async def test_new_connection_and_control_change_require_separate_approval(self):
+        _, writer, *_ = await self.link(2)
+        pending = self.host.offer(self.server, writer, local_only=True)
+        flow = fixtures.flow.HumidityIntelligenceOptionsFlow(self.entry)
+        flow.hass = self.hass
+        selected = [self.shared.choice, pending.choice]
+        await flow.async_step_options_household({
+            "household_answers": True, "household_connections": selected,
+        })
+        before = dict(self.entry.options)
+        requested = not self.runtime["config"].get("alert_only_mode", False)
+        await flow.async_step_options_gates({"alert_only_mode": requested})
+        review = await flow.async_step_options_done()
+        assert review["type"] == "form" and review["step_id"] == "options_done"
+        assert dict(self.entry.options) == before
+        assert pending.timely_selection is None and not self.host.discover(pending)
+        back = await flow.async_step_options_done(review["data_schema"]({}))
+        assert back["step_id"] == "init" and set(flow._options["household_connections"]) == set(selected)
+        assert self.host.discover(self.shared)
+        review = await flow.async_step_options_done()
+        result = await flow.async_step_options_done(review["data_schema"]({"action": "save_settings"}))
+        assert result["type"] == "create_entry"
+        assert result["data"]["alert_only_mode"] is requested
+        assert result["data"]["household_connections"] == [self.shared.choice]
+        assert pending.timely_selection is None
+        with patch.object(self.hass.config_entries, "async_reload", new_callable=AsyncMock) as reload:
+            self.hass.config_entries.async_update_entry(self.entry, options=result["data"])
+            await fixtures.hi._async_options_updated(self.hass, self.entry)
+            reload.assert_awaited_once_with(self.entry.entry_id)
+        assert not self.host.discover(pending)
+
+    async def test_deferring_a_new_approval_preserves_explicit_revocation(self):
+        _, writer, *_ = await self.link(2)
+        pending = self.host.offer(self.server, writer, local_only=True)
+        flow = fixtures.flow.HumidityIntelligenceOptionsFlow(self.entry)
+        flow.hass = self.hass
+        await flow.async_step_options_gates({"alert_only_mode": True})
+        await flow.async_step_options_household({
+            "household_answers": True, "household_connections": [pending.choice],
+        })
+        prompt = await flow.async_step_options_done()
+        result = await flow.async_step_options_done(prompt["data_schema"]({"action": "save_settings"}))
+        assert result["data"]["household_connections"] == []
+        self.hass.config_entries.async_update_entry(self.entry, options=result["data"])
+        assert not self.host.discover(self.shared) and not self.host.discover(pending)
+
     async def test_approval_save_time_precedes_listener_and_offer_expiry(self):
         with patch.object(native, "monotonic", return_value=0) as clock:
             _, writer, *_ = await self.link(2)

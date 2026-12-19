@@ -3828,15 +3828,43 @@ class HumidityIntelligenceOptionsFlow(VentilationGuidanceEditor, VocIndexEditor,
             },
         )
 
-    def _finish_options(self, options):
+    @staticmethod
+    def _control_settings(values):
+        return {k: v for k, v in values.items() if k not in ANSWER_OPTION_KEYS}
+
+    def _finish_options(self, options, *, defer_approval):
         if CONF_CONNECTIONS in self._submitted_access and options.get(CONF_CONNECTIONS):
             runtime = self.hass.data.get(DOMAIN, {}).get(self._entry.entry_id, {})
-            host = runtime.get("household")
-            if not host or not host.record_selection(options[CONF_CONNECTIONS]):
-                return self.async_abort(reason="household_connection_unavailable")
+            current = self._entry.options.get(CONF_CONNECTIONS, ())
+            selected = options[CONF_CONNECTIONS]
+            if defer_approval:
+                # Preserve explicit removals. Never transfer a grant to a new stream.
+                options = {**options, CONF_CONNECTIONS: [key for key in selected if key in current]}
+            else:
+                host = runtime.get("household")
+                if not host:
+                    return self.async_abort(reason="household_connection_unavailable")
+                # A new approval can survive only the access-only update path.
+                # Compare the effective settings used by the update listener.
+                if (any(key not in current for key in selected)
+                        and self._control_settings(runtime.get("config") or {})
+                        != self._control_settings({**self._entry.data, **options})):
+                    return self.async_show_form(step_id="options_done", data_schema=vol.Schema({
+                        vol.Required("action", default="edit"): selector.SelectSelector(
+                            selector.SelectSelectorConfig(options=[
+                                {"value": "edit", "label": "Keep editing"},
+                                {"value": "save_settings", "label": "Save without new device approvals"},
+                            ], mode=selector.SelectSelectorMode.LIST)
+                        ),
+                    }))
+                if not host.record_selection(selected):
+                    return self.async_abort(reason="household_connection_unavailable")
         return self.async_create_entry(title="", data=options)
 
     async def async_step_options_done(self, user_input: Optional[Dict[str, Any]] = None):
+        if user_input is not None and user_input.get("action") != "save_settings":
+            return await self.async_step_init()
+        defer_approval = user_input is not None
         # HA replaces all options. An older editor must not restore a withdrawn grant.
         current = self._entry.options or {}
         for key in ANSWER_OPTION_KEYS:
@@ -3850,24 +3878,23 @@ class HumidityIntelligenceOptionsFlow(VentilationGuidanceEditor, VocIndexEditor,
         # A grant-only save overlays the latest settings, even when another editor
         # changed controls while this form was open. Never replay an old threshold.
         if self._submitted_access or self._displayed_room_choices is not None:
-            def controls(values):
-                return {k: v for k, v in values.items() if k not in ANSWER_OPTION_KEYS}
-
-            initial = controls(self._initial_options)
-            if controls(self._options) == initial:
+            initial = self._control_settings(self._initial_options)
+            if self._control_settings(self._options) == initial:
                 submitted = {k: self._options[k] for k in self._submitted_access if k in self._options}
-                return self._finish_options({**current, **submitted})
-            if controls(current) != initial:
+                return self._finish_options({**current, **submitted}, defer_approval=defer_approval)
+            if self._control_settings(current) != initial:
                 return self.async_abort(reason="answer_access_changed")
         # Done may be reached without visiting the trend form. Never infer
         # a new provider from edited room labels during the next load.
+        # Build a candidate without mutating the draft if the user keeps editing.
+        options = dict(self._options)
         slope = self._section("slope", {})
         if (self._legacy_trends is not None and slope.get("mode") == SLOPE_MODE_PROVIDED
                 and "bindings" not in slope):
-            self._options["slope"] = {**slope, "bindings": self._legacy_trends}
-        self._options["alerts"] = _sanitize_alert_rules(self._section("alerts", []))
-        pin_indoor_sources(self.hass, self._effective_config(), self._options)
-        return self._finish_options(self._options)
+            options["slope"] = {**slope, "bindings": self._legacy_trends}
+        options["alerts"] = _sanitize_alert_rules(self._section("alerts", []))
+        pin_indoor_sources(self.hass, {**self._effective_config(), **options}, options)
+        return self._finish_options(options, defer_approval=defer_approval)
 
 
 def _presence_state_options(hass: HomeAssistant, entities: List[str]) -> List[str]:

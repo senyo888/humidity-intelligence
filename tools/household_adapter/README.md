@@ -78,10 +78,13 @@ does not connect to an existing HA installation.
    adapter name and full device fingerprint against the independent record.
    Select that connection and save within five minutes of connecting. HI
    expires unapproved offers, including idle direct connections. A late
-   save leaves the previous settings in place. Reconnect and verify the
-   fingerprint again. Timely approval remains valid for that connection.
-   Keep only devices you intend to authorise. Unapproved connections cannot list
-   tools or read definitions. After a disconnect or restart, verify and approve
+   approval leaves the previous settings in place. Reconnect and check
+   the fingerprint again. Timely approval remains valid for that connection.
+   Save settings that reload HI before approving devices. If HI prompts
+   you, choose **Keep editing** or **Save without new device approvals**.
+   Reconnect and verify each intended device after the reload.
+   Unapproved connections cannot list tools or read definitions.
+   After a disconnect or restart, verify and approve
    the new connection again, even with the same certificate.
 
 ## Connect an assistant or display

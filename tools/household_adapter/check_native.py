@@ -478,6 +478,23 @@ async def run(d):
         ):
             early = await connect()
             assert await early.discover() == asdict(DENIED)
+            # Use HA's real menu dispatch. Keeping the draft must not approve
+            # the stream, reload HI or trap the user on the confirmation form.
+            manager = h.config_entries.options
+            fid = (await manager.async_init(hi.entry_id))["flow_id"]
+            await manager.async_configure(fid, {"next_step_id": "options_gates"})
+            await manager.async_configure(fid, {"alert_only_mode": True})
+            await manager.async_configure(fid, {"next_step_id": "options_household"})
+            await manager.async_configure(fid, {
+                "household_answers": True, "household_connections": list(host.connections()),
+            })
+            prompt = await manager.async_configure(fid, {"next_step_id": "options_done"})
+            assert prompt["type"] == "form" and prompt["step_id"] == "options_done"
+            menu = await manager.async_configure(fid, {"action": "edit"})
+            assert "options_household" in menu["menu_options"]
+            manager.async_abort(fid)
+            assert h.data[domain][hi.entry_id]["automation_engine"] is engine
+            assert await early.discover() == asdict(DENIED)
             clock.return_value = transport.OFFER_TIMEOUT - 1
             await choose(pins["device-1"])
             clock.return_value = transport.OFFER_TIMEOUT + 1

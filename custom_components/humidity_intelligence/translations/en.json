@@ -573,6 +573,13 @@
         },
         "description": "Changes stay in this settings session until you choose Save changes. Closing without saving discards them."
       },
+      "options_done": {
+        "title": "Save settings before approving devices",
+        "description": "These changes can reload HI and disconnect household devices. Keep editing to review your choices, or save the settings without approving new connections. After the reload, reconnect each device, verify its fingerprint and save its approval separately.",
+        "data": {
+          "action": "How would you like to continue?"
+        }
+      },
       "options_answer_rooms": {
         "title": "Room names in explanations",
         "description": "Choose which rooms HI may name in window advice and in mould and condensation risk summaries. One answer can name several rooms. Start with anonymous summaries. A selection applies to all authorised clients on that route, including future clients. Assist and MCP providers may send these names to the cloud or keep them. Household devices can speak them to visitors. This does not enable a route or grant control.\n\nOnly recognised, distinct room names in the current guidance appear. Changing a destination's selection saves only the selected names and removes missing names. Unchanged lists keep their saved names, which can be shared again when they return. To drop only missing names, tick the removal option. To withdraw all names, clear the selections or tick the removal option if none are selected. Choose Save changes to confirm. When guidance is unavailable you can still remove saved names. Wait for current guidance to add names.",
