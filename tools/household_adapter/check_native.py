@@ -7,6 +7,7 @@ import socket
 import sys
 import tempfile
 from datetime import UTC, datetime
+from ipaddress import IPv4Address, IPv6Address
 from pathlib import Path
 from types import MappingProxyType
 
@@ -218,7 +219,9 @@ async def run(d):
         flow = h.config_entries.flow
         form = await flow.async_init(ADAPTER, context={"source": "user"})
         assert form["type"] == "form"
-        for bad in ("0.0.0.0", "::", "example.invalid", "192.0.2.1"):
+        # Setup must reject wildcard addresses for both families before binding.
+        wildcards = (str(IPv4Address(0)), str(IPv6Address(0)))
+        for bad in (*wildcards, "example.invalid", "192.0.2.1"):
             form = await flow.async_configure(form["flow_id"], {"address": bad, "port": port})
             assert form["errors"].get("address") == "invalid_address"
         key = Path(d) / ADAPTER / "server.key"
