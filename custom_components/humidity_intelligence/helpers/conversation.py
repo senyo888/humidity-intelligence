@@ -152,6 +152,24 @@ def adverse_sentences(reasons):
     )
 
 
+def coverage_note(groups, advice=None):
+    """Partial sensor coverage is independent of which room names can be shared."""
+    selected = [g for g in groups if advice is None or g["advice"] == advice]
+    partial = sum(g["count"] for g in selected if g.get("partial_area"))
+    if not partial:
+        return ""
+    total = sum(g["count"] for g in selected)
+    if total == 1:
+        return " Readings for this room are partial."
+    if total == partial:
+        if total == 2:
+            return " Both rooms have partial readings."
+        return f" All {total} rooms have partial readings."
+    if advice is None:
+        return f" HI has partial readings for {partial} of the {total} rooms."
+    return f" HI has partial readings for {partial} of these {total} rooms."
+
+
 def mixed_answer(counts, groups):
     """Qualify distinct holds so a temperature limit cannot sound house-wide."""
     parts = []
@@ -172,8 +190,9 @@ def mixed_answer(counts, groups):
                 if len(reasons) > 1:
                     parts.append(f"{n} rooms have different reasons to hold off on airing.")
                 parts.append(adverse_sentences(reasons))
-                continue
-            parts.append(f"{n} {'room' if n == 1 else 'rooms'} {action}.")
+            else:
+                parts.append(f"{n} {'room' if n == 1 else 'rooms'} {action}.")
+            parts[-1] += coverage_note(groups, key)
     return " ".join(parts)
 
 
@@ -240,9 +259,14 @@ def delivery(reply):
         and not facts.get("emergency_response_selected") and not facts.get("alerts_only")
     )
     comparison = facts.get("comparison")
-    groups = [comparison] if isinstance(comparison, dict) else facts.get("comparisons", ())
+    comparisons = facts.get("comparisons", ())
+    groups = [comparison] if isinstance(comparison, dict) else comparisons
+    # A writer listing only visible names can silently undercount a mixed list.
+    naming = facts.get("focus") == "rooms" or any(g.get("rooms") for g in comparisons)
     if (
-        any(group.get("temperature_hold") or group.get("temperature_target_needed") for group in groups)
+        any(group.get("temperature_hold") or group.get("temperature_target_needed")
+            or group.get("partial_area") for group in groups)
+        or (naming and any(len(g.get("rooms", ())) < g["count"] for g in comparisons))
         # Preserve both the direction and the need for a fresh comparison.
         or facts.get("focus") in {"conditions", "missing_reports", "room_risks", "room_response", "equipment"}
         or facts.get("precautions", "") not in ("", CHECK.strip())

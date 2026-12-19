@@ -1,6 +1,6 @@
 # Ask HI at home
 
-In the unpublished v2.3.0-beta.23 candidate, anyone at an approved shared
+In the unpublished v2.3.0-rc.1 candidate, anyone at an approved shared
 device can ask what HI recorded without signing in. The device needs a
 compatible local adapter. An ordinary phone uses its own verified resident
 session. HI never operates equipment in response to an explanation request.
@@ -46,7 +46,7 @@ the meaning of a badge or what a gesture does still uses the card guide.
 When the subject is unclear, name one item. Clients should use fixed tool
 names when they recognise a request outside the supported English phrases.
 
-### Room comparisons in the offline candidate
+### Room comparisons
 
 Send a complete dashboard question such as “Which rooms need attention?”
 or “Which rooms have condensation risk?” Only names shared for this route
@@ -214,7 +214,7 @@ withhold routine window advice and check the alert before airing.
 | `hi_explain_stability` | Comparison status, incomplete evidence, recorded warning, net and latest point changes, duration and whether the reference advanced. Collection can give valid and required sample counts. |
 | `hi_get_humidification` | Demand, partial evidence, attempted command and its completeness and error flags, reported state and completeness, limitations and unconfirmed operation. |
 | `hi_get_output_monitoring` | Coverage, mapped, reporting and awaiting counts, broad attention categories, incomplete control context and unconfirmed health. |
-| `hi_explain_dashboard` | Subject, label, versioned meaning, navigation or the matching live projection. The offline candidate can group permitted room risk bands and identify verified filtration as a design function. No saved screen lookup. |
+| `hi_explain_dashboard` | Subject, label, versioned meaning, navigation or the matching live projection. HI can group permitted room risk bands and identify verified filtration as a design function. No saved screen lookup. |
 
 Household results omit unapproved names, contact positions, occupancy, schedules, raw
 sensor readings, identifiers, precise timestamps and configuration values.

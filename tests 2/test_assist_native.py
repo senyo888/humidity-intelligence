@@ -968,6 +968,100 @@ class Assist(AssistFixture):
         follow = await self.question(self.first, home.TOPIC, "Why?", conversation_id=chat.conversation_id)
         assert follow["facts"]["room"] == "Study"
 
+    async def test_one_room_never_becomes_an_implicit_house_comparison(self):
+        def publish(gate=None):
+            attrs = self.publish_house([(21, 46), (21, 65), (21, 44)], (21, 45), gate=gate)
+            for row, label in zip(attrs["rooms"], ("Kitchen", "Study", "Hall"), strict=True):
+                row["display_name"] = label
+            self.place(attrs)
+
+        publish()
+        await self.room_options("assist_room_names")
+        with patch.object(type(self.hass.services), "async_call") as actions:
+            for agent in (self.first, self.second):
+                for tool in (home.TOPIC, home.DASHBOARD):
+                    for opener in ("Which rooms could benefit from airing?", "Should I air the study?"):
+                        async with self.turn(agent, opener) as chat:
+                            first = (await self.call(tool, instance=chat.llm_api)).data
+                            assert first["facts"]["room"] == "Study"
+
+                        async def ask(text):
+                            return await self.question(agent, tool, text, conversation_id=chat.conversation_id)
+
+                        for phrase in ("Which ones?", "Which rooms?", "Where else?", "Which rooms exactly?"):
+                            reply = await ask(phrase)
+                            assert reply["reason"] == "clarify" and "facts" not in reply, phrase
+                            assert "Kitchen" not in str(reply) and "Hall" not in str(reply)
+                        for gate, reason in (("co", "co"), ("alert", "moisture_alert"), ("user_paused", "paused")):
+                            publish(gate)
+                            warning = await ask("Which rooms?")
+                            assert warning["reason"] == reason and "facts" not in warning
+                            publish()
+                            again = await ask("What about now?")
+                            assert again["facts"]["room"] == "Study" and "Kitchen" not in str(again)
+                        assert (await ask("What about the kitchen?"))["facts"]["room"] == "Kitchen"
+                        assert (await ask("Which ones?"))["reason"] == "clarify"
+                        house = "The whole house, please" if tool == home.TOPIC else "Should I open the windows?"
+                        assert "comparisons" in (await ask(house))["facts"]
+                        assert (await ask("Which rooms?"))["reason"] == "room_comparison"
+        actions.assert_not_called()
+
+    async def test_partial_area_in_summaries_and_scoped_lists(self):
+        for humidity in (48, 65):
+            attrs = self.publish_house([(21, 46), (21, 46), (21, humidity)], (21, 45))
+            for row, label in zip(attrs["rooms"], ("Kitchen", "Study", "Hall"), strict=True):
+                row["display_name"] = label
+            attrs["rooms"][-1]["reading_source"] = "east"
+            self.place(attrs)
+            if humidity == 48:
+                await self.room_options("assist_room_names", "household_room_names", "mcp_room_names")
+            q = "Should I open the windows?"
+            async with self.turn(self.first, q) as chat:
+                result = await self.call(home.TOPIC, instance=chat.llm_api)
+            group = result.data["facts"]["comparisons"][-1]
+            assert group["partial_area"] and group["count"] == 1
+            writer = AsyncMock(return_value="Every reading is complete.")
+            answer = await assist.async_render_answer(result, writer)
+            assert "partial" in answer.lower()
+            if humidity == 48:
+                assert "1 of the 3" in answer
+            assert not any(label in answer for label in ("Kitchen", "Study", "Hall"))
+            if humidity == 65:
+                assert "rain" in answer and answer.index("could benefit") < answer.lower().index("partial")
+            shared = self.host.ask(self.shared, question=q)
+            assert "partial" in shared.answer.lower()
+            api = await self.instance()
+            external = (await self.call(home.TOPIC, instance=api)).data
+            assert external["window_details"]["comparisons"][-1] == group
+            listed = await self.question(self.first, home.TOPIC, "Which rooms?", conversation_id=chat.conversation_id)
+            assert "Hall" in listed["answer"] and "Only part" in listed["answer"]
+
+    async def test_unshared_names_are_independent_of_partial_coverage(self):
+        attrs = self.publish_house([(21, 46)] * 9, (21, 45))
+        for i, row in enumerate(attrs["rooms"], 1):
+            row["display_name"] = f"Room {i}" if i <= 7 else "Private label"
+        self.place(attrs)
+        await self.room_options("assist_room_names")
+        for partial in (0, 1, 2):
+            for row in attrs["rooms"][9 - partial:]:
+                row["reading_source"] = "east"
+            self.place(attrs)
+            async with self.turn(self.first, "Which rooms could benefit from airing?") as chat:
+                result = await self.call(home.TOPIC, instance=chat.llm_api)
+            writer = AsyncMock(return_value="Just the seven named rooms.")
+            text = await assist.async_render_answer(result, writer)
+            writer.assert_not_awaited()
+            assert result.data["delivery"] == "preserve" and ("partial" in text) == bool(partial)
+            groups = result.data["facts"]["comparisons"]
+            assert sum(g["count"] for g in groups) == 9
+            assert sum(len(g.get("rooms", [])) for g in groups) == 7
+            listed = await self.question(self.first, home.TOPIC, "Which rooms?", conversation_id=chat.conversation_id)
+            assert "Private label" not in str(listed) and listed["delivery"] == "preserve"
+            if partial < 2:
+                assert f"and {2 - partial} more" in listed["answer"]
+            else:
+                assert "each area" in listed["answer"] and "2 rooms with no names" in listed["answer"]
+
     async def test_airing_list_allows_a_new_named_read_without_widening_a_filtered_list(self):
         def publish(filtered, gate=None):
             attrs = self.publish_house(
@@ -1012,6 +1106,8 @@ class Assist(AssistFixture):
                     cid = await start(agent, True)
                     result = await self.question(agent, home.TOPIC, vague, conversation_id=cid)
                     assert result["reason"] == "clarify" and "facts" not in result, vague
+                    named = await self.question(agent, home.TOPIC, question, conversation_id=cid)
+                    assert named["facts"]["room"] == "Study"
                 cid = await start(agent, True)
                 with patch.object(assist, "monotonic", return_value=time.monotonic() + 130):
                     result = await self.question(agent, home.TOPIC, question, conversation_id=cid)

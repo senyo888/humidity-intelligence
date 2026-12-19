@@ -8,6 +8,7 @@ from dataclasses import dataclass, replace
 from .conversation import (
     CHECK,
     CHOICE_LABELS,
+    coverage_note,
     group_sizes,
     mixed_answer,
     room_comparison,
@@ -236,6 +237,9 @@ def guidance(facts, attrs, past, *, approved=(), detail=False):
         group["explanation"] = _reason(group)
 
     def explain(code, text):
+        # Mixed answers qualify each advice group separately.
+        if code != "mixed" and (note := coverage_note(details["comparisons"])):
+            text = text.removesuffix(ROOMS) + note
         return Summary("answered", code, text, details)
 
     if position == "mixed":
@@ -243,7 +247,7 @@ def guidance(facts, attrs, past, *, approved=(), detail=False):
     if position == "steady":
         return explain(
             "steady",
-            "Humidity is in the target range. HI sees no need to air for humidity control."
+            "HI sees no need to air for humidity control. The reported humidity is in the target range."
             + caveat
             + ROOMS,
         )
@@ -300,8 +304,9 @@ def focus_room(reply, name, detail=None):
     for group in reply.facts["comparisons"]:
         if name not in group.get("rooms", ()):
             continue
-        line = _reason(group)
         details = {k: v for k, v in group.items() if k not in {"rooms", "count", "precautions"}}
+        line = _reason(details)
+        details["explanation"] = line
         facts = {"room": name, "comparison": details, "precautions": group.get("precautions", "")}
         if detail in {"there", "detail", "conditions"}:
             position = {
@@ -313,7 +318,7 @@ def focus_room(reply, name, detail=None):
             if group["humidity"] != "in_range":
                 line = f"Humidity is {position}. " + line
             if detail == "conditions":
-                line = _conditions(group)
+                line = _conditions(details)
                 if group.get("partial_area") and group["advice"] != "conditional":
                     line += " Only part of this area supplied readings."
                 facts["condition"] = line
@@ -356,6 +361,12 @@ def _conditions(group):
     }[group["humidity"]]
 
 
+def _partial_notice(group):
+    if group.get("count", 1) > 1:
+        return " Only part of each area supplied readings."
+    return " Only part of this area supplied readings."
+
+
 def _reason(group):
     hold = group.get("temperature_hold")
     if hold:
@@ -373,7 +384,7 @@ def _reason(group):
         else:
             line = f"HI advises holding off. Airing could {direction} humidity further from target."
     if group.get("partial_area"):
-        line += " Only part of this area supplied readings."
+        line += _partial_notice(group)
     return line
 
 
@@ -471,7 +482,7 @@ def focus_group(reply, focus, size, *, paired=False):
                         "in_range": "airing could take humidity out of range.",
                     }[group["humidity"]]
             if group.get("partial_area") and "Only part" not in step:
-                step += " Only part of this area supplied readings."
+                step += _partial_notice(group)
             parts.append(f"{heading} — " + step)
         else:
             position = {

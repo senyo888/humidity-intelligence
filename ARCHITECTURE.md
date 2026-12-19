@@ -761,7 +761,7 @@ delivery or alarm clearance. These observations cannot select another lane.
 
 ### Room comparisons and equipment explanations
 
-The offline candidate extends the existing dashboard question. A room list
+The room comparison extends the existing dashboard question. A room list
 uses the evaluated, approved pairs for each requested condition. Filter
 permissions and channel grants before grouping by severity. Match the active
 profile, source identities and states across the requested badges. The inputs
@@ -917,6 +917,11 @@ the topic in the current request. This adds no data source or control path.
 
 An airing shortlist with no matches returns the full comparison and keeps
 ordinary ventilation context. A single named match retains room scope.
+An ambiguous request for a group after one room needs clarification, even
+across a temporary hold. A complete house question can start a new comparison.
+Aggregate replies retain partial coverage with its advice group. Shared
+names and reading coverage are independent. Preserve answers with partial
+readings and lists with unnamed rooms so the limitations survive delivery.
 For a filtered list, Assist retains only a route for a newly named room
 on the next turn. It cannot infer a group or a pair from that list.
 Each read checks current permissions, sharing, priority and freshness.

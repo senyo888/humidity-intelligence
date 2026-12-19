@@ -1,6 +1,6 @@
 # Read-only HI answers
 
-The unpublished v2.3.0-beta.23 candidate provides five direct live answers and a
+The unpublished v2.3.0-rc.1 candidate provides five direct live answers and a
 dashboard guide with current badge and control answers on Home Assistant Core 2026.12.2 or newer. To use these six
 answers on a shared device without a personal account, see the separate
 [local household interface](household-answers.md). Its permissions and output
@@ -26,7 +26,7 @@ demand with degraded reconciliation when an enabled lane has no mapped
 output. That combination cannot establish that no moisture was needed.
 The resident explanation marks demand as unassessed for that lane.
 
-## Room comparisons in the offline candidate
+## Room comparisons
 
 Pass “Which rooms need attention?” or “Which rooms are at risk of mould?”
 as the complete question to `hi_explain_dashboard`. The returned groups

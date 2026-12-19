@@ -20,7 +20,8 @@ approval.
   All include the outdoor observer and shared card renderer. Beta 2 through Beta 4 require the standalone mini-card. Beta 3 and Beta 4 also require the timing receiver.
   RC1 requires the same guidance files as Beta 6, including the mini-card, report receiver, combined rooms and opening response. Builds with report-time support include their receiver. The optional Zigbee2MQTT listener is installed separately on the bridge. External
   consumers must recognize that contract to accept the artifact.
-  The unpublished `2.3.0-beta.1`, `2.3.0-beta.2`, `2.3.0-beta.3`, `2.3.0-beta.4`, `2.3.0-beta.5`, `2.3.0-beta.6`, `2.3.0-beta.7`, `2.3.0-beta.8`, `2.3.0-beta.9`, `2.3.0-beta.10`, `2.3.0-beta.11`, `2.3.0-beta.12`, `2.3.0-beta.13`, `2.3.0-beta.14`, `2.3.0-beta.15`, `2.3.0-beta.16`, `2.3.0-beta.17`, `2.3.0-beta.18`, `2.3.0-beta.19`, `2.3.0-beta.20`, `2.3.0-beta.21`, `2.3.0-beta.22` and `2.3.0-beta.23` use `hi-package-public-v23-conventional-1`.
+  The unpublished `2.3.0-beta.1`, `2.3.0-beta.2`, `2.3.0-beta.3`, `2.3.0-beta.4`, `2.3.0-beta.5`, `2.3.0-beta.6`, `2.3.0-beta.7`, `2.3.0-beta.8`, `2.3.0-beta.9`, `2.3.0-beta.10`, `2.3.0-beta.11`, `2.3.0-beta.12`, `2.3.0-beta.13`, `2.3.0-beta.14`, `2.3.0-beta.15`, `2.3.0-beta.16`, `2.3.0-beta.17`, `2.3.0-beta.18`, `2.3.0-beta.19`, `2.3.0-beta.20`, `2.3.0-beta.21`, `2.3.0-beta.22`, `2.3.0-beta.23` and `2.3.0-rc.1` use `hi-package-public-v23-conventional-1`.
+  RC.1 requires the same files as Beta 23.
   All these candidates require the final V2.2 guidance files plus `mcp.py`, `helpers/answers.py`,
   `helpers/output_binding.py`, `helpers/score_reading.py` and
   `ui/stability_dialog.js`. Betas 3 through 23 also require all three dashboard helpers,

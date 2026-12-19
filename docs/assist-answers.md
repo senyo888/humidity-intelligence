@@ -1,6 +1,6 @@
 # Ask Humidity Intelligence in Assist
 
-The unpublished v2.3.0-beta.23 candidate offers six read-only tools to a
+The unpublished v2.3.0-rc.1 candidate offers six read-only tools to a
 compatible Home Assistant conversation
 agent. Access starts off. It works independently of the [MCP Server](mcp-answers.md) and
 [local household devices](household-answers.md). No personal MCP setup is needed.
@@ -72,7 +72,16 @@ fresh question. Short choices work even after a pause. HI recognises common
 phrasing and minor spelling slips in distinctive topic names. Say “What
 does the Stability Score mean?” for the guide instead.
 
-### Room comparisons in the offline candidate
+### Room comparisons
+
+After one room, “Why?” asks about that room. For a different room, name it.
+If “Which ones?” has no clear group, HI asks what you mean. Ask “Should I
+open the windows?” to start a new house comparison. HI checks access and
+current warnings again, including after a pause.
+
+A room can count even when its name is private. A partial reading means
+only part of the area reported. Keep the exact answer when HI marks it
+for preservation, including partial readings or a mix of named and unnamed rooms.
 
 Ask “Which rooms need attention?” or “Which rooms are at risk of mould?”
 After a mould question, try “Which rooms?”, “Tell me more” or “What about
@@ -166,7 +175,7 @@ and match a recognised space such as Kitchen, Study or Bedroom 2. A custom
 label, a person's name or a duplicate can remain anonymous. Check the HI logo
 and select the room on the dashboard for details when a name is unavailable.
 Selecting a room shares its name, evaluated comparison and assessed mould
-and condensation risks. In the offline candidate several approved rooms can
+and condensation risks. Several approved rooms can
 be named together. A verified filtration role can also be shared with a
 permitted reader of the decision and selected outputs. Raw readings,
 opening positions and identifiers stay out of the explanation.

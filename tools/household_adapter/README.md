@@ -6,7 +6,7 @@ without a personal login. The device has its own certificate. HI decides which
 answers can be shared and returns its published explanation, including uncertainty.
 Everyone using that endpoint, including visitors, has the same access.
 
-Client 0.1.1 uses adapter 0.1.0 and protocol v1 with HI 2.3.0-beta.4, 2.3.0-beta.5, 2.3.0-beta.6, 2.3.0-beta.7, 2.3.0-beta.8, 2.3.0-beta.9, 2.3.0-beta.10, 2.3.0-beta.11, 2.3.0-beta.12, 2.3.0-beta.13, 2.3.0-beta.14, 2.3.0-beta.15, 2.3.0-beta.16, 2.3.0-beta.17, 2.3.0-beta.18, 2.3.0-beta.19, 2.3.0-beta.20, 2.3.0-beta.21, 2.3.0-beta.22 or 2.3.0-beta.23
+Client 0.1.1 uses adapter 0.1.0 and protocol v1 with HI 2.3.0-beta.4, 2.3.0-beta.5, 2.3.0-beta.6, 2.3.0-beta.7, 2.3.0-beta.8, 2.3.0-beta.9, 2.3.0-beta.10, 2.3.0-beta.11, 2.3.0-beta.12, 2.3.0-beta.13, 2.3.0-beta.14, 2.3.0-beta.15, 2.3.0-beta.16, 2.3.0-beta.17, 2.3.0-beta.18, 2.3.0-beta.19, 2.3.0-beta.20, 2.3.0-beta.21, 2.3.0-beta.22, 2.3.0-beta.23 or 2.3.0-rc.1
 and HA Core 2026.12.2. The companion is
 distributed separately from HI. It provides no microphone, speech synthesis,
 Lovelace card or automatic connection to an Assist agent. A compatible client

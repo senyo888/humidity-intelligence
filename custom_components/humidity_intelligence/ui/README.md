@@ -1,9 +1,9 @@
 # Humidity Intelligence V2 UI
 
-The unpublished v2.3.0-beta.23 candidate keeps Beta 22's **revision 71** for
+The unpublished v2.3.0-rc.1 candidate keeps Beta 23's **revision 71** for
 Mobile and Tablet with stamp schema 1 and generator contract 1. Replace
 older layouts and any saved card that references a renamed Output Status
-entity ID. See [upgrade and rollback](../../../docs/releases/v2.3.0-beta.23.md).
+entity ID. See [upgrade and rollback](../../../docs/releases/v2.3.0-rc.1.md).
 
 V2.2.0 retains the final RC1 exports. It uses Mobile and Tablet revision **66**, with stamp schema
 **1** and generator contract **1**. The logo shows **Target humidity** with the profile and percentage range. The second logo line appears when there is a useful detail to show. The logo reflects active alerts

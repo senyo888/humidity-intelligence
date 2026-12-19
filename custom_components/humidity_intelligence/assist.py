@@ -96,7 +96,9 @@ _PROMPT = (
     "category from a different alert. Skip the equipment disclaimer unless asked about equipment. Use a helpful next "
     "step only when supported. When changing topics don't repeat the previous overview. "
     "For room risks never infer other rooms or alarm clearance. For airing lists give the shared names "
-    "and cautions. Mention unnamed rooms only if reported. When focus is conditions, use the supplied condition "
+    "and cautions. Summarise by default. If listing rooms, account for each group's full count, "
+    "including any unnamed remainder. Never guess a name. Keep partial readings with the affected advice. "
+    "When focus is conditions, use the supplied condition "
     "or the fallback for each group. Explain what would help, without predicting when. "
     "Do not claim that windows are open or closed or that they must stay closed. "
     "Start window advice with what HI recommends. Avoid giving orders to open or close windows. "
@@ -419,6 +421,13 @@ class _Answer(llm.Tool):
                 elif (topic is None and subject.pending_risk and reply.reason == "clarify"
                       and follow_up(query) in {"conditions", "detail", "there", "room"}):
                     return subject.ask_room(chat, risk)
+        if (topic is None and subject.topic == GUIDANCE and subject.preceding(chat)
+                and question_words(message.content) in {
+                    "the whole house", "whole house", "the whole house please",
+                    "for the whole house", "all rooms", "all the rooms",
+                }):
+            # A resident can explicitly widen the question after a clarification.
+            topic, hint = GUIDANCE, None
         focus = follow_up(message.content) if topic is None else None
         # A reply to window guidance is still about windows when an alert
         # prevented an offer. It cannot create a pair or select a room.
@@ -431,7 +440,9 @@ class _Answer(llm.Tool):
             if subject.named_room_only:
                 # A filtered list supplies no implicit group, pair or room.
                 if focus != "room" or window_focus(message.content, contextual=True).room in (None, "unrecognised"):
-                    return Reply("unavailable", "clarify", "Please ask about airing one room and include its name.")
+                    subject.record(chat, GUIDANCE)
+                    subject.named_room_only = True
+                    return Reply("unavailable", "clarify", "Which room should I check? Try “Should I air the study?”")
             if focus in {"count", "report_followup"}:
                 if subject.topic == MONITORING:
                     if focus == "count" and question_words(message.content) not in {"how many", "how many are missing"}:
@@ -509,6 +520,16 @@ class _Answer(llm.Tool):
         if reply == DENIED:
             subject.record(chat, None)
             return DENIED
+        if topic == GUIDANCE and focus in {"rooms", "reasons", "choice"} and subject.selector:
+            # A single-room answer never offered a group. Check the current
+            # publication first and keep only the selector through a hold.
+            subject.record(chat, GUIDANCE, subject.selector)
+            if reply.status != "answered" or "comparisons" not in getattr(reply, "facts", {}):
+                return reply
+            return Reply(
+                "unavailable", "clarify",
+                "Which room should I check? You can also say “the whole house”.",
+            )
         result = reply if choice else _with_hint(reply, hint)
         if hint and hint[1] and result.reason == "collecting":
             result = replace(result, facts={**result.facts, "unverified_colour": True})

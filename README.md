@@ -475,9 +475,9 @@ V2.2.0 uses **revision 66** for Mobile and Tablet, superseding 1–65. For older
 
 For v2.2.0, see the [upgrade steps for your saved cards](docs/releases/v2.2.0.md#updating-and-rollback), including Mobile, Tablet and the standalone Ventilation Guidance card.
 
-**v2.3.0-beta.23 (unpublished)** requires Home Assistant **2026.12.2** or newer for every
+**v2.3.0-rc.1 (unpublished)** requires Home Assistant **2026.12.2** or newer for every
 installation method. Upgrade Core first. After a package update restart Home
-Assistant. Beta 22's [revision 71](docs/releases/v2.3.0-beta.23.md) remains compatible.
+Assistant. Beta 23's [revision 71](docs/releases/v2.3.0-rc.1.md) remains compatible.
 Refresh and replace older layouts and any saved card using a former entity ID.
 [Read-only MCP answers](docs/mcp-answers.md) and shared access default to off.
 
@@ -796,16 +796,18 @@ CO emergency pressure. Details are in
 
 ## Release Notes
 
-### v2.3.0-beta.23 — Follow up about a room (Unpublished candidate)
+### v2.3.0-rc.1 — HI MCP (Unpublished candidate)
 
-Ask “Which rooms could benefit from airing?” then “What about the study?”
-HI checks that room against the latest guidance and your current access.
-You can also ask “How many fans are on?” or follow a question about the
-ventilation logo with “What about tapping it?” Asking leaves controls alone.
+![Humidity Intelligence v2.3 · HI MCP · Ask HI about your home](assets/release_banner/v2.3_hi-mcp.png)
 
-Requires Home Assistant 2026.12.2 or newer. Mobile and Tablet stay at revision 71.
+“Would opening the window in the study help?” Ask a compatible assistant,
+then ask “Why?” HI checks the latest readings and tells you when only part
+of the room reported. Explore six read-only answers through [Assist](docs/assist-answers.md),
+[MCP](docs/mcp-answers.md) or a [shared device](docs/household-answers.md).
 
-[Upgrade and rollback](docs/releases/v2.3.0-beta.23.md)
+Requires Home Assistant 2026.12.2 or newer. Mobile and Tablet retain revision 71.
+
+[Upgrade and rollback](docs/releases/v2.3.0-rc.1.md)
 
 ### v2.2.0 — Ventilation Guidance (Current Stable)
 
@@ -819,6 +821,17 @@ The optional **HI Ventilation Guidance** card shows room and outdoor conditions 
 under Previous Releases; CHANGELOG.md retains the complete detailed history. -->
 <details>
 <summary>Previous Releases</summary>
+
+### v2.3.0-beta.23 — Follow up about a room (Earlier unpublished candidate)
+
+Ask “Which rooms could benefit from airing?” then “What about the study?”
+HI checks that room against the latest guidance and your current access.
+You can also ask “How many fans are on?” or follow a question about the
+ventilation logo with “What about tapping it?” Asking leaves controls alone.
+
+Requires Home Assistant 2026.12.2 or newer. Mobile and Tablet stay at revision 71.
+
+[Upgrade and rollback](docs/releases/v2.3.0-beta.23.md)
 
 ### v2.3.0-beta.22 — Ask about current conditions (Earlier unpublished candidate)
 

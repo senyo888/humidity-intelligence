@@ -34,6 +34,7 @@ House review must assess these authority boundaries as well as internal consiste
 
 ## Canonical Version Model
 
+- `2.3.0-rc.1` is an unpublished candidate. **UI unchanged and compatible** against `2.3.0-beta.23`. Mobile and Tablet retain revision 71, stamp schema 1 and generator contract 1. Standalone unchanged. [Upgrade and rollback](releases/v2.3.0-rc.1.md).
 - `2.3.0-beta.23` is an unpublished candidate. **UI unchanged and compatible** against `2.3.0-beta.22`. Mobile and Tablet retain revision 71, stamp schema 1 and generator contract 1. Standalone unchanged. [Upgrade and rollback](releases/v2.3.0-beta.23.md).
 - `2.3.0-beta.22` is an unpublished candidate. **UI unchanged and compatible** against `2.3.0-beta.21`. Mobile and Tablet retain revision 71, stamp schema 1 and generator contract 1. Standalone unchanged. [Upgrade and rollback](releases/v2.3.0-beta.22.md).
 - `2.3.0-beta.21` is an unpublished candidate. **UI unchanged and compatible** against `2.3.0-beta.20`. Mobile and Tablet retain revision 71, stamp schema 1 and generator contract 1. The standalone card is unchanged. The Output Status sensor now handles registry ID changes in place. Replace saved cards that still reference a renamed entity ID.
