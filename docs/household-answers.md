@@ -94,7 +94,9 @@ sharing withdraws access. Disable the adapter entry to close its port.
    certificate fingerprint against the intended device using an independent
    trusted display or its provisioning record. Leave unrecognised entries clear.
 3. Select the matching connection and save within five minutes of connecting.
-   If the offer expires, reconnect and check the fingerprint again.
+   If a selected connection expires or disconnects before you save, HI
+   cancels the save and keeps the previous settings. Reconnect, reopen
+   settings and check the fingerprint again before retrying.
    Ask one of the questions above.
    No personal login, tool name, additional MCP setup or approval per question
    is required. A client may handle more phrasing than HI’s English shortcuts.

@@ -598,6 +598,26 @@ class NativeCancelTests(unittest.IsolatedAsyncioTestCase):
         saved = (await flow.async_step_options_done())['data']
         self.assertEqual(saved, self.entry.options)
 
+    async def test_remove_one_room_grant_without_current_guidance(self):
+        for unavailable in ("missing", "expired", "empty"):
+            with self.subTest(unavailable=unavailable):
+                runtime, rows = self.room_grants()
+                if unavailable == "missing":
+                    runtime.pop("guidance_publication")
+                elif unavailable == "empty":
+                    rows.clear()
+                else:
+                    runtime["guidance_publication"] = (time.time() - 1, runtime["guidance_publication"][1])
+                flow = self.flow(True)
+                schema = (await flow.async_step_options_answer_rooms())["data_schema"]
+                for channel in config_flow.ROOM_OPTIONS:
+                    remove, = schema.schema[channel].config["options"]
+                    self.assertNotIn("Study", str(remove))
+                    self.assertNotIn("Kitchen", str(remove))
+                await flow.async_step_options_answer_rooms(schema({channel: [remove["value"]]}))
+                saved = (await flow.async_step_options_done())["data"]
+                self.assertEqual(saved, {**self.entry.options, channel: []})
+
     async def test_unshareable_names_require_explicit_withdrawal_for_each_route(self):
         _, rooms = self.room_grants()
         for room in rooms:

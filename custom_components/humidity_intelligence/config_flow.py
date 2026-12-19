@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import re
 from copy import deepcopy
+from time import time
 from uuid import uuid4
 from typing import Any, Dict, List, NamedTuple, Optional, Tuple
 
@@ -2042,8 +2043,11 @@ class HumidityIntelligenceOptionsFlow(VentilationGuidanceEditor, VocIndexEditor,
         """Share only explicitly reviewed HI guidance labels, scoped by destination."""
         runtime = self.hass.data.get(DOMAIN, {}).get(self._entry.entry_id, {})
         publication = runtime.get("guidance_publication")
-        rows = publication[1].attributes.get("rooms", ()) if publication and publication[1] else ()
-        roster = {channel: room_choices(rows, channel) for channel in ROOM_OPTIONS} if rows else {}
+        rows = ()
+        if publication and publication[1] and publication[0] > time():
+            rows = publication[1].attributes.get("rooms", ())
+        # Without current guidance the only possible change is explicit withdrawal.
+        roster = {channel: room_choices(rows, channel) for channel in ROOM_OPTIONS}
         withdraw = "remove_saved_names"
         # Routine refreshes and reordered rows keep the same choices.
         if user_input is not None and self._displayed_room_choices != roster:
@@ -2105,9 +2109,11 @@ class HumidityIntelligenceOptionsFlow(VentilationGuidanceEditor, VocIndexEditor,
         host = runtime.get("household")
         choices = host.connections() if host else {}
         if user_input is not None:
-            self._submitted_access.update((CONF_HOUSEHOLD, CONF_CONNECTIONS))
             enabled = user_input.get(CONF_HOUSEHOLD) is True
             selected = user_input.get(CONF_CONNECTIONS, []) if enabled else []
+            if any(key not in choices for key in selected):
+                return self.async_abort(reason="household_connection_unavailable")
+            self._submitted_access.update((CONF_HOUSEHOLD, CONF_CONNECTIONS))
             self._options[CONF_HOUSEHOLD] = enabled
             self._options[CONF_CONNECTIONS] = [key for key in choices if key in selected]
             return await self.async_step_init()
@@ -3823,12 +3829,12 @@ class HumidityIntelligenceOptionsFlow(VentilationGuidanceEditor, VocIndexEditor,
         )
 
     def _finish_options(self, options):
-        result = self.async_create_entry(title="", data=options)
         if CONF_CONNECTIONS in self._submitted_access and options.get(CONF_CONNECTIONS):
             runtime = self.hass.data.get(DOMAIN, {}).get(self._entry.entry_id, {})
-            if host := runtime.get("household"):
-                host.record_selection(options[CONF_CONNECTIONS])
-        return result
+            host = runtime.get("household")
+            if not host or not host.record_selection(options[CONF_CONNECTIONS]):
+                return self.async_abort(reason="household_connection_unavailable")
+        return self.async_create_entry(title="", data=options)
 
     async def async_step_options_done(self, user_input: Optional[Dict[str, Any]] = None):
         # HA replaces all options. An older editor must not restore a withdrawn grant.

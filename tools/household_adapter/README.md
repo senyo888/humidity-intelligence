@@ -77,9 +77,10 @@ does not connect to an existing HA installation.
 5. Connect the device. Reopen HI's **Household explanations** and compare the
    adapter name and full device fingerprint against the independent record.
    Select that connection and save within five minutes of connecting. HI
-   expires unapproved offers, including idle direct connections. An approval
-   applied in time stays valid after the five minutes. Retain only the
-   other devices you intend to authorise. Unapproved connections cannot list
+   expires unapproved offers, including idle direct connections. A late
+   save leaves the previous settings in place. Reconnect and verify the
+   fingerprint again. Timely approval remains valid for that connection.
+   Keep only devices you intend to authorise. Unapproved connections cannot list
    tools or read definitions. After a disconnect or restart, verify and approve
    the new connection again, even with the same certificate.
 
@@ -133,7 +134,8 @@ be on loopback or both on the private network. The adapter accepts up to
 12 established clients. Use one UTF-8 JSON object per line with a maximum
 request size of 2,048 bytes including the newline. Wait for each response.
 The reference client closes the connection if a reply is malformed or
-does not match the request. Discard the reply and clear any displayed answer.
+does not match the request. This includes non-finite numbers inside
+nested facts. Discard the reply and clear any displayed answer.
 
 | Send | Expected behaviour |
 | --- | --- |

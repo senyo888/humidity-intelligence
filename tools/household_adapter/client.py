@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import math
 import ssl
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -29,10 +30,21 @@ class DeviceBusy(RuntimeError):
     """Complete or cancel the current turn before starting another."""
 
 
+def _finite_number(token):
+    """Reject non-standard constants and exponents outside the client's range."""
+    value = float(token)
+    if not math.isfinite(value):
+        raise ValueError("Non-finite number")
+    return value
+
+
 def _reply(raw, request):
     """Validate a single v1 reply before handing it to speech or a display."""
     try:
-        data = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_keys)
+        data = json.loads(
+            raw.decode("utf-8"), object_pairs_hook=unique_keys,
+            parse_constant=_finite_number, parse_float=_finite_number,
+        )
     except (ValueError, RecursionError):
         raise ValueError("Malformed household reply") from None
     if not isinstance(data, dict) or type(data.get("version")) is not int or data.pop("version") != 1:

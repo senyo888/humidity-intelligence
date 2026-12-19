@@ -102,6 +102,10 @@ async def check_reply_frames():
         (question, {**answer, "answer": None}),
         (question, {**answer, "reason": 1}),
         (question, {**answer, "facts": []}),
+        (question, {**answer, "facts": {"values": [float("nan")]}}),
+        (question, {**answer, "facts": {"value": float("inf")}}),
+        (question, {**answer, "facts": {"value": float("-inf")}}),
+        (question, b'{"version":1,"status":"answered","reason":"ok","answer":"Example.","facts":{"n":1e999}}'),
         (question, {"version": 1, **DENIED, "facts": {}}),
         (question, tools),
         (question, clear),
@@ -319,12 +323,17 @@ async def run(d):
                 req["household_connections"] = hits
             menu = await manager.async_configure(fid, req)
             assert "options_done" in menu["menu_options"]
+            original = dict(hi.options)
             if before_save:
                 before_save()
             saved = await manager.async_configure(fid, {"next_step_id": "options_done"})
-            assert saved["type"] == "create_entry"
             await h.async_block_till_done()
             assert h.data[domain][hi.entry_id]["automation_engine"] is engine
+            if before_save:
+                assert saved["type"] == "abort" and saved["reason"] == "household_connection_unavailable"
+                assert dict(hi.options) == original
+                return
+            assert saved["type"] == "create_entry"
             assert hi.options["household_answers"] is enabled and len(
                 hi.options["household_connections"]
             ) == int(pin is not None)
@@ -486,7 +495,7 @@ async def run(d):
             assert not host.connections()
             await rejected(late)
         assert not host.connections()
-        print("PASS approval before expiry retained, selection saved at expiry rejected")
+        print("PASS approval before expiry retained, save at expiry rejected without changing options")
         # An interrupted read cannot supply its answer to the next question.
         waiting = await connect()
         blocked = asyncio.Event()

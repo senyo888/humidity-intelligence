@@ -237,10 +237,11 @@ destination, clear its selections. If none are selected, tick the removal
 option instead. When no names qualify, this option reads **Remove saved room
 names for this destination**. Choose **Save changes** to confirm.
 
-If guidance is unavailable, no destinations appear and saved access stays
-in place. Reopen the form when guidance returns. If the choices change
-while you edit, HI asks you to review them again. Existing chat history
-may still contain earlier replies.
+When guidance is missing or expired, you can still remove saved names
+from each destination. Leaving a list untouched keeps its saved names.
+Wait for current guidance to add names. If the choices change while
+you edit, HI asks you to review them again. Earlier chat history may
+still contain previous replies.
 
 ## When HI cannot advise on windows
 

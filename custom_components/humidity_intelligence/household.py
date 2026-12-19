@@ -226,12 +226,15 @@ class HouseholdAnswers:
             and "unload_task" not in runtime
         )
 
-    def record_selection(self, choices):
-        """Remember only live, timely offers at the final options-flow save."""
-        for route in tuple(self.routes):
-            if (route.writer is not None and not route.approved
-                    and route.choice in choices and self._verified(route)):
+    def record_selection(self, choices: list[str]) -> bool:
+        """Check the whole selection before recording any pending approval."""
+        selected = [r for r in self.routes if r.writer is not None and r.choice in choices]
+        if len(selected) != len(choices) or not all(self._verified(r) for r in selected):
+            return False
+        for route in selected:
+            if not route.approved:
                 route.timely_selection = choices
+        return True
 
     def _verified(self, route):
         if type(route) is not _Route or route not in self.routes:

@@ -729,14 +729,14 @@ for(const engine of (process.env.BROWSERS||'chromium,webkit').split(',')){
    const opener=page.locator('button-card[data-hi-name="Stability Score"] #card');
    await opener.tap();
    await page.locator('dialog[data-hi-stability-dialog][open]').waitFor();
-   // HA's masonry editor moves the existing card into a slotted inert wrapper.
+   // HA's Sections editor moves the existing card into a slotted inert wrapper.
    await page.evaluate(()=>{
     const host=document.querySelector('#fixture');
     const card=host.firstElementChild;
-    const options=document.createElement('hui-card-options');
-    options.attachShadow({mode:'open'}).innerHTML='<div inert><slot></slot></div>';
-    options.append(card);
-    host.append(options);
+    const editor=document.createElement('hui-card-edit-mode');
+    editor.attachShadow({mode:'open'}).innerHTML='<div inert><slot></slot></div>';
+    editor.append(card);
+    host.append(editor);
    });
    await page.locator('dialog[data-hi-stability-dialog]').waitFor({state:'detached',timeout:2000});
    assert.equal(await opener.evaluate(node=>node.getRootNode().activeElement===node),false);

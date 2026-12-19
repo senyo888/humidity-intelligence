@@ -1251,10 +1251,22 @@ class Household(HouseholdFixture):
                 "household_connections": [self.shared.choice, offer.choice],
             })
             clock.return_value = offer.offer_deadline
-            saved = (await flow.async_step_options_done())["data"]
-            self.hass.config_entries.async_update_entry(self.entry, options=saved)
-            await fixtures.hi._async_options_updated(self.hass, self.entry)
+            result = await flow.async_step_options_done()
+            assert result["type"] == "abort" and result["reason"] == "household_connection_unavailable"
+            assert offer.choice not in self.entry.options["household_connections"]
             assert not self.host.discover(offer) and self.host.discover(self.shared)
+
+    async def test_offer_lost_while_selecting_does_not_silently_save(self):
+        _, writer, *_ = await self.link(2)
+        offer = self.host.offer(self.server, writer, local_only=True)
+        flow = fixtures.flow.HumidityIntelligenceOptionsFlow(self.entry)
+        flow.hass = self.hass
+        schema = (await flow.async_step_options_household())["data_schema"]
+        selected = schema({"household_answers": True, "household_connections": [offer.choice]})
+        self.host.disconnect(offer)
+        result = await flow.async_step_options_household(selected)
+        assert result["type"] == "abort" and result["reason"] == "household_connection_unavailable"
+        assert self.host.discover(self.shared)
 
     async def test_direct_idle_offer_expires_without_a_first_request(self):
         hr, hw, cr, _ = await self.link(2)
