@@ -1,6 +1,6 @@
 # Stability Score testing
 
-The [v2.3.0 preview](releases/v2.3.0.md) retains formula 4 and uses Mobile and Tablet revision 72. [Published Stable v2.2.0](releases/v2.2.0.md) uses revision 66. This guide tests the [score contract](stability-score-accepted-baseline.md) with synthetic evidence.
+The [v2.3.0 preview](releases/v2.3.0.md) retains formula 4 and uses Mobile and Tablet revision 74. [Published Stable v2.2.0](releases/v2.2.0.md) uses revision 66. This guide tests the [score contract](stability-score-accepted-baseline.md) with synthetic evidence.
 
 Review regressions must exercise real snapshot capture with no routine AQ sensors,
 CO-only configurations and configured-but-missing AQ. Only the last case blocks

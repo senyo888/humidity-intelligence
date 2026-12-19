@@ -485,7 +485,7 @@ must be reviewable from tracked repository files.
 
 ## Current Release Highlights
 
-**[HI MCP](#hi-mcp) · v2.3.0 (unpublished)** adds six read-only tools and follow-up questions in Assist. Mobile and Tablet use revision 72. [What changed since v2.2.0](docs/releases/v2.3.0.md)
+**[HI MCP](#hi-mcp) · v2.3.0 (unpublished)** adds six read-only tools and follow-up questions in Assist. Mobile and Tablet use revision 74. [What changed since v2.2.0](docs/releases/v2.3.0.md)
 
 **Ventilation Guidance · v2.2.0 Stable** adds window advice and optional opening contacts. Mobile and Tablet use revision 66, superseding 1–65. Run `refresh_ui`, export each layout with `view_cards` or `dump_cards`, and replace older saved cards in full. [Card compatibility and rollback](docs/releases/v2.2.0.md#updating-and-rollback)
 
@@ -495,7 +495,7 @@ must be reviewable from tracked repository files.
 
 **Stable v2.2.0** uses Mobile and Tablet revision 66. Refresh the HI mappings with `refresh_ui`, then use `view_cards` or `dump_cards` for the [layouts you need to replace](docs/releases/v2.2.0.md#updating-and-rollback).
 
-**Preview v2.3.0** requires Home Assistant **2026.12.2** or newer. Back up Home Assistant, the package, settings and saved cards before upgrading Core. Install the complete package and restart Home Assistant. Sampling starts over. Run `humidity_intelligence.refresh_ui` before exporting. Replace saved Mobile and Tablet layouts through revision 71, including RC.2, with complete revision 72 exports. Refresh any saved reference to a renamed Output Status entity. [Upgrade and rollback](docs/releases/v2.3.0.md)
+**Preview v2.3.0** requires Home Assistant **2026.12.2** or newer. Back up Home Assistant, the package, settings and saved cards before upgrading Core. Install the complete package and restart Home Assistant. Sampling starts over. Run `humidity_intelligence.refresh_ui` before exporting. Replace saved Mobile and Tablet layouts through revision 73, including RC.2, with complete revision 74 exports. Refresh any saved reference to a renamed Output Status entity. [Upgrade and rollback](docs/releases/v2.3.0.md)
 
 Choose which of the [three access routes](#hi-mcp) to enable. Approve Assist in both HI and the agent. Cloud providers may retain answers. Shared devices require a trusted local adapter and explicit HI approval. The [example adapter](tools/household_adapter/README.md) is a separate development tool. Review existing grants before upgrading. Reapprove shared connections after restart. All three [room-name lists](docs/assist-answers.md#room-names-in-explanations) start empty.
 
@@ -827,7 +827,7 @@ With Output Status access, Assist can explain filter, refill, cleaning and low b
 
 Choose room names separately for each route. An answer can name several shared rooms in window advice or mould and condensation risk summaries.
 
-Requires Home Assistant 2026.12.2 or newer. Refresh the mappings and replace both full cards with revision 72 exports, including when upgrading from RC.2. The admin-only `v205_release_check` accepts 2.3.0.
+Requires Home Assistant 2026.12.2 or newer. Refresh the mappings and replace both full cards with revision 74 exports, including when upgrading from RC.2. The admin-only `v205_release_check` accepts 2.3.0.
 
 [Upgrade and rollback](docs/releases/v2.3.0.md) · [Remove HI selections before downgrading](docs/mcp-answers.md#stop-access-or-roll-back)
 

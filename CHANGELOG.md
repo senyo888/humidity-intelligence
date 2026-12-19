@@ -19,7 +19,7 @@ This project follows a practical changelog format for Home Assistant and HACS us
 - Protect existing trend sensor pairings during room edits. Saving answer settings alone leaves environmental control running.
 - Preserve independent CO indications and show the selected AQ mode on both layouts. The Stability Score dialog states its warning once before the movement and calculation.
 - The release check and controller package builder now accept 2.3.0. Control priorities and answer permissions remain unchanged from RC.2.
-- Requires Home Assistant 2026.12.2 or newer. Run `humidity_intelligence.refresh_ui` before exporting. Replace Mobile and Tablet layouts through revision 71, including RC.2, with full revision 72 exports. [Upgrade and rollback](docs/releases/v2.3.0.md)
+- Requires Home Assistant 2026.12.2 or newer. Run `humidity_intelligence.refresh_ui` before exporting. Replace Mobile and Tablet layouts through revision 73, including RC.2, with full revision 74 exports. [Upgrade and rollback](docs/releases/v2.3.0.md)
 
 ## v2.3.0-rc.2 (earlier unpublished candidate)
 
