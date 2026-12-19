@@ -16,7 +16,10 @@ function expression(path) {
   const start = source.indexOf('[[[', field) + 3;
   const body = source.slice(start, source.indexOf(']]]', start));
   const ids = new Function('return ' + /const outputIds = (\[[^\n]+\]);/.exec(body)[1])();
-  return {body, ids, render: new Function('states', body)};
+  const evaluate = new Function('states', 'variables', body);
+  return {body, ids, render: states => evaluate(states, {
+    hi_co_active: states['input_boolean.air_co_emergency_active']?.state === 'on',
+  })};
 }
 const labels = paths.map(path => ({path, ...expression(path)}));
 test('all native label copies enforce the same boundary', () => {

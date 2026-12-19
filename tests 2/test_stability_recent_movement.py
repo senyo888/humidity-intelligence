@@ -155,3 +155,35 @@ def test_reset_runtime_establishes_baseline(publisher):
     publish(1, 45)
     runtime.clear()
     assert publish(2, 46)["movement"]["status"] == "baseline"
+
+
+def test_publication_reading_ties_warnings_and_two_movements_to_exact_interval(publisher):
+    mod, _, _, publish = publisher
+    caps = {"classification_cap_reasons": ["current_co_warning", "recent_co_emergency_12h"],
+            "score_cap_applied": False}
+    publish(0, 40)
+    publish(42, 45)
+    payload = dict(publish(83, 43), availability="available", caps=caps)
+    reading = mod.prepare_reading(payload)
+    assert "about a minute and a half" in reading["closed"]
+    assert "1 minute and 23 seconds" in reading["opened"]
+    assert "rose 3 points overall" in reading["opened"]
+    assert "fell 2 points on the last update" in reading["opened"]
+    assert "within the 12 hours" in reading["warning"]
+    assert "warning threshold crossing at that update" in reading["warning"]
+    assert "does not confirm the current alarm state" in reading["warning"]
+    assert "did not lower" in reading["warning"]
+    payload["movement"]["reference_display_score"] = 39
+    assert mod.prepare_reading(payload)["status"] == "unavailable"
+
+
+@pytest.mark.parametrize("seconds, phrase", [
+    (0.5, "less than 1 second"), (1, "1 second"), (59, "59 seconds"), (60, "1 minute"),
+    (61, "1 minute and 1 second"), (121.2, "2 minutes and 1 second plus a fraction of a second"),
+])
+def test_precise_recorded_interval(publisher, seconds, phrase):
+    mod, _, _, publish = publisher
+    publish(0, 40)
+    payload = dict(publish(seconds, 45), availability="available",
+                   caps={"classification_cap_reasons": [], "score_cap_applied": False})
+    assert mod.prepare_reading(payload)["opened"].startswith(f"In {phrase},")

@@ -75,6 +75,11 @@ def generate(monkeypatch, *, levels=("level1",), metric="humidity", options=None
     return entry, mapping, cards, hass.data[register.DOMAIN][ENTRY_ID]
 
 
+def air_variables(nodes):
+    panel = next(node["variables"] for node in nodes if "hi_air_sources" in (node.get("variables") or {}))
+    return {"hi_air_sources": panel["hi_air_sources"].strip()[3:-3]}
+
+
 def rendered(card, mapping, runtime, entry, state="unavailable"):
     nodes = list(card_nodes(yaml.safe_load(card)))
     for node in nodes:
@@ -87,12 +92,16 @@ def rendered(card, mapping, runtime, entry, state="unavailable"):
     footer = next(node for node in nodes if "hi_ui_stamp" in (node.get("variables") or {}))
     stamp = json.loads(re.search(r"JSON\.parse\('([^']+)'\)", footer["variables"]["hi_ui_stamp"]).group(1))
     states = {entity: {"state": state, "attributes": {}} for entity in mapping.values()}
-    states[mapping["sensor.hi_diagnostics"]] = {"state": "ok", "attributes": {"config": {**entry.data, **entry.options}}}
+    states[mapping["sensor.hi_diagnostics"]] = {"state": "ok", "attributes": {"config": {**entry.data, **entry.options}, "ui_revision": stamp}}
     result = subprocess.run(["node", "-e", r"""
 const fs = require('node:fs');
 const input = JSON.parse(fs.readFileSync(0, 'utf8'));
 const model = new Function(fs.readFileSync(process.argv[1], 'utf8') + '\nreturn hiUiRevision;')();
-const output = Object.fromEntries(Object.entries(input.expressions).map(([key, code]) => [key, new Function('states', code)(input.states)]));
+const variables = {};
+for (const [name, code] of Object.entries(input.variables)) {
+  variables[name] = new Function('states', 'variables', code)(input.states, variables);
+}
+const output = Object.fromEntries(Object.entries(input.expressions).map(([key, code]) => [key, new Function('states', 'variables', code)(input.states, variables)]));
 output.revision = model.classify(input.stamp, input.metadata, true).kind;
 output.oldRevision = model.classify({...input.stamp, revision:9}, input.metadata, true).kind;
 const older = structuredClone(input.metadata);
@@ -100,7 +109,7 @@ for (const target of Object.values(older.layouts)) {target.revision=9; target.su
 output.rollback = model.classify(input.stamp, older, true).kind;
 console.log(JSON.stringify(output));
 """, str(ROOT / "custom_components/humidity_intelligence/ui/revision_status.js")],
-        input=json.dumps({"expressions": expressions, "states": states, "stamp": stamp,
+        input=json.dumps({"variables": air_variables(nodes), "expressions": expressions, "states": states, "stamp": stamp,
                           "metadata": runtime["ui_revision"]}), text=True, capture_output=True, check=True)
     return json.loads(result.stdout), nodes
 

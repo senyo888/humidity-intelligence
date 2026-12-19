@@ -5,6 +5,7 @@ from collections import Counter
 import logging
 from datetime import datetime, timedelta, timezone
 from math import isfinite
+from time import monotonic
 
 from homeassistant.components.sensor import SensorEntity
 from homeassistant.core import callback
@@ -51,7 +52,7 @@ def _control_state(states, key):
     return None
 
 
-def current_gate(states, *, alert_only=False):
+def current_gate(states, *, alert_only=False, completed=None):
     """Allow resident advice only when native status and the configured mode agree."""
     def value(key):
         return _control_state(states, key)
@@ -86,6 +87,21 @@ def current_gate(states, *, alert_only=False):
         allowed = witness == ("normal", "normal", "alert_only_monitoring")
     elif value("manual") == "on":
         allowed = witness == ("manual_override", "manual", "manual_override")
+    elif witness == ("global_gate", "gate", "presence_away"):
+        # The gate still owns equipment. Only the completed engine observation
+        # can allow the existing comparison, never a display string on its own.
+        expires = completed.get("expires") if isinstance(completed, dict) else None
+        until = completed.get("window_comparison_until") if isinstance(completed, dict) else None
+        allowed = (
+            type(expires) in (int, float) and isfinite(expires) and monotonic() < expires
+            and type(until) in (int, float) and isfinite(until) and dt_util.now().timestamp() < until
+            and completed.get("mode") == mode and completed.get("reason") == reason
+            and reason["attention"] == "hold"
+            and any(line["code"] == "gate.presence_no_present_source" and line["truth"] == "observed"
+                    for line in reason["lines"])
+            and not any(states[key].attributes.get("assumed_state")
+                        for key in ("mode", "reason", "enabled", "manual", "pause", "co"))
+        )
     else:
         allowed = witness == ("normal", "normal", "monitoring") or witness in _MECHANICAL_DECISIONS
     return None if allowed else "priority"
@@ -216,6 +232,8 @@ class VentilationGuidance(SensorEntity):
         data = self.hass.data[DOMAIN].get(self._entry.entry_id, {})
         data.pop("ventilation_guidance_evaluated", None)
         data.pop("ventilation_guidance_summary", None)
+        data.pop("guidance_publication", None)
+        data.pop("guidance_overshoot", None)
         await super().async_will_remove_from_hass()
 
     @callback
@@ -247,6 +265,11 @@ class VentilationGuidance(SensorEntity):
         if self._cancel_timer:
             self._cancel_timer()
             self._cancel_timer = None
+        runtime = self.hass.data[DOMAIN][self._entry.entry_id]
+        runtime.pop("guidance_publication", None)
+        runtime.pop("guidance_overshoot", None)
+        self._overshoot = {}
+        self._expires = None
         current_section = self._entry.options.get(SECTION, self._entry.data.get(SECTION)) or {}
         try:
             self._observe()
@@ -272,6 +295,9 @@ class VentilationGuidance(SensorEntity):
             self._attr_extra_state_attributes.pop("alert_airing", None)
         self._attr_extra_state_attributes[EFFORT_VIEWS] = system_effort_views(current_section)
         self.async_write_ha_state()
+        if self._expires is not None and self.entity_id:
+            runtime["guidance_publication"] = (self._expires, self.hass.states.get(self.entity_id))
+            runtime["guidance_overshoot"] = (runtime["guidance_publication"], self._overshoot)
 
     def _observe(self):
         reg = er.async_get(self.hass)
@@ -354,7 +380,8 @@ class VentilationGuidance(SensorEntity):
 
         states = {key: self.hass.states.get(eid) if eid else None for key, eid in native.items()}
         now = dt_util.utcnow()
-        gate = current_gate(states, alert_only=self._config.get("alert_only_mode") is True)
+        completed = runtime.get("completed_control")
+        gate = current_gate(states, alert_only=self._config.get("alert_only_mode") is True, completed=completed)
         paused = self._entry.data.get(AIRING_ADVICE_PAUSED, False)
         decision_pending = False
         if gate in (None, "alert"):
@@ -405,6 +432,8 @@ class VentilationGuidance(SensorEntity):
                               house_note=f"The house {missing} average is unavailable. You can still check individual rooms.",
                               reason=f"The native house {missing} average is unavailable. Check the individual rooms.")
         self._openings.annotate(result["rooms"])
+        # Keep only the evaluator's existing caution, bound to this publication.
+        self._overshoot = {key: sample.overshoot for key, sample in response_samples.items()}
         self._response.update(result, response_samples, now.timestamp(), decision_pending=decision_pending)
         result.update(logo_presentation(result))
         history = {}
@@ -456,7 +485,11 @@ class VentilationGuidance(SensorEntity):
         summary = {k: result[k] for k in ("status", "configured_rooms", "included_rooms", "qualified_rooms", "whole_house_qualified")}
         self.hass.data[DOMAIN][self._entry.entry_id]["ventilation_guidance_summary"] = summary
         heartbeat = now.timestamp() + 60
+        if gate is None and states["mode"].state == "global_gate":
+            heartbeat = min(heartbeat, completed["window_comparison_until"],
+                            now.timestamp() + max(0, completed["expires"] - monotonic()))
+        self._expires = min(deadline, heartbeat) if deadline else heartbeat
         self._cancel_timer = async_track_point_in_utc_time(
-            self.hass, self._refresh, datetime.fromtimestamp(min(deadline, heartbeat) if deadline else heartbeat, timezone.utc))
+            self.hass, self._refresh, datetime.fromtimestamp(self._expires, timezone.utc))
         self._attr_native_value = result["status"]
         self._attr_extra_state_attributes = result

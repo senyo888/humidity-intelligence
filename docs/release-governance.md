@@ -13,7 +13,13 @@ write-ups below established content; README release artwork belongs in `Release 
 Do not change test baselines merely to make an unapproved redesign pass. The approved website
 placement retains the HI logo/name hero over `assets/first-interaction-welcome.png`,
 the same image used by the issue welcome message.
-Feature the v2.2 Ventilation Guidance release artwork below the product hero. The homepage links to the Stability Score guide, which preserves the v2.1 artwork, LEDs and pause control.
+
+Keep **Get started** and **Read the support manual** in the website’s product
+hero. Feature the HI MCP artwork first below the hero. Label the preview
+separately from the published Stable download. Keep the v2.2 artwork in the
+**Ventilation Guidance** section below the HI MCP preview. The homepage links
+to the Stability Score guide, which preserves the v2.1 artwork, LEDs and pause
+control.
 
 Use `.github/pull_request_template.md` when preparing or updating a PR. Preserve its
 `Maintainer notes` section and any existing human-authored content verbatim. That
@@ -34,7 +40,37 @@ House review must assess these authority boundaries as well as internal consiste
 
 ## Canonical Version Model
 
-- `2.2.0-rc.1` is the current source candidate. **UI revision advanced** to 66 against final Beta 6 (`f665217`) and the initial RC1 export. Stamp schema and generator contract remain 1. Refresh and replace saved Mobile, Tablet and compact cards to pick up the guidance fixes. The package builder and admin release check accept the exact RC1 version. [RC1 compatibility and rollback](releases/v2.2.0-rc.1.md#updating-and-rollback)
+- `2.3.0` is prepared for release and unpublished. **UI unchanged and compatible** against `2.3.0-rc.2`. Mobile and Tablet retain revision 71, stamp schema 1 and generator contract 1. Standalone unchanged. [Upgrade and rollback](releases/v2.3.0.md).
+- `2.3.0-rc.2` is an unpublished candidate. **UI unchanged and compatible** against `2.3.0-rc.1`. Mobile and Tablet retain revision 71, stamp schema 1 and generator contract 1. Standalone unchanged. [Upgrade and rollback](releases/v2.3.0-rc.2.md).
+- `2.3.0-rc.1` is an unpublished candidate. **UI unchanged and compatible** against `2.3.0-beta.23`. Mobile and Tablet retain revision 71, stamp schema 1 and generator contract 1. Standalone unchanged. [Upgrade and rollback](releases/v2.3.0-rc.1.md).
+- `2.3.0-beta.23` is an unpublished candidate. **UI unchanged and compatible** against `2.3.0-beta.22`. Mobile and Tablet retain revision 71, stamp schema 1 and generator contract 1. Standalone unchanged. [Upgrade and rollback](releases/v2.3.0-beta.23.md).
+- `2.3.0-beta.22` is an unpublished candidate. **UI unchanged and compatible** against `2.3.0-beta.21`. Mobile and Tablet retain revision 71, stamp schema 1 and generator contract 1. Standalone unchanged. [Upgrade and rollback](releases/v2.3.0-beta.22.md).
+- `2.3.0-beta.21` is an unpublished candidate. **UI unchanged and compatible** against `2.3.0-beta.20`. Mobile and Tablet retain revision 71, stamp schema 1 and generator contract 1. The standalone card is unchanged. The Output Status sensor now handles registry ID changes in place. Replace saved cards that still reference a renamed entity ID.
+- `2.3.0-beta.20` is an earlier unpublished candidate. **UI revision advanced** against `2.3.0-beta.19`. Mobile and Tablet advance from 68 to 71. Revisions 69 and 70 introduced direct lookups and a separate amber warning. Revision 71 verifies the final context binding, CO helper and displayed mode. Stamp schema 1 and generator contract 1 remain unchanged because stamp interpretation and compatibility rules are unchanged. Refresh and replace both complete layouts where used. The standalone card and package file set are unchanged. [Current Air Control and rollback](releases/v2.3.0-beta.20.md).
+- `2.3.0-beta.19` is an earlier unpublished candidate. **UI unchanged and compatible** against `2.3.0-beta.18`. Mobile and Tablet retain revision 68, stamp schema 1 and generator contract 1. The standalone card and package inventory are unchanged. [Automatic holds](releases/v2.3.0-beta.19.md).
+- `2.3.0-beta.18` is an earlier unpublished candidate. **UI unchanged and compatible** against `2.3.0-beta.17`. Mobile and Tablet retain revision 68, stamp schema 1 and generator contract 1. The standalone card is unchanged. The package adds the room and equipment helpers. [Room and equipment answers](releases/v2.3.0-beta.18.md).
+- `2.3.0-beta.17` is an earlier unpublished candidate. **UI unchanged and compatible** against `2.3.0-beta.16`. Mobile and Tablet retain revision 68, stamp schema 1 and generator contract 1. The standalone card and package inventory are unchanged. [Alerts alongside ventilation](releases/v2.3.0-beta.17.md).
+- `2.3.0-beta.16` is an unpublished candidate. **UI unchanged and compatible** against `2.3.0-beta.15`. Mobile and Tablet retain revision 68, stamp schema 1 and generator contract 1. The standalone card and package inventory are unchanged. [Focused control answers](releases/v2.3.0-beta.16.md).
+- `2.3.0-beta.15` is an unpublished candidate. **UI unchanged and compatible** against `2.3.0-beta.14`. Mobile and Tablet retain revision 68, stamp schema 1 and generator contract 1. The standalone card and package inventory are unchanged. [Conversation corrections](releases/v2.3.0-beta.15.md).
+- `2.3.0-beta.14` is an earlier unpublished candidate. **UI unchanged and compatible** against `2.3.0-beta.13`. Mobile and Tablet retain revision 68, stamp schema 1 and generator contract 1. The standalone card is unchanged. Package validation requires the environmental reader. [Environmental and control answers](releases/v2.3.0-beta.14.md).
+- `2.3.0-beta.13` is an earlier unpublished candidate. **UI unchanged and compatible** against `2.3.0-beta.12`. Both layouts retain revision 68, stamp schema 1 and generator contract 1. The standalone card and package file set are unchanged. The admin release check accepts this exact additional version. [Window advice during an equipment hold](releases/v2.3.0-beta.13.md).
+- `2.3.0-beta.12` is an earlier unpublished candidate. **UI unchanged and compatible** against `2.3.0-beta.11`. Both layouts retain revision 68, stamp schema 1 and generator contract 1. The standalone card and package file set are unchanged. The admin release check accepts this exact additional version. [Monitoring counts and missing evidence](releases/v2.3.0-beta.12.md).
+- `2.3.0-beta.11` is an earlier unpublished candidate. **UI unchanged and compatible** against `2.3.0-beta.10`. Both layouts retain revision 68, stamp schema 1 and generator contract 1. The standalone card and package file set are unchanged. The admin release check accepts this exact additional version. [Read-only room and count changes](releases/v2.3.0-beta.11.md).
+- `2.3.0-beta.10` is an earlier unpublished candidate. **UI unchanged and compatible** against `2.3.0-beta.9`. Both layouts retain revision 68, stamp schema 1 and generator contract 1. The standalone card, generator and package file set are unchanged. [Assist delivery and rollback](releases/v2.3.0-beta.10.md).
+- `2.3.0-beta.9` is an earlier unpublished candidate. **UI unchanged and compatible** against `2.3.0-beta.8`. Both layouts retain revision 68, stamp schema 1 and generator contract 1. The standalone card, generator and package file set are unchanged. [Room choices and rollback](releases/v2.3.0-beta.9.md).
+- `2.3.0-beta.8` is an earlier unpublished candidate. **UI unchanged and compatible** against `2.3.0-beta.7`. Both layouts retain revision 68, stamp schema 1 and generator contract 1. Standalone exports and the package file set are unchanged. The admin release check accepts this exact additional version. [Conversation changes and rollback](releases/v2.3.0-beta.8.md).
+- `2.3.0-beta.7` is an earlier unpublished candidate. **UI unchanged and compatible** against `2.3.0-beta.6`. Mobile and Tablet remain at revision 68, stamp schema 1 and generator contract 1. The standalone export remains compatible. The package requires the conversation helper. The admin release check recognises the additional exact version with unchanged permissions and schema. [Access, compatibility and rollback](releases/v2.3.0-beta.7.md).
+- `2.3.0-beta.6` is an earlier unpublished candidate. **UI unchanged and compatible** against `2.3.0-beta.5`. Mobile and Tablet remain at revision 68, stamp schema 1 and generator contract 1. Standalone exports are unchanged. The admin-only `v205_release_check` accepts this additional exact version with unchanged permissions, actions, schema and report destination. The controller package still requires both Assist modules. [Guidance changes and rollback](releases/v2.3.0-beta.6.md).
+- `2.3.0-beta.5` is an earlier unpublished candidate. **UI unchanged and compatible** against `2.3.0-beta.4`. Mobile and Tablet remain at revision 68, stamp schema 1 and generator contract 1. Standalone exports are unchanged. The admin-only `v205_release_check` accepts this exact additional version with unchanged permissions, actions, schema and report destination. The controller package requires both signed-in Assist modules. [Setup and rollback](releases/v2.3.0-beta.5.md).
+- `2.3.0-beta.4` is an earlier unpublished candidate. **UI unchanged and compatible** against `2.3.0-beta.3`. Mobile and Tablet remain at revision 68, stamp schema 1 and generator contract 1. Standalone exports are unchanged. The admin-only `v205_release_check` accepts one additional exact version. Its permissions, schema, actions and report destination are unchanged. [Questions, client compatibility and rollback](releases/v2.3.0-beta.4.md).
+- `2.3.0-beta.3` is an earlier unpublished candidate. **UI unchanged and compatible** against `2.3.0-beta.2`. V2 Mobile and Tablet retain revision 68, stamp schema 1 and generator contract 1. Standalone exports are unchanged. The existing admin-only `v205_release_check` accepts this additional exact version. Its inputs, permissions, report destination and actions are unchanged. [Household access and rollback](releases/v2.3.0-beta.3.md).
+- `2.3.0-beta.2` is an unpublished candidate. **UI unchanged and compatible** against `2.3.0-beta.1`. V2 Mobile and Tablet retain revision 68, stamp schema 1 and generator contract 1. Standalone exports are unchanged. The upgrade from v2.2.0 still advances both V2 layouts from 66 to 68. [Shared MCP setup and rollback](releases/v2.3.0-beta.2.md).
+
+- `2.3.0-beta.1` is an unpublished candidate. **UI revision advanced** against `1a738b3` (v2.2.0). V2 Mobile and Tablet advance from 66 to 68, superseding revisions 1–67. Stamp schema and generator contract remain 1. Standalone exports are unchanged. [Read-only answers, upgrade and rollback](releases/v2.3.0-beta.1.md).
+
+- `2.2.0` was published on 6 December 2026. **UI unchanged and compatible** against merged RC1 (`1918ecf`). Mobile and Tablet retain revision 66, stamp schema 1 and generator contract 1. The matching compact export remains compatible. The controller package and admin release check admit the exact final version. [Upgrade and rollback](releases/v2.2.0.md#updating-and-rollback)
+
+- `2.2.0-rc.1` is the preceding source candidate. **UI revision advanced** to 66 against final Beta 6 (`f665217`) and the initial RC1 export. Stamp schema and generator contract remain 1. Refresh and replace saved Mobile, Tablet and compact cards to pick up the guidance fixes. The package builder and admin release check accept the exact RC1 version. [RC1 compatibility and rollback](releases/v2.2.0-rc.1.md#updating-and-rollback)
 
 - `2.2.0-beta.6` is an earlier unpublished candidate. **UI revision advanced** to 65 on Mobile and Tablet for readable text on the slate card surface in light and dark themes. Revision 64 added the named closing headline and room reason. Revision 63 added the swipeable advice line and named alert openings. Revision 62 added room-specific guidance during moisture alerts. Revision 61 added manual scrolling of the temperature estimate. Revision 60 introduced the single line. Revision 59 added the secondary temperature estimate. Revision 58 added majority room guidance and room-specific opening reminders. Revision 57 added combined-room reading labels. Both layouts supersede 1–64. Stamp schema and generator contract remain 1. Re-export the mini-card if it dates from revision 63 or earlier.
 - `2.2.0-beta.5` is an earlier source candidate. **UI revision advanced** to 55 on Mobile and Tablet for per-opening room details. Both layouts supersede 1–54. Stamp schema and generator contract remain 1. Re-export the mini-card for the shared panel. [Beta 5 compatibility and upgrade](releases/v2.2.0-beta.5.md)
@@ -91,9 +127,11 @@ must remain aligned with the
 `custom_components/humidity_intelligence/manifest.json` version contained in the
 published GitHub Release/tag.
 
-Current Stable is **[v2.1.3](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.1.3)**, published on 24 November 2026. See the [card upgrade and rollback instructions](releases/v2.1.3.md#updating-and-rollback).
+Current Stable is **[v2.2.0](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.2.0)**, published on 6 December 2026. See the [card upgrade and rollback instructions](releases/v2.2.0.md#updating-and-rollback).
 
-The previous Stable release was **[v2.1.2](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.1.2)**,
+Earlier Stable **[v2.1.3](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.1.3)**, published on 24 November 2026. See the [card upgrade and rollback instructions](releases/v2.1.3.md#updating-and-rollback).
+
+The earlier Stable release was **[v2.1.2](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.1.2)**,
 published on 8 November 2026 at 21:52:07 UTC. Its tag resolves to
 `7b578f5e1c862a798f9f7d90a0ea9b1c86c06c05`. The verified 80-file asset has SHA-256
 `e0460d79d673e0e21e5d0490044abbfaf133e68e819d5e1a8583bbc18155b407`.
@@ -803,6 +841,17 @@ runtime validation, Bella coherence review, Aetherwing validation, or version go
 Preflight findings are packaging/readiness findings only; they must not imply runtime
 behavior, service, diagnostics, UI generation, or configuration-flow changes unless a
 separate implementation patch is explicitly approved.
+
+### Checking local branding
+
+[Home Assistant](https://contributors.home-assistant.io/blog/2026/02/24/brands-proxy-api/) prefers the integration’s own `brand/` files. The [HACS validator](https://github.com/hacs/integration/blob/main/custom_components/hacs/validate/brands.py) checks the tracked component icon before using its external fallback. An external-only probe can report “No branding found” even with valid local images.
+
+Keep the raw result. Verify both tracked mirrors against the source PNGs, run the native local-image test in the [pinned HA environment](config-flow-testing.md), and [verify the exact ZIP](release-packaging.md). If those pass and the only branding finding is an external icon miss, record that specific finding as an external lookup limitation. Investigate missing, mismatched or unservable images and any separate HACS failure.
+
+```sh
+python -X faulthandler -m pytest "tests 2/test_ha202611_native.py" -k local_brand_images
+python "tests 2/test_workflows.py"
+```
 
 ## HA Lab Operational Beta Validation
 

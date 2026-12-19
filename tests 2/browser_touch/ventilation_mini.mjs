@@ -287,19 +287,29 @@ export async function checkVentilationMini(page, engine, layout, touchGesture) {
   const main = page.locator('hi-ventilation-header-v39');
   const mainDialog = main.getByRole('dialog',{name:'Indoor and outdoor air'});
   await checkRoomAdviceScope(page, [[mini, body], [main, main.locator('#logo')]]);
-  // A verified alert can coexist with Manual before the native mode becomes alert.
+  // A red guidance logo may coexist with Manual while an old switch is still on.
   const beforeAlert = await page.evaluate(() => {
     const id = 'sensor.hi_ventilation_guidance';
     const feed = fixture.hass.states[id];
-    fixture.setState('switch.example_alert_1_active','on',{alert_index:1,trigger_type:'humidity_danger'});
+    const alert = 'switch.example_alert_1_active';
+    const diag = fixture.hass.states[fixture.mapping['sensor.hi_diagnostics']];
+    const entry = fixture.entry;
+    fixture.setState('sensor.hi_diagnostics', diag.state, {...diag.attributes,
+      current_air_sources:{entry, alerts:[alert], deltas:[], context:null}});
+    fixture.setState(alert,'on',{alert_index:1,trigger_type:'humidity_danger',hi_air_source:{entry,kind:'alert'}});
     fixture.setState(id,'priority',{...feed.attributes,status:'priority',cause:'alert'});
     return feed;
   });
   for (const [mode, headline] of [['manual_override','HI alert active'], ['co_emergency','CO emergency active'], ['alert','HI alert active']]) {
     await page.evaluate(mode => fixture.setState('sensor.air_control_mode', mode), mode);
-    const chip = page.locator('#status .cv-chip').filter({hasText:/^\s*ALERT\s*$/}).first();
-    const chipRed = await chip.evaluate(el => getComputedStyle(el).getPropertyValue('--cv').trim());
-    assert.equal(chipRed, '#ef4444', mode + ' uses the alert-detail chip red');
+    const chips = page.locator('#status .cv-chip');
+    const manual = mode === 'manual_override';
+    await chips.first().filter({hasText:manual ? 'MANUAL OVERRIDE' : /^\s*ALERT\s*$/}).waitFor();
+    const colour = chip => chip.evaluate(el => getComputedStyle(el).getPropertyValue('--cv').trim());
+    assert.equal(await colour(chips.first()), manual ? '#f9a8d4' : '#ef4444');
+    if (manual || mode === 'co_emergency') {
+      assert.equal(await chips.filter({hasText:/Warning/i}).count(), 0);
+    }
     for (const card of [main, mini]) {
       await card.locator('#caption').filter({hasText:headline}).waitFor();
       const logoReds = await card.locator('.hi-logo-art').evaluateAll(marks => {
@@ -309,7 +319,7 @@ export async function checkVentilationMini(page, engine, layout, touchGesture) {
           return canvas.fillStyle;
         });
       });
-      assert.deepEqual(logoReds, [chipRed, chipRed], mode + ' face and dialog must match the ALERT chip');
+      assert.deepEqual(logoReds, ['#ef4444', '#ef4444'], mode + ' retains priority on both logo surfaces');
     }
   }
   // Keep the equipment alert active while changing only each badge's own evidence.

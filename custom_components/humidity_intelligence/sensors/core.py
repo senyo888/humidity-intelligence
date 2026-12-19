@@ -32,13 +32,17 @@ from ..helpers.drift import (
     house_drift_unavailable_attributes,
     humidity_drift_dependency_status,
 )
-from ..helpers.parsing import format_temperature, hass_temperature_unit, parse_numeric, parse_temperature
+from ..helpers.parsing import (
+    format_temperature, hass_temperature_unit, parse_numeric, parse_temperature, risk_reading,
+)
 from ..helpers.reason_presentation import (
     ReasonPresentationError,
     validate_display_reason,
 )
 from ..helpers.seasonal import (
+    TargetProfile,
     condensation_risk as seasonal_condensation_risk,
+    dew_point,
     humidity_state as seasonal_humidity_state,
     mould_risk as seasonal_mould_risk,
     resolve_target_profile,
@@ -60,6 +64,9 @@ class _RoomMetrics:
     spread: Optional[float]
     condensation_risk: str
     mould_risk: str
+    paired: bool
+    humidity_band: str = "unknown"
+    profile: TargetProfile | None = None
 
 
 _RISK_ORDER = {"OK": 0, "Watch": 1, "Risk": 2, "Danger": 3, "Unknown": -1}
@@ -68,7 +75,12 @@ _RISK_ORDER = {"OK": 0, "Watch": 1, "Risk": 2, "Danger": 3, "Unknown": -1}
 class HIComputedSensor(SensorEntity):
     """Sensor whose state is computed from other entities."""
 
-    _unrecorded_attributes = frozenset({"source_room_marker"})
+    # Never place per-room inputs or labels in public sensor attributes.
+    air_source = None
+    capture_answers = None
+    answer_snapshot = None
+
+    _unrecorded_attributes = frozenset({"source_room_marker", "hi_air_source"})
 
     def __init__(
         self,
@@ -98,7 +110,16 @@ class HIComputedSensor(SensorEntity):
     def update_from_hass(self) -> None:
         state, attrs = self._compute()
         self._attr_native_value = state
+        if self.air_source:
+            attrs = {**attrs, "hi_air_source": self.air_source}
         self._attr_extra_state_attributes = attrs
+        if self.capture_answers is not None:
+            self.answer_snapshot = None
+            try:
+                self.answer_snapshot = self.capture_answers()
+            except Exception:
+                # This optional record must never prevent an entity update.
+                _LOGGER.debug("HI could not retain badge evidence", exc_info=True)
 
 
 class HIComputedBinarySensor(BinarySensorEntity):
@@ -109,7 +130,7 @@ class HIComputedBinarySensor(BinarySensorEntity):
         hass: HomeAssistant,
         name: str,
         unique_id: str,
-        compute: Callable[[], Tuple[bool, Dict[str, Any]]],
+        compute: Callable[[], Tuple[Optional[bool], Dict[str, Any]]],
         icon: Optional[str] = None,
     ) -> None:
         self.hass = hass
@@ -154,10 +175,14 @@ class _CoreComputations:
         self.rooms: Dict[str, Dict[str, str]] = {}
         self.room_labels: Dict[str, str] = {}
         self.levels: Dict[str, Dict[str, List[str]]] = {}
+        self._ambiguous_risk_rooms: set[str] = set()
         self._zone_duplicate_signature: Tuple[str, ...] = tuple()
         self._index()
 
     def _index(self) -> None:
+        # The general room index keeps its existing last-row semantics. Only
+        # risk evidence requires an unambiguous, same-level pair.
+        risk_locations = {}
         for item in self.telemetry:
             entity_id = item.get("entity_id")
             room = item.get("room") or ""
@@ -165,6 +190,13 @@ class _CoreComputations:
             level = item.get("level")
             stype = item.get("sensor_type")
             if room:
+                if stype in ("temperature", "humidity"):
+                    name = str(room).strip().casefold()
+                    location = (room, str(level or "").strip().casefold())
+                    first = risk_locations.setdefault(name, location)
+                    if (first != location or stype in self.rooms.get(room, {})
+                            or not name or not entity_id):
+                        self._ambiguous_risk_rooms.update((room, first[0]))
                 self.rooms.setdefault(room, {})[stype] = entity_id
                 if room not in self.room_labels:
                     if friendly_name:
@@ -181,7 +213,7 @@ class _CoreComputations:
         def make(name: str, key: str, compute: Callable[[], Tuple[Any, Dict[str, Any]]], unit: Optional[str] = None,
                  device_class: Optional[SensorDeviceClass] = None, state_class: Optional[SensorStateClass] = None,
                  icon: Optional[str] = None) -> SensorEntity:
-            return HIComputedSensor(
+            sensor = HIComputedSensor(
                 self.hass,
                 name=name,
                 unique_id=f"hi_{entry_id}_{key}",
@@ -191,6 +223,14 @@ class _CoreComputations:
                 state_class=state_class,
                 icon=icon,
             )
+            if key == "active_alert_context" or (key.startswith("room_") and key.endswith("_humidity_delta")):
+                kind = "context" if key == "active_alert_context" else "delta"
+                sensor.air_source = {"entry": revision_metadata(entry_id)["entry"], "kind": kind}
+            if key in {"worst_mould_risk", "worst_condensation_risk"}:
+                sensor.capture_answers = self._risk_snapshot
+            elif key in {"house_humidity_state", "house_drift_7d"}:
+                sensor.capture_answers = lambda: self._humidity_snapshot(key == "house_drift_7d")
+            return sensor
 
         sensors.append(make(
             "HI House Average Humidity",
@@ -449,7 +489,7 @@ class _CoreComputations:
         entry_id = self.entry.entry_id
         sensors: List[BinarySensorEntity] = []
 
-        def make(name: str, key: str, compute: Callable[[], Tuple[bool, Dict[str, Any]]], icon: Optional[str] = None):
+        def make(name: str, key: str, compute: Callable[[], Tuple[Optional[bool], Dict[str, Any]]], icon: Optional[str] = None):
             return HIComputedBinarySensor(
                 self.hass,
                 name=name,
@@ -601,18 +641,24 @@ class _CoreComputations:
             "profile": profile.key,
         }
 
+    def _highest_risk(self, kind: str) -> Tuple[str, str, bool]:
+        """Keep verified warnings. A broken pair cannot establish an all-clear."""
+        pairs = [row for row in self._room_metrics() if row.paired]
+        field = kind + "_risk"
+        worst = max(pairs, key=lambda row: _RISK_ORDER[getattr(row, field)], default=None)
+        incomplete = not pairs or any(getattr(row, field) == "Unknown" for row in pairs)
+        level = getattr(worst, field) if worst else "Unknown"
+        if level == "Unknown" or (incomplete and level == "OK"):
+            return "Unknown", "Unknown", True
+        return worst.name, level, incomplete
+
     def _compute_worst_condensation(self) -> Tuple[str, Dict[str, Any]]:
         profile = self._active_target_profile()
-        rooms = self._room_metrics()
-        worst = max(rooms, key=lambda r: _RISK_ORDER.get(r.condensation_risk, -1), default=None)
-        if not worst:
-            return "Unknown", {
-                "risk": "Unknown",
-                "season": profile.label,
-                "profile": profile.key,
-            }
-        return worst.name, {
-            "risk": worst.condensation_risk,
+        room, level, _ = self._highest_risk("condensation")
+        if level == "Unknown":
+            return room, {"risk": level, "season": profile.label, "profile": profile.key}
+        return room, {
+            "risk": level,
             "season": profile.label,
             "profile": profile.key,
             "danger_spread_threshold": profile.condensation_danger_spread,
@@ -622,16 +668,11 @@ class _CoreComputations:
 
     def _compute_worst_mould(self) -> Tuple[str, Dict[str, Any]]:
         profile = self._active_target_profile()
-        rooms = self._room_metrics()
-        worst = max(rooms, key=lambda r: _RISK_ORDER.get(r.mould_risk, -1), default=None)
-        if not worst:
-            return "Unknown", {
-                "risk": "Unknown",
-                "season": profile.label,
-                "profile": profile.key,
-            }
-        return worst.name, {
-            "risk": worst.mould_risk,
+        room, level, _ = self._highest_risk("mould")
+        if level == "Unknown":
+            return room, {"risk": level, "season": profile.label, "profile": profile.key}
+        return room, {
+            "risk": level,
             "season": profile.label,
             "profile": profile.key,
             "humidity_target_high": profile.high,
@@ -694,7 +735,7 @@ class _CoreComputations:
             "profile": profile.key,
         }
 
-    def _compute_mode(self) -> Tuple[str, Dict[str, Any]]:
+    def _compute_mode(self) -> Tuple[Optional[str], Dict[str, Any]]:
         data = self.hass.data.get(DOMAIN, {}).get(self.entry.entry_id, {})
         booleans = data.get("hi_input_booleans", {})
         timers = data.get("hi_timers", {})
@@ -724,11 +765,9 @@ class _CoreComputations:
         if isinstance(runtime_mode, str) and runtime_mode:
             display = runtime_display or runtime_mode.replace("_", " ").upper()
             return runtime_mode, {"display": display}
-        if booleans.get("air_aq_upstairs_active") and booleans["air_aq_upstairs_active"].is_on:
-            return "air_quality", {"display": "AIR QUALITY"}
-        if booleans.get("air_aq_downstairs_active") and booleans["air_aq_downstairs_active"].is_on:
-            return "air_quality", {"display": "AIR QUALITY"}
-        return "normal", {"display": "NORMAL"}
+        # Restored AQ helpers can predate this load. Wait for a decision before
+        # showing an automatic response or announcing normal monitoring.
+        return None, {"display": "Unknown"}
 
     def _compute_reason(self) -> Tuple[str, Dict[str, Any]]:
         data = self.hass.data.get(DOMAIN, {}).get(self.entry.entry_id, {})
@@ -755,7 +794,7 @@ class _CoreComputations:
             attrs["display_reason"] = validate_display_reason(display_reason)
         except ReasonPresentationError:
             pass
-        return "System is armed and monitoring sensors. No action is needed right now.", attrs
+        return "Waiting for a current control explanation from HI.", attrs
 
     def _compute_active_alert_context(self) -> Tuple[str, Dict[str, Any]]:
         data = self.hass.data.get(DOMAIN, {}).get(self.entry.entry_id, {})
@@ -829,20 +868,20 @@ class _CoreComputations:
             "duplicate_entities": [],
         }
 
-    def _compute_condensation_danger(self) -> Tuple[bool, Dict[str, Any]]:
-        state, attrs = self._compute_worst_condensation()
-        return attrs.get("risk") == "Danger", {
-            "worst_room": state,
-            "season": attrs.get("season"),
-            "profile": attrs.get("profile"),
-        }
+    def _compute_condensation_danger(self) -> Tuple[Optional[bool], Dict[str, Any]]:
+        return self._danger("condensation")
 
-    def _compute_mould_danger(self) -> Tuple[bool, Dict[str, Any]]:
-        state, attrs = self._compute_worst_mould()
-        return attrs.get("risk") == "Danger", {
-            "worst_room": state,
-            "season": attrs.get("season"),
-            "profile": attrs.get("profile"),
+    def _compute_mould_danger(self) -> Tuple[Optional[bool], Dict[str, Any]]:
+        return self._danger("mould")
+
+    def _danger(self, kind: str) -> Tuple[Optional[bool], Dict[str, Any]]:
+        profile = self._active_target_profile()
+        room, level, incomplete = self._highest_risk(kind)
+        danger = level == "Danger"
+        return (None if incomplete and not danger else danger), {
+            "worst_room": room,
+            "season": profile.label,
+            "profile": profile.key,
         }
 
     def _compute_room_humidity_delta(self, room: str) -> Tuple[Optional[float], Dict[str, Any]]:
@@ -939,28 +978,45 @@ class _CoreComputations:
         profile = self._active_target_profile()
         metrics: List[_RoomMetrics] = []
         for room, sensors in self.rooms.items():
-            rh = _get_float(self.hass, sensors.get("humidity"))
-            temp = _get_temperature_c(self.hass, sensors.get("temperature"))
-            if rh is None or temp is None:
-                cond = "Unknown"
-                mould = "Unknown"
-                dp = None
-                spread = None
-            else:
-                dp = _dew_point(temp, rh)
-                spread = temp - dp if dp is not None else None
-                cond = seasonal_condensation_risk(spread, profile)
-                mould = seasonal_mould_risk(rh, spread, profile)
+            humidity, temperature = sensors.get("humidity"), sensors.get("temperature")
+            rh = risk_reading(self.hass.states.get(humidity), "humidity") if humidity else None
+            temp = risk_reading(self.hass.states.get(temperature), "temperature") if temperature else None
+            if room in self._ambiguous_risk_rooms:
+                rh = temp = None
+            dp = dew_point(temp, rh) if rh is not None and temp is not None else None
+            spread = temp - dp if dp is not None else None
+            cond = seasonal_condensation_risk(spread, profile)
+            mould = seasonal_mould_risk(rh, spread, profile)
             metrics.append(_RoomMetrics(
                 name=self.room_labels.get(room, room),
                 humidity=rh,
                 temperature=temp,
+                paired="humidity" in sensors and "temperature" in sensors,
                 dew_point=dp,
                 spread=spread,
                 condensation_risk=cond,
                 mould_risk=mould,
+                humidity_band=seasonal_humidity_state(rh, profile),
+                profile=profile,
             ))
+        self._evaluated_rooms = tuple(metrics)
         return metrics
+
+    def _humidity_snapshot(self, drift):
+        sources = [item["entity_id"] for item in self.telemetry
+                   if item.get("sensor_type") == "humidity" and item.get("level") and item.get("entity_id")]
+        if drift:
+            sources.append(HOUSE_HUMIDITY_MEAN_7D_ENTITY)
+        return tuple((eid, self.hass.states.get(eid)) for eid in sources)
+
+    def _risk_snapshot(self):
+        """Bind the actual risk computation to its inputs, with no second evaluation."""
+        return tuple(
+            (room, row, tuple((eid, self.hass.states.get(eid) if eid else None)
+                              for eid in (sources.get("humidity"), sources.get("temperature"))))
+            for (room, sources), row in zip(self.rooms.items(), self._evaluated_rooms, strict=True)
+            if row.paired
+        )
 
     def _slope_entity_for_room(self, room_hint: str) -> Optional[str]:
         data = self.hass.data.get(DOMAIN, {}).get(self.entry.entry_id, {})
@@ -1020,23 +1076,6 @@ def _get_float(hass: HomeAssistant, entity_id: Optional[str]) -> Optional[float]
     return parse_numeric(raw_state)
 
 
-def _get_temperature_c(hass: HomeAssistant, entity_id: Optional[str]) -> Optional[float]:
-    if not entity_id:
-        return None
-    state = hass.states.get(entity_id)
-    if state is None:
-        return None
-    raw_state = str(state.state).strip()
-    if raw_state.lower() in ("unknown", "unavailable"):
-        return None
-    value_c, _reason = parse_temperature(
-        state.state,
-        state.attributes.get("unit_of_measurement"),
-        hass_temperature_unit(hass),
-    )
-    return value_c
-
-
 def _avg(values: List[float]) -> Optional[float]:
     if not values:
         return None
@@ -1051,16 +1090,6 @@ def _sanitize_json(value):
     if isinstance(value, set):
         return list(value)
     return value
-
-
-def _dew_point(temp_c: float, rh: float) -> Optional[float]:
-    if rh <= 0:
-        return None
-    a = 17.62
-    b = 243.12
-    import math
-    gamma = (a * temp_c / (b + temp_c)) + math.log(rh / 100.0)
-    return round((b * gamma) / (a - gamma), 1)
 
 
 def _slugify_room(room: str) -> str:

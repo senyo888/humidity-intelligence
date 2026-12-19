@@ -67,7 +67,7 @@ Tap the logo for the indoor target graph or the card body for the room compariso
 
 ### Default V1 Mobile (Deprecated)
 
-- The older layout is still available to export in v2.2 RC1. Choose V2 Mobile for a new dashboard.
+- The older layout is still available to export in v2.2.0. Choose V2 Mobile for a new dashboard.
 - Replacement: Default V2 Mobile AQ /
   `custom_components/humidity_intelligence/ui/cards/v2_mobile.yaml`
 - Style: legacy-compatible mobile layout with comfort band and humidity constellation
@@ -82,7 +82,7 @@ Tap the logo for the indoor target graph or the card body for the room compariso
 - [Card YAML](default-v1-mobile/card.yaml)
 - [Example notes](default-v1-mobile/README.md)
 
-The V1 example remains available for existing users in this candidate, including the
+The V1 example remains available for existing users in v2.2.0, including the
 dynamic-text HTML-escaping fix. Do not use it for new dashboard installations.
 Removal requires a separately approved migration.
 

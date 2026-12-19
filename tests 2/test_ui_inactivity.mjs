@@ -61,7 +61,7 @@ test('repeated content mutations do not renew inactivity',()=>{
 test('all existing dialog openers own one helper and dispose in cleanup',()=>{
  for(const path of ['custom_components/humidity_intelligence/ui/cards/v2_mobile.yaml','custom_components/humidity_intelligence/ui/cards/v2_tablet.yaml','ui-gallery/default-v2-mobile-aq/card.yaml','ui-gallery/default-v2-tablet-zone-1-cooking/card.yaml']){
   const yaml=fs.readFileSync(new URL('../'+path,import.meta.url),'utf8').split('// HI-UI-REVISION:START')[0];
-  assert.equal((yaml.match(/idleDispose = hiDialogInactivity\(dialog, owner, close, hass\?\.connection\)/g)||[]).length,10,path);
+  assert.equal((yaml.match(/idleDispose = hiDialogInactivity\(dialog, owner, (?:close, hass\?\.connection|dismiss, connection)\)/g)||[]).length,10,path);
   assert.equal((yaml.match(/idleDispose\?\.\(\)/g)||[]).length,10,path);
  }
 });

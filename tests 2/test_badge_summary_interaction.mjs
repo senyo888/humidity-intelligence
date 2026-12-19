@@ -42,9 +42,9 @@ function harness({ supported = true, deferredClose = false, showThrows = false, 
     get innerHTML() { return this._html || ''; }
     set innerHTML(html) {
       this._html = html; this.replaceChildren();
-      for (const name of ['hi-snapshot-time','hi-summary-close','hi-summary-history','hi-stability-close','hi-drift-close','hi-drift-history']) if (html.includes(name)) { const button = new Node('button'); button.className = name; this.appendChild(button); }
+      for (const name of ['hi-snapshot-time','hi-summary-close','hi-summary-history','hi-stability-close','hi-stability-header','hi-stability-scroll','hi-drift-close','hi-drift-history']) if (html.includes(name)) { const button = new Node('button'); button.className = name; this.appendChild(button); }
     }
-    get isConnected() { return this === document.body || Boolean(this.parentNode?.isConnected); }
+    get isConnected() { return this === document.body || Boolean(this.parentNode?.isConnected || this.host?.isConnected); }
     getRootNode() { return this.parentNode ? this.parentNode.getRootNode() : this; }
     get firstElementChild() { return this.children[0] || null; }
     get childNodes() { return this.children; }
@@ -56,6 +56,7 @@ function harness({ supported = true, deferredClose = false, showThrows = false, 
     getAttribute(key) { return this.attributes[key] ?? null; }
     hasAttribute(key) { return key in this.attributes; }
     matches(selector) {
+      if (selector.startsWith('.hi-stability-')) return this.className === selector.slice(1);
       if (selector === '.hi-snapshot-time') return this.className === 'hi-snapshot-time';
       if (selector.includes('close') || selector.includes('history')) return this.className === selector.replace(/^\./, '');
       if (selector.includes('template')) return this.tagName === 'TEMPLATE' && selector.includes(this.className);
@@ -68,14 +69,20 @@ function harness({ supported = true, deferredClose = false, showThrows = false, 
     contains(node) { return node === this || this.children.some(child => child.contains(node)); }
     closest(selector) { return this.matches(selector) ? this : this.parentNode?.closest(selector) || null; }
     cloneNode(deep) { const copy = new Node(this.tagName); copy.className = this.className; copy.textContent = this.textContent; copy.attributes = {...this.attributes}; if (deep) this.children.forEach(child => copy.appendChild(child.cloneNode(true))); return copy; }
-    focus() { document.activeElement = this; this.focused = true; }
+    getClientRects() { return [this.getBoundingClientRect()]; }
+    focus() {
+      const root = this.getRootNode();
+      if (root.host) root.activeElement = this;
+      document.activeElement = root.host || this;
+      this.focused = true;
+    }
     getBoundingClientRect() { return { left: 10, top: 10, right: 300, bottom: 300 }; }
     showModal() { if (showThrows) throw new Error('Native dialog rejected'); this.open = true; this.querySelector('.hi-summary-close')?.focus(); }
     close() { this.open = false; const fire = () => this.dispatchEvent(new Event('close')); if (deferredClose) queuedCloseEvents.push(fire); else fire(); }
   }
   const document = new EventTarget();
   document.body = new Node('body'); document.documentElement = document.body;
-  document.activeElement = document.body;
+  document.activeElement = document.body; document.hasFocus = () => true;
   document.createElement = tag => { const node = new Node(tag); if (tag === 'dialog' && !supported) node.showModal = undefined; return node; };
   document.querySelectorAll = selector => document.body.querySelectorAll(selector);
   document.querySelector = selector => document.body.querySelector(selector);
@@ -85,11 +92,12 @@ function harness({ supported = true, deferredClose = false, showThrows = false, 
     disconnect() { observers.delete(this); }
   }
   function owner(kind = 'summary') {
-    const card = new Node('button-card'); card.shadowRoot = new Node('shadow-root');
-    const button = new Node('ha-card'); button.setAttribute('id', 'card'); card.shadowRoot.appendChild(button);
+    const card = new Node('button-card'); card.shadowRoot = new Node('shadow-root'); card.shadowRoot.host = card;
+    const button = new Node('ha-card'); button.setAttribute('id', 'card'); button.tabIndex = 0; card.shadowRoot.appendChild(button);
     const template = new Node('template'); template.className = `hi-${kind}-${kind === 'summary' ? '' : 'details-'}template`;
     template.setAttribute('data-hi-binding', 'entry-layout-history');
     template.innerHTML = `<p class="hi-snapshot-time"></p><button class="hi-${kind}-close">Close</button><button class="hi-${kind}-history">View history</button>`;
+    if (kind === 'stability') template.innerHTML += '<header class="hi-stability-header"></header><section class="hi-stability-scroll"></section>';
     template.content = new Node('fragment');
     const close = new Node('button'); close.className = 'hi-stability-close';
     template.content.appendChild(close); card.shadowRoot.appendChild(template);
@@ -102,9 +110,9 @@ function harness({ supported = true, deferredClose = false, showThrows = false, 
     const history = routes[title] || (title === 'Stability Score' ? 'sensor.hi_diagnostics' : 'sensor.house_humidity_drift_7d');
     const summary = routes[title] ? new Function(rendererBody(source,title,'hi_summary'))() : {history,title};
     const mountedStates = statesOverride || (missing ? {} : {[history]:{state:'normal'}});
-    card.hass = {connection,states:mountedStates};
-    new Function('document', 'window', 'MutationObserver', 'CustomEvent', 'entity', 'variables', 'states', 'hass', 'setTimeout', 'clearTimeout', body)
-      .call(card, document, window, Observer, DetailEvent, { entity_id: history }, {hi_summary:summary}, mountedStates, card.hass, schedule, id => timers.delete(id));
+    card.hass = {connection,user:{id:'fixture'},states:mountedStates};
+    new Function('document', 'window', 'MutationObserver', 'CustomEvent', 'entity', 'variables', 'states', 'hass', 'setTimeout', 'clearTimeout', 'getComputedStyle', body)
+      .call(card, document, window, Observer, DetailEvent, { entity_id: history }, {hi_summary:summary}, mountedStates, card.hass, schedule, id => timers.delete(id), () => ({visibility:'visible'}));
   }
   return { document, window, owner, invoke, observers, timers, connection,
     dialogs: () => document.querySelectorAll('[data-hi-summary-dialog]'),
@@ -243,7 +251,11 @@ test('new summaries, drift and Stability dispose one another without changing sn
   assert.equal(h.dialogs().length,0);assert.equal(h.document.querySelectorAll('[data-hi-drift-dialog]').length,1);assert.equal(h.observers.size,2);
   h.invoke(stability,source,'Stability Score');
   assert.equal(h.document.querySelectorAll('[data-hi-drift-dialog]').length,0);assert.equal(h.document.querySelectorAll('[data-hi-stability-dialog]').length,1);assert.equal(h.observers.size,2);
-  stability.shadowRoot.replaceChildren();h.flushObservers();assert.equal(h.document.querySelectorAll('[data-hi-stability-dialog]').length,1);
+  stability.shadowRoot.querySelector('template.hi-stability-details-template').innerHTML += 'new evidence';
+  h.flushObservers();
+  assert.doesNotMatch(h.document.querySelector('[data-hi-stability-dialog]').innerHTML, /new evidence/);
+  stability.shadowRoot.replaceChildren();h.flushObservers();
+  assert.equal(h.document.querySelectorAll('[data-hi-stability-dialog]').length,0);
   h.invoke(regular,source);assert.equal(h.document.querySelectorAll('[data-hi-stability-dialog]').length,0);assert.equal(h.dialogs().length,1);assert.equal(h.observers.size,2);
   h.invoke(drift,source,'7 Day Drift');drift.shadowRoot.querySelector('template.hi-drift-details-template').innerHTML+='new evidence';h.flushObservers();assert.equal(h.observers.size,2);assert.equal(h.document.querySelectorAll('[data-hi-drift-dialog]').length,1);
   assert.doesNotMatch(h.document.querySelector('[data-hi-drift-dialog]').innerHTML,/new evidence/);

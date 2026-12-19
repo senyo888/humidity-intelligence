@@ -21,6 +21,19 @@ CONF_ALERT_HANDLING_ENABLED = "alert_handling_enabled"
 DEFAULT_ALERT_HANDLING_ENABLED = True
 CONF_SHOW_TEMPERATURE_CHIPS = "show_temperature_chips"
 DEFAULT_SHOW_TEMPERATURE_CHIPS = False
+CONF_MCP_READ_ONLY = "mcp_read_only"
+CONF_MCP_SHARED = "mcp_shared"
+CONF_HOUSEHOLD = "household_answers"
+CONF_CONNECTIONS = "household_connections"
+CONF_ASSIST_AGENTS = "assist_agents"
+ASSIST_ROOMS = "assist_room_names"
+MCP_ROOMS = "mcp_room_names"
+HOUSEHOLD_ROOMS = "household_room_names"
+ROOM_OPTIONS = (ASSIST_ROOMS, MCP_ROOMS, HOUSEHOLD_ROOMS)
+ANSWER_OPTION_KEYS = frozenset({
+    *ROOM_OPTIONS,
+    CONF_MCP_READ_ONLY, CONF_MCP_SHARED, CONF_HOUSEHOLD, CONF_CONNECTIONS, CONF_ASSIST_AGENTS,
+})
 CONF_SHOW_OUTPUT_ENTITY_DETAILS = "show_output_entity_details"
 DEFAULT_SHOW_OUTPUT_ENTITY_DETAILS = False
 CONF_LEVEL_LABELS = "level_labels"

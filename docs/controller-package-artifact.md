@@ -16,10 +16,21 @@ approval.
 - Package contract: `hi-package-public-v20-conventional-1` for V2.0;
   `hi-package-public-v21-conventional-1` for V2.1.0 through V2.1.2 beta/rc/stable
   and the exact versions `2.1.3-beta.1`, `2.1.3-rc.1` and `2.1.3`.
-  The `2.2.0-beta.1`, `2.2.0-beta.2`, `2.2.0-beta.3`, `2.2.0-beta.4`, `2.2.0-beta.5`, `2.2.0-beta.6` and `2.2.0-rc.1` candidates use `hi-package-public-v22-conventional-1`.
+  The `2.2.0-beta.1`, `2.2.0-beta.2`, `2.2.0-beta.3`, `2.2.0-beta.4`, `2.2.0-beta.5`, `2.2.0-beta.6`, `2.2.0-rc.1` and the final `2.2.0` use `hi-package-public-v22-conventional-1`.
   All include the outdoor observer and shared card renderer. Beta 2 through Beta 4 require the standalone mini-card. Beta 3 and Beta 4 also require the timing receiver.
   RC1 requires the same guidance files as Beta 6, including the mini-card, report receiver, combined rooms and opening response. Builds with report-time support include their receiver. The optional Zigbee2MQTT listener is installed separately on the bridge. External
   consumers must recognize that contract to accept the artifact.
+  The unpublished `2.3.0-beta.1`, `2.3.0-beta.2`, `2.3.0-beta.3`, `2.3.0-beta.4`, `2.3.0-beta.5`, `2.3.0-beta.6`, `2.3.0-beta.7`, `2.3.0-beta.8`, `2.3.0-beta.9`, `2.3.0-beta.10`, `2.3.0-beta.11`, `2.3.0-beta.12`, `2.3.0-beta.13`, `2.3.0-beta.14`, `2.3.0-beta.15`, `2.3.0-beta.16`, `2.3.0-beta.17`, `2.3.0-beta.18`, `2.3.0-beta.19`, `2.3.0-beta.20`, `2.3.0-beta.21`, `2.3.0-beta.22`, `2.3.0-beta.23`, `2.3.0-rc.1`, `2.3.0-rc.2` and `2.3.0` use `hi-package-public-v23-conventional-1`.
+  RC.1 requires the same files as Beta 23.
+  All these candidates require the final V2.2 guidance files plus `mcp.py`, `helpers/answers.py`,
+  `helpers/output_binding.py`, `helpers/score_reading.py` and
+  `ui/stability_dialog.js`. Betas 3 through 23 also require all three dashboard helpers,
+  both household helpers, `household.py` and `household_publications.py`. Consumer support must be verified separately.
+  Betas 5 through 23 also require `assist.py` and `helpers/assist_agents.py` together.
+  Betas 7 through 23 require `helpers/conversation.py`. Earlier candidates reject this file.
+  Betas 14 through 23 require `helpers/environment.py`. Betas 18 through 23 also require
+  `helpers/attention.py` and `helpers/equipment.py`. Earlier candidates reject these additions.
+  The builder rejects signed-in Assist under earlier version labels.
 - Provenance subject: the strict `artifact-manifest.json` produced from the exact
   workflow commit
 
@@ -43,7 +54,10 @@ digests, sizes, executable flags, and the deterministic aggregate package hash.
 
 Repository documentation, tests, scripts, workflows, site content, UI Gallery
 material, ignored/local credentials, runtime data, caches, and private evidence are
-outside the selected tracked component. Before upload, the workflow runs the
+outside the selected tracked component. The separate household companion in
+`tools/household_adapter/` is also excluded, including its integration and
+provisioning code. Sibling runtime paths still require explicit classification.
+Before upload, the workflow runs the
 repository's redacted tracked-file Gitleaks scan as well as the package regression
 contract. Any unclassified runtime-looking path, executable component file, unsafe
 Git object, missing required path, invalid manifest, path collision, forbidden
@@ -83,8 +97,8 @@ and does not remove or rewrite Git history or any published release.
 
 The isolated `tools/stability-scenario/` demo and its tests are repository validation
 material and are excluded from the integration package. Other unclassified runtime-
-looking files under `tools/` still fail closed. The beta.12 component inventory contains 76 files; the artifact manifest is an
-additional packaging file. Derive each later candidate’s inventory from its exact
+looking files under `tools/` still fail closed. Betas 14 and 15 each contain 117 component files, including the required `helpers/environment.py`. Earlier versions reject that file.
+The artifact manifest is an additional packaging file. Derive each later candidate’s inventory from its exact
 commit and artifact manifest rather than reusing this dated count.
 
 <a id="v21-candidate-identity"></a>

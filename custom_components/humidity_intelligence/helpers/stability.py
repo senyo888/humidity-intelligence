@@ -10,6 +10,7 @@ from statistics import median
 from typing import Any, Iterable, Optional
 
 from .air_quality import capture_configured_aq_evidence
+from .score_reading import prepare_reading
 
 
 WINDOW_HOURS = 72
@@ -499,6 +500,20 @@ def publish_stability_score(runtime_data: dict[str, Any], *, observed_at: dateti
     if isinstance(selected, dict):
         payload["aq_selection"] = {**deepcopy(selected.get("selection", {})), "co_warning_active": bool(selected.get("co_warning_active")), "co_evidence_complete": bool(selected.get("co_evidence_complete", True)), "complete": bool(selected.get("complete"))}
         payload["aq_adjustment"] = deepcopy(runtime_data["stability_aq_adjustment"])
+    reading = prepare_reading(payload)
+    if reading is not None:
+        penalties = payload["penalties"]
+        reading["headline"] = _available_message(
+            display_score=current_score,
+            display_classification=payload["score"]["display_classification"],
+            window_score=payload["score"]["window_score"], caps=payload["caps"],
+            coverage_penalty=penalties["coverage_penalty_points"],
+            drift_penalty=penalties["drift_unavailable_penalty_points"],
+            air_quality_evidence_penalty=penalties["air_quality_evidence_penalty_points"],
+            aq_adjustment=payload.get("aq_adjustment"), recorded=True,
+            recorded_notice=reading["warning"],
+        )
+        payload["reading"] = reading
     history = runtime_data.setdefault("stability_score_history", {})
     bucket = bucket_start_for(now)
     cutoff = bucket - timedelta(hours=WINDOW_HOURS) + timedelta(minutes=BUCKET_MINUTES)
@@ -1666,11 +1681,17 @@ def _available_message(
     drift_penalty: float,
     air_quality_evidence_penalty: float,
     aq_adjustment: Optional[dict[str, Any]] = None,
+    recorded: bool = False,
+    recorded_notice: str = "",
 ) -> str:
     message = f"Stability Score {display_score} — {display_classification}."
     details: list[str] = []
     headline_reason = caps.get("headline_cap_reason")
-    if caps.get("score_cap_applied"):
+    if recorded and recorded_notice:
+        details.append(recorded_notice)
+    if recorded and caps.get("cap_condition_active"):
+        details.append(f"Calculated score {window_score:.2f}. The ceiling was {caps['score_cap_ceiling']}.")
+    elif caps.get("score_cap_applied"):
         details.append(
             f"Calculated score {window_score:.2f}; "
             f"capped because {_cap_reason_text(headline_reason)}."
@@ -1686,7 +1707,11 @@ def _available_message(
         )
     if aq_adjustment and aq_adjustment.get("points"):
         details.append(f"Includes a {aq_adjustment['points']:.2f}-point air-quality adjustment (maximum 12 additional points).")
-        details.append("A selected air-quality threshold is currently crossed." if aq_adjustment.get("status") == "crossed" else "The adjustment eases during six hours of observed clear readings; missing readings pause progress.")
+        if aq_adjustment.get("status") == "crossed":
+            details.append("A selected air-quality threshold was crossed at the recorded update."
+                           if recorded else "A selected air-quality threshold is currently crossed.")
+        else:
+            details.append("The adjustment eases during six hours of observed clear readings. Missing readings pause progress.")
     penalties: list[str] = []
     if coverage_penalty:
         penalties.append(f"{coverage_penalty:.2f}-point coverage penalty")
@@ -1698,7 +1723,7 @@ def _available_message(
         )
     if penalties:
         details.append("Includes " + " and ".join(penalties) + ".")
-    if "air_quality_evidence_incomplete" in caps.get(
+    if not recorded and "air_quality_evidence_incomplete" in caps.get(
         "classification_cap_reasons", []
     ):
         details.append(

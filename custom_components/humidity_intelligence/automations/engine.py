@@ -14,6 +14,8 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.helpers.event import async_track_state_change_event, async_track_time_interval
 from homeassistant.util import dt as dt_util
 
+from ..helpers.equipment import selected_outputs as pin_selected_outputs
+from ..helpers.output_binding import output_binding
 from ..helpers.air_quality import AQ_CANONICAL_UNITS, capture_configured_aq_evidence, parse_aq_value
 from ..const import (
     ALERT_THRESHOLD_BOUNDS,
@@ -54,6 +56,7 @@ from ..helpers.reason_presentation import (
 )
 from ..helpers.seasonal import (
     condensation_risk as seasonal_condensation_risk,
+    dew_point,
     humidity_state as seasonal_humidity_state,
     mould_level as seasonal_mould_level,
     resolve_target_profile,
@@ -375,7 +378,8 @@ class HIAutomationEngine:
                 state = self.hass.states.get(entity_id)
                 # last_changed distinguishes a transition away and back. A new
                 # physical sample timestamp alone does not alter control truth.
-                inputs.append((state.last_changed, state.state, state.attributes.get("unit_of_measurement"))
+                inputs.append((state.last_changed, state.state, state.attributes.get("unit_of_measurement"),
+                               state.attributes.get("restored"), state.attributes.get("assumed_state"))
                               if state is not None else None)
         except Exception:
             # Optional evidence cannot interrupt an engine cycle or authorize advice.
@@ -395,12 +399,61 @@ class HIAutomationEngine:
     def guidance_decision_is_current(self) -> bool:
         return self.guidance_decision_status() == "current"
 
+    def _presence_window_deadline(self, status: _GateStatus, house_humidity: Optional[float]) -> float | None:
+        """Check risks skipped by the hold without selecting or operating a lane."""
+        if (status.presentation_variant != "presence_away" or not status.configured_count
+                or status.away_count != status.configured_count or not self.alert_handling_enabled):
+            return None
+        try:
+            if self._pause_active():
+                return None
+            for entity_id in self.presence_gate["entities"]:
+                state = self.hass.states.get(entity_id)
+                if not state or state.attributes.get("restored") or state.attributes.get("assumed_state"):
+                    return None
+            if self._missing_required_telemetry(house_humidity) or self._room_alert_reading_gap():
+                return None
+            configured = self._configured_alert_details()
+            if configured or self._inferred_alert_details(configured):
+                return None
+
+            # A clock boundary changes no entity. Retire advice at the end of
+            # the local window even if the next control evaluation is later.
+            now = dt_util.now()
+            deadline = now.timestamp() + 60 * self.engine_interval_minutes + 30
+            if self.time_gate.get("enabled"):
+                start = _parse_time(self.time_gate.get("start"))
+                end = _parse_time(self.time_gate.get("end"))
+                if not start or not end or not _time_in_window(now.time(), start, end):
+                    return None
+                close = now.replace(hour=end.hour, minute=end.minute, second=end.second, microsecond=end.microsecond)
+                if now.time() > end:  # overnight window, before midnight
+                    close += timedelta(days=1)
+                deadline = min(deadline, close.timestamp())
+                # A skipped or repeated local hour can cross the gate without
+                # reaching the nominal closing time. Wait for a new decision.
+                if datetime.fromtimestamp(deadline, now.tzinfo).utcoffset() != now.utcoffset():
+                    return None
+            return deadline
+        except Exception:
+            # A failure of the optional observation must never alter the control decision.
+            _LOGGER.debug("HI could not verify window advice during a hold", exc_info=True)
+            return None
+
     async def _evaluate(self) -> None:
         """Apply the highest-priority eligible control lane and refresh runtime telemetry."""
         inputs = self._guidance_control_inputs()
         self._cycle_alert_sources = ()
         data = self.hass.data.get(DOMAIN, {}).get(self.entry.entry_id, {})
         previous_reason = data.get("runtime_display_reason")
+        previous_lanes = data.get("humidifier_status")
+        previous = data.pop("completed_control", None)
+        window_comparison_until = None
+        observed_alerts = None
+        selection = ()
+        evaluated_zones = 0
+        evaluated_aq = False
+        started = time.time()
         try:
             try:
                 self._record_stability_aq_truth()
@@ -518,6 +571,8 @@ class HIAutomationEngine:
                             gate_status, action="no_change"
                         ),
                     )
+                if inputs is not None:
+                    window_comparison_until = self._presence_window_deadline(gate_status, house_humidity)
                 return
             if self._pause_active():
                 await self._sync_visual_alert_tasks([])
@@ -548,9 +603,16 @@ class HIAutomationEngine:
 
             # Alert lane is high priority and suppresses all lower lanes.
             alert_active, alert_details = await self._handle_alerts()
+            if self.alert_handling_enabled:
+                observed_alerts = tuple(dict.fromkeys(
+                    d["trigger_type"] for d in alert_details
+                    if isinstance(d, dict) and d.get("trigger_type") in _BUILT_IN_ZONE_ALERT_TRIGGERS
+                ))
             if alert_active:
                 selected_alert = alert_details[0] if alert_details else {}
                 selected_outputs = selected_alert.get("outputs", []) if selected_alert else []
+                if selected_outputs and selected_alert.get("boost_level"):
+                    selection = (selected_alert,)
                 await self._deactivate_non_alert_activity(exclude_zone_outputs=selected_outputs)
                 if selected_outputs and selected_alert.get("boost_level"):
                     await self._set_fan_outputs_level(selected_outputs, selected_alert["boost_level"])
@@ -594,6 +656,7 @@ class HIAutomationEngine:
                 zone2_active, zone2_mode, zone2_detail = await self._handle_zone_by_key("zone2")
                 if zone2_active:
                     await self._set_zone_outputs_auto(exclude=zone2_detail.get("outputs", []) if zone2_detail else [])
+            evaluated_zones = 1 if zone1_active else 2
             zone_outputs_active = zone1_active or zone2_active
 
             # AQ lane only runs when no alert or zone lane is active.
@@ -601,6 +664,7 @@ class HIAutomationEngine:
             aq_details: List[Dict[str, Any]] = []
             if not alert_active and not zone_outputs_active:
                 aq_active, aq_details = await self._handle_aq()
+                evaluated_aq = True
             else:
                 await self._deactivate_aq_activity(set_fan_auto=not zone_outputs_active)
 
@@ -613,12 +677,15 @@ class HIAutomationEngine:
                 runtime_mode = "alert"
                 runtime_display = "ALERT"
             elif zone1_active:
+                selection = (zone1_detail,)
                 runtime_mode = zone1_mode or "cooking"
                 runtime_display = self._zone_display_label("zone1", runtime_mode)
             elif zone2_active:
+                selection = (zone2_detail,)
                 runtime_mode = zone2_mode or "bathroom"
                 runtime_display = self._zone_display_label("zone2", runtime_mode)
             elif aq_active:
+                selection = aq_details
                 runtime_mode = "air_quality"
                 runtime_display = "AIR QUALITY"
             monitoring_reason = _MONITORING_REASON
@@ -653,11 +720,33 @@ class HIAutomationEngine:
             _LOGGER.exception("Unhandled error in HI automation evaluation cycle")
         finally:
             self._refresh_core_entities()
+            # Publish no new authority. Readers can verify which observations belong
+            # to a completed decision, even when two cycles have identical text.
+            reason = data.get("runtime_display_reason")
+            if reason is not None and reason is not previous_reason:
+                lanes = data.get("humidifier_status")
+                data["completed_control"] = {
+                    "reason": reason,
+                    "mode": data.get("runtime_mode"),
+                    "lanes": lanes if lanes is not previous_lanes else None,
+                    "outputs": data.get("humidifier_reconciliation"),
+                    "output_ids": data.get("humidifier_output_ids", ()),
+                    "started": started,
+                    "finished": time.time(),
+                    "expires": time.monotonic() + 60 * self.engine_interval_minutes + 30,
+                    "observed_alerts": observed_alerts,
+                    "selected_outputs": pin_selected_outputs(self.hass, selection, started) if selection else (),
+                    "visual_requested": bool(self._visual_alert_active) if observed_alerts is not None else None,
+                    "evaluated_zones": evaluated_zones,
+                    "evaluated_aq": evaluated_aq,
+                    **({"window_comparison_until": window_comparison_until} if window_comparison_until else {}),
+                }
             if self.guidance_sources:
                 reason = data.get("runtime_display_reason")
                 completed = inputs if reason is not None and reason is not previous_reason else None
                 alerts = self._cycle_alert_sources if completed is not None else ()
-                if completed != self._guidance_evaluated_inputs or alerts != self.guidance_alert_sources:
+                if (completed != self._guidance_evaluated_inputs or alerts != self.guidance_alert_sources
+                        or window_comparison_until or (isinstance(previous, dict) and previous.get("window_comparison_until"))):
                     self._guidance_evaluated_inputs = completed
                     self.guidance_alert_sources = alerts
                     # Identical reason text may generate no HA state-change event.
@@ -1858,6 +1947,7 @@ class HIAutomationEngine:
                 entity_id,
                 self._new_humidifier_output_record(),
             )
+            record["read_binding"] = output_binding(self.hass, entity_id)
             observed, platform_action = self._humidifier_observed_state(entity_id)
             record["generation"] = int(record.get("generation", 0)) + 1
             record["desired_on"] = None
@@ -1956,6 +2046,7 @@ class HIAutomationEngine:
                 entity_id,
                 self._new_humidifier_output_record(),
             )
+            record["read_binding"] = output_binding(self.hass, entity_id)
             observed, platform_action = self._humidifier_observed_state(entity_id)
             record["owners"] = sorted(owners)
             record["configured_owners"] = sorted(all_owners)
@@ -2597,6 +2688,11 @@ class HIAutomationEngine:
             "lanes": public_lanes,
         }
 
+        # Preserve only the in-memory correspondence for HA permission checks.
+        runtime_data["humidifier_output_ids"] = tuple(
+            (eid, self._humidifier_output_records.get(eid, {}).get("read_binding"))
+            for eid in sorted(output_status)
+        )
         public_outputs: Dict[str, Dict[str, Any]] = {}
         for index, entity_id in enumerate(sorted(output_status), start=1):
             public_outputs[f"output_{index}"] = dict(output_status[entity_id])
@@ -2756,7 +2852,7 @@ class HIAutomationEngine:
                 room,
             )
             return False
-        dp = _dew_point(temp, rh)
+        dp = dew_point(temp, rh)
         if dp is None:
             return False
         spread = temp - dp
@@ -2772,7 +2868,7 @@ class HIAutomationEngine:
                 room,
             )
             return False
-        dp = _dew_point(temp, rh)
+        dp = dew_point(temp, rh)
         if dp is None:
             return False
         spread = temp - dp
@@ -2824,7 +2920,7 @@ class HIAutomationEngine:
                     room,
                 )
                 continue
-            dp = _dew_point(temp, rh)
+            dp = dew_point(temp, rh)
             if dp is None:
                 continue
             spread = temp - dp
@@ -2869,7 +2965,7 @@ class HIAutomationEngine:
                     room,
                 )
                 continue
-            dp = _dew_point(temp, rh)
+            dp = dew_point(temp, rh)
             if dp is None:
                 continue
             spread = temp - dp
@@ -4985,7 +5081,7 @@ class HIAutomationEngine:
             temp = _get_float(self.hass, sensors.get("temperature"), sensor_type="temperature")
             if rh is None or temp is None:
                 continue
-            dp = _dew_point(temp, rh)
+            dp = dew_point(temp, rh)
             if dp is None:
                 continue
             spreads.append(temp - dp)
@@ -5000,7 +5096,7 @@ class HIAutomationEngine:
             temp = _get_float(self.hass, sensors.get("temperature"), sensor_type="temperature")
             if rh is None or temp is None:
                 continue
-            dp = _dew_point(temp, rh)
+            dp = dew_point(temp, rh)
             if dp is None:
                 continue
             spread = temp - dp
@@ -5060,16 +5156,6 @@ def _room_map(telemetry: List[Dict[str, Any]]) -> Dict[str, Dict[str, str]]:
             continue
         rooms.setdefault(room, {})[item.get("sensor_type")] = item.get("entity_id")
     return rooms
-
-
-def _dew_point(temp_c: float, rh: float) -> Optional[float]:
-    if rh <= 0:
-        return None
-    import math
-    a = 17.62
-    b = 243.12
-    gamma = (a * temp_c / (b + temp_c)) + math.log(rh / 100.0)
-    return (b * gamma) / (a - gamma)
 
 
 def _parse_time(value) -> Optional[datetime.time]:
