@@ -941,7 +941,7 @@ for(const engine of (process.env.BROWSERS||'chromium,webkit').split(',')){
       await badge.locator('#card').tap();await opened(page);
       const detail=page.locator('dialog[open]');
       assert.match(await detail.textContent(),/Recent score movement/);
-      assert.match(await detail.textContent(),state==='recent_poor'?/Recent score change: \+3 points/:/Recent score change: 0 points/);
+      assert.match(await detail.textContent(),state==='recent_poor'?/rose 3 points overall.*fell 2 points on the last update/:/starting point moved forward.*was unchanged overall/);
       assert.equal(await detail.evaluate(el=>el.scrollWidth>el.clientWidth),false);
       await detail.screenshot({path:path.join(output,`${layout}-${state}-details-${viewportWidth}-offline-fixture.png`)});
       await detail.locator('.hi-stability-help summary').click();

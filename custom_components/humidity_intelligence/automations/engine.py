@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from dataclasses import dataclass
 import logging
+from math import isfinite
 import time
 from datetime import datetime, timedelta
 from typing import Any, Callable, Dict, List, Optional, Tuple
@@ -451,8 +452,10 @@ class HIAutomationEngine:
         window_comparison_until = None
         observed_alerts = None
         selection = ()
-        evaluated_zones = 0
-        evaluated_aq = False
+        # A handler may run only to clean up an inactive lane. Record actual
+        # threshold comparisons independently of which response wins.
+        checked: set[str] = set()
+        aq_co_warning = False
         started = time.time()
         try:
             try:
@@ -646,25 +649,29 @@ class HIAutomationEngine:
 
             # Requested lane order: zone1 -> zone2 -> AQ. Only the selected
             # ventilation lane may write fan outputs in a cycle.
-            zone1_active, zone1_mode, zone1_detail = await self._handle_zone_by_key("zone1")
+            zone1_active, zone1_mode, zone1_detail = await self._handle_zone_by_key("zone1", checked=checked)
             zone2_active = False
             zone2_mode = None
             zone2_detail = None
             if zone1_active:
                 await self._set_zone_outputs_auto(exclude=zone1_detail.get("outputs", []) if zone1_detail else [])
             else:
-                zone2_active, zone2_mode, zone2_detail = await self._handle_zone_by_key("zone2")
+                zone2_active, zone2_mode, zone2_detail = await self._handle_zone_by_key("zone2", checked=checked)
                 if zone2_active:
                     await self._set_zone_outputs_auto(exclude=zone2_detail.get("outputs", []) if zone2_detail else [])
-            evaluated_zones = 1 if zone1_active else 2
             zone_outputs_active = zone1_active or zone2_active
 
             # AQ lane only runs when no alert or zone lane is active.
             aq_active = False
             aq_details: List[Dict[str, Any]] = []
             if not alert_active and not zone_outputs_active:
-                aq_active, aq_details = await self._handle_aq()
-                evaluated_aq = True
+                aq_active, aq_details = await self._handle_aq(checked=checked)
+                # The display deliberately shows only the first trigger per
+                # level. Preserve a concurrent CO warning without raw readings.
+                aq_co_warning = any(
+                    isinstance(fact, _TriggerFact) and fact.code == "co_warning"
+                    for detail in aq_details for fact in detail.get("trigger_facts", ())
+                )
             else:
                 await self._deactivate_aq_activity(set_fan_auto=not zone_outputs_active)
 
@@ -737,8 +744,9 @@ class HIAutomationEngine:
                     "observed_alerts": observed_alerts,
                     "selected_outputs": pin_selected_outputs(self.hass, selection, started) if selection else (),
                     "visual_requested": bool(self._visual_alert_active) if observed_alerts is not None else None,
-                    "evaluated_zones": evaluated_zones,
-                    "evaluated_aq": evaluated_aq,
+                    "evaluated_zones": ("zone1" in checked, "zone2" in checked),
+                    "evaluated_aq": "aq" in checked,
+                    "aq_co_warning": aq_co_warning,
                     **({"window_comparison_until": window_comparison_until} if window_comparison_until else {}),
                 }
             if self.guidance_sources:
@@ -1413,7 +1421,9 @@ class HIAutomationEngine:
             if current is asyncio.current_task():
                 self._visual_alert_tasks.pop(identity, None)
 
-    async def _handle_zone_by_key(self, zone_key: str) -> Tuple[bool, Optional[str], Optional[Dict[str, Any]]]:
+    async def _handle_zone_by_key(
+        self, zone_key: str, *, checked: set[str] | None = None
+    ) -> Tuple[bool, Optional[str], Optional[Dict[str, Any]]]:
         zone = self.zones.get(zone_key, {})
         if not zone.get("enabled"):
             return False, None, None
@@ -1428,6 +1438,8 @@ class HIAutomationEngine:
             triggers,
             zone,
             level,
+            zone_key=zone_key,
+            checked=checked,
         )
         if not run_level:
             return False, None, None
@@ -1452,6 +1464,9 @@ class HIAutomationEngine:
         triggers: List[str],
         zone: Dict[str, Any],
         level: Optional[str],
+        *,
+        zone_key: str = "",
+        checked: set[str] | None = None,
     ) -> Tuple[Optional[str], List[str], Tuple[_TriggerFact, ...]]:
         profile = self._active_target_profile()
         normal_level = _normalize_fan_level(
@@ -1478,6 +1493,8 @@ class HIAutomationEngine:
                 except (TypeError, ValueError):
                     threshold_val = None
                 if room_avg is not None and house_avg is not None and threshold_val is not None:
+                    if checked is not None and isfinite(threshold_val):
+                        checked.add(zone_key)
                     delta = room_avg - house_avg
                     if delta >= threshold_val:
                         selected_level = _max_fan_level(selected_level, normal_level)
@@ -1496,6 +1513,8 @@ class HIAutomationEngine:
             elif trig == "air_quality_bad":
                 iaq = self._level_avg("iaq", level)
                 threshold_val = _to_float(threshold)
+                if checked is not None and iaq is not None and threshold_val is not None and isfinite(threshold_val):
+                    checked.add(zone_key)
                 if iaq is not None and threshold_val is not None and iaq <= threshold_val:
                     selected_level = _max_fan_level(selected_level, normal_level)
                     trigger_details.append(f"IAQ {iaq:.1f} <= threshold {threshold_val:g}")
@@ -1515,6 +1534,8 @@ class HIAutomationEngine:
                     threshold_val = 4.0
                 adjusted_threshold = profile.condensation_risk_spread + (threshold_val - 4.0)
                 adjusted_threshold = max(0.5, min(12.0, adjusted_threshold))
+                if checked is not None and spread is not None and isfinite(threshold_val):
+                    checked.add(zone_key)
                 if spread is not None and spread <= adjusted_threshold:
                     selected_level = _max_fan_level(selected_level, boost_level)
                     trigger_details.append(
@@ -1533,8 +1554,13 @@ class HIAutomationEngine:
                         )
                     )
             elif trig == "mould_risk":
-                risk_level = self._worst_mould_level()
+                observed_level = self._worst_mould_level(missing=None)
+                # Preserve the control fallback without counting it as a reading.
+                risk_level = observed_level if observed_level is not None else 0
                 threshold_val = _to_float(threshold)
+                if (checked is not None and observed_level is not None
+                        and threshold_val is not None and isfinite(threshold_val)):
+                    checked.add(zone_key)
                 if threshold_val is not None and risk_level >= threshold_val:
                     selected_level = _max_fan_level(selected_level, boost_level)
                     trigger_details.append(
@@ -1552,7 +1578,7 @@ class HIAutomationEngine:
                     )
         return selected_level, trigger_details, tuple(trigger_facts)
 
-    async def _handle_aq(self) -> Tuple[bool, List[Dict[str, Any]]]:
+    async def _handle_aq(self, *, checked: set[str] | None = None) -> Tuple[bool, List[Dict[str, Any]]]:
         active = False
         active_details: List[Dict[str, Any]] = []
         configured_levels = set(self.aq.keys())
@@ -1580,7 +1606,7 @@ class HIAutomationEngine:
                 continue
             task = self._aq_tasks.get(level)
             running = bool(task and not task.done())
-            trigger_details, trigger_facts = self._aq_trigger_evaluation(level, cfg)
+            trigger_details, trigger_facts = self._aq_trigger_evaluation(level, cfg, checked=checked)
             triggered = bool(trigger_details)
             previously_triggered = self._aq_trigger_active.get(level, False)
             if triggered:
@@ -1615,6 +1641,8 @@ class HIAutomationEngine:
         self,
         level: str,
         cfg: Dict[str, Any],
+        *,
+        checked: set[str] | None = None,
     ) -> Tuple[List[str], Tuple[_TriggerFact, ...]]:
         details: List[str] = []
         facts: List[_TriggerFact] = []
@@ -1624,6 +1652,7 @@ class HIAutomationEngine:
             return details, tuple(facts)
         for trig in triggers:
             threshold = thresholds.get(trig)
+            val = threshold_val = None
             if trig == "iaq_bad":
                 val = self._level_avg("iaq", level)
                 threshold_val = _to_float(threshold)
@@ -1664,6 +1693,8 @@ class HIAutomationEngine:
                     facts.append(
                         _TriggerFact("co_warning", val, threshold_val, "ppm", "at_or_above")
                     )
+            if checked is not None and val is not None and threshold_val is not None and isfinite(threshold_val):
+                checked.add("aq")
         return details, tuple(facts)
 
     def _aq_trigger_details(self, level: str, cfg: Dict[str, Any]) -> List[str]:
@@ -5087,10 +5118,10 @@ class HIAutomationEngine:
             spreads.append(temp - dp)
         return min(spreads) if spreads else None
 
-    def _worst_mould_level(self) -> int:
+    def _worst_mould_level(self, *, missing: Optional[int] = 0) -> Optional[int]:
         rooms = _room_map(self.telemetry)
         profile = self._active_target_profile()
-        level = 0
+        level = None
         for room, sensors in rooms.items():
             rh = _get_float(self.hass, sensors.get("humidity"), sensor_type="humidity")
             temp = _get_float(self.hass, sensors.get("temperature"), sensor_type="temperature")
@@ -5101,8 +5132,8 @@ class HIAutomationEngine:
                 continue
             spread = temp - dp
             risk = seasonal_mould_level(rh, spread, profile)
-            level = max(level, risk)
-        return level
+            level = max(level or 0, risk)
+        return missing if level is None else level
 
     def _active_target_profile(self):
         return resolve_target_profile(self._effective_config())

@@ -21,6 +21,23 @@ function expression(source, entity, key) {
 }
 for (const file of files) {
   const source = fs.readFileSync(path.join(root, file), 'utf8');
+  test(`${file}: AQ emphasis follows the decision even with an active floor helper`, () => {
+    const card = source.split('name: AQ\n')[1].split('- type: custom:button-card')[0];
+    const styles = [...card.matchAll(/\[\[\[([\s\S]*?)\]\]\]/g)]
+      .filter(([, body]) => body.includes('const active =') && body.includes('const red ='))
+      .map(([, body]) => new Function('entity', 'states', 'variables', body));
+    assert.equal(styles.length, 5);
+    const render = (state, on, co = false) => styles.map(fn => fn({state}, {
+      'input_boolean.air_aq_upstairs_active': {state: on ? 'on' : 'off'},
+      'input_boolean.air_aq_downstairs_active': {state: on ? 'on' : 'off'},
+    }, {hi_co_active: co}));
+    const idle = render('normal', false);
+    assert.deepEqual(render('normal', true), idle);
+    assert.deepEqual(render('cooking', true), idle);
+    assert.deepEqual(render('air_quality', false), render('air_quality', true));
+    assert.notDeepEqual(render('air_quality', false), idle);
+    assert.deepEqual(render('air_quality', true, true), render('co_emergency', false));
+  });
   for (const kind of ['condensation', 'mould']) {
     test(`${file}: ${kind} reads live severity independently of the room label`, () => {
       const room = 'sensor.worst_room_' + kind;

@@ -43,6 +43,7 @@ def readings(temp, rh, unit="°C"):
     (20, "degC", 74.7, "Risk", "Risk"),
     (21, "celsius", 75.1, "Risk", "Danger"),
     (20, "C", 85.1, "Danger", "Danger"),
+    ("20.", "°C", "90.", "Danger", "Danger"),
     (68, "fahrenheit", 100, "Danger", "Danger"),
 ])
 def test_published_bands_match_decision_inputs_and_snapshot(modules, temp, unit, rh, condensation, mould):

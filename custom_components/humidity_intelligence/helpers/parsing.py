@@ -109,7 +109,7 @@ def risk_reading(state: Any, kind: str) -> Optional[float]:
             or attrs.get("device_class") not in (None, kind)):
         return None
     raw = str(state.state).strip()
-    if not _NUMBER_RE.fullmatch(raw):
+    if not re.fullmatch(r"[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?", raw):
         return None
     value = float(raw)
     if not math.isfinite(value):

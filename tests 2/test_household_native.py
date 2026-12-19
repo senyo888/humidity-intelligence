@@ -369,6 +369,13 @@ class Household(HouseholdFixture):
                 assert "air quality" in answer["answer"] and "rain" in answer["answer"]
             self.assert_private(answer)
 
+    async def test_hot_outdoor_hold_preserves_saturation_caution(self):
+        published = self.publish_house([(27, 24)], (35, 92))
+        self.assertIn("saturation_note", published["rooms"][0])
+        answer = self.host.ask(self.shared, question=QUESTIONS[TOPIC])
+        assert answer.reason == "hot"
+        assert "condensation risk" in answer.answer
+
     async def test_window_coverage_is_independent_of_reading_quality(self):
         def answer():
             data = asdict(self.host.ask(self.shared, question=QUESTIONS[TOPIC]))
@@ -813,8 +820,8 @@ class Household(HouseholdFixture):
         guide = (await self.call(DASHBOARD, selected="humidifier", question="Why now?")).data
         assert "no mapped output" in guide["answer"]
         assert guide["evidence"]["lanes"]["level2"]["demand"] == "not_established"
-        # The original MCP tool retains its existing schema.
-        assert (await self.call(HUMIDIFY)).data["lanes"]["level2"]["demand"] == "inactive"
+        # The direct tool and the dashboard use the same demand evidence.
+        assert (await self.call(HUMIDIFY)).data["lanes"]["level2"]["demand"] == "not_established"
 
     async def test_household_clearance_vs_selected(self):
         self.decide(
@@ -951,16 +958,18 @@ class Household(HouseholdFixture):
         work = asyncio.create_task(self.host.async_serve(self.server, hr, hw, local_only=True))
 
         async def send(obj):
-            cw.write(json.dumps(obj).encode() + b"\n")
+            cw.write(json.dumps(obj, ensure_ascii=False).encode() + b"\n")
             await cw.drain()
             return json.loads(await asyncio.wait_for(cr.readline(), 2))
 
         try:
             assert await send({"list": True}) == {"version": 1, **asdict(DENIED)}
+            assert await send({"list": 1}) == {"version": 1, **asdict(DENIED)}
             await self.configure(choices=list(self.host.connections()))
             assert set((await send({"list": True}))["tools"]) == set(native.TOOLS)
             for text in (
                 *QUESTIONS.values(),
+                "What’s the Stability Score?",
                 "What does the Close button mean?",
                 "Why is the logo red now?",
             ):
@@ -969,6 +978,10 @@ class Household(HouseholdFixture):
                     **asdict(self.host.ask(self.person, question=text)),
                 }
             for bad in (
+                {"list": 1},
+                {"list": 1.0},
+                {"list": False},
+                {"list": True, "question": "Why now?"},
                 {"tool": CONTROL, "user_id": "owner"},
                 {"tool": CONTROL, "question": "change settings"},
                 {"entity_id": "sensor.example"},
@@ -982,6 +995,24 @@ class Household(HouseholdFixture):
         finally:
             work.cancel()
             await asyncio.gather(work, return_exceptions=True)
+
+    async def test_discovery_rejects_non_utf8_and_duplicate_fields_without_a_reply(self):
+        for raw in ('{"list":true}\n'.encode("utf-16-be"), b'{"list":false,"list":true}\n'):
+            hr, hw, cr, cw = await self.link(2)
+            work = asyncio.create_task(self.host.async_serve(self.server, hr, hw, local_only=True))
+            try:
+                cw.write(b'{"list":true}\n')
+                await cw.drain()
+                assert json.loads(await asyncio.wait_for(cr.readline(), 2)) == {"version": 1, **asdict(DENIED)}
+                await self.configure(choices=list(self.host.connections()))
+                cw.write(raw)
+                await cw.drain()
+                assert await asyncio.wait_for(cr.read(1), 2) == b""
+                await asyncio.wait_for(work, 2)
+                assert cr.at_eof() and self.host.discover(self.shared)
+            finally:
+                work.cancel()
+                await asyncio.gather(work, return_exceptions=True)
 
     async def test_expected_live_topic_despite_prefix_suffix_or_layout(self):
         for route in (self.shared, self.person):

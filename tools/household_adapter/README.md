@@ -78,7 +78,9 @@ does not connect to an existing HA installation.
 With this folder on the Python import path, open a session at device startup.
 Keep it open during approval. In a dedicated local voice client, call the
 following only when ready to speak. The client requires Python 3.14 and the
-standard library. Supply a synchronous local output function.
+standard library. Supply a synchronous local output function. The example
+assumes you transferred `device-1/` to the endpoint's home directory.
+Use the actual path to that endpoint's `device-N/` folder.
 
 ```python
 from pathlib import Path
@@ -86,7 +88,7 @@ from client import Device
 
 
 async def connect_device():
-    return await Device.connect(Path.home() / ".hi-panel", "127.0.0.1", 18766)
+    return await Device.connect(Path.home() / "device-1", "127.0.0.1", 18766)
 
 
 async def answer(device, say_now):
@@ -106,7 +108,8 @@ Run one turn at a time. Cancel and await an active display before changing
 views. The client raises `DeviceBusy` on overlap. When a display is cancelled, the client clears it immediately and discards
 the single outstanding reply within its original deadline. Wait for cancellation
 to finish before starting the next turn. A healthy connection can then answer a
-fresh question. Loss, timeout, repeated interruption or an invalid response can
+fresh question. Dismissing a denial during approval keeps the connection
+open and the device unapproved. Loss, timeout, repeated interruption or an invalid response can
 close the session. Cancelling a direct read still closes it. Clear all output on
 disconnect. Reconnect and approve the new connection before asking again.
 Call `await device.close()` at shutdown. The client never automatically reconnects

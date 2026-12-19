@@ -2897,8 +2897,8 @@ async def _run_card_assertions(register_mod) -> None:
         assert "if (mode === 'telemetry_unavailable') return '1px solid rgba(245,158,11" in card
         assert "const borderModeKnown =" in card
         assert "if (!borderModeKnown) return '1px solid rgba(148,163,184,0.55)';" in card
-        assert card.index("if (!borderModeKnown) return '1px solid rgba(148,163,184,0.55)';") < card.index("if (red) return '1px solid rgba(239,68,68,0.85)'")
-        assert card.index("if (mode === 'telemetry_unavailable') return '1px solid rgba(245,158,11") < card.index("if (red) return '1px solid rgba(239,68,68,0.85)'")
+        assert card.index("if (red) return '1px solid rgba(239,68,68,0.85)'") < card.index("if (!borderModeKnown) return '1px solid rgba(148,163,184,0.55)';")
+        assert card.index("if (red) return '1px solid rgba(239,68,68,0.85)'") < card.index("if (mode === 'telemetry_unavailable') return '1px solid rgba(245,158,11")
         assert "sensor.hi_level2_avg_temperature" in card
         assert "sensor.hi_level1_avg_temperature" in card
         assert card.index("Loft AVG") < card.index("Ground Floor AVG")
@@ -3620,8 +3620,8 @@ def test_public_v2_gallery_cards_preserve_air_control_mode_truth():
         assert "if (mode === 'telemetry_unavailable') return '1px solid rgba(245,158,11" in source
         assert "const borderModeKnown =" in source
         assert "if (!borderModeKnown) return '1px solid rgba(148,163,184,0.55)';" in source
-        assert source.index("if (!borderModeKnown) return '1px solid rgba(148,163,184,0.55)';") < source.index("if (red) return '1px solid rgba(239,68,68,0.85)'")
-        assert source.index("if (mode === 'telemetry_unavailable') return '1px solid rgba(245,158,11") < source.index("if (red) return '1px solid rgba(239,68,68,0.85)'")
+        assert source.index("if (red) return '1px solid rgba(239,68,68,0.85)'") < source.index("if (!borderModeKnown) return '1px solid rgba(148,163,184,0.55)';")
+        assert source.index("if (red) return '1px solid rgba(239,68,68,0.85)'") < source.index("if (mode === 'telemetry_unavailable') return '1px solid rgba(245,158,11")
 
 
 def test_startup_ui_refresh_contract_is_wired():

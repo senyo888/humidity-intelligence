@@ -125,6 +125,32 @@ class Assist(AssistFixture):
                     "facts"
                 ]["display_score"] == 43
 
+    async def test_duplicate_latest_answer_update_cannot_reload_control(self):
+        hi = fixtures.hi
+        saved = dict(self.entry.options)
+        saved[hi.CONF_ASSIST_AGENTS] = []
+        entered, finish = asyncio.Event(), asyncio.Event()
+
+        async def pending(*args):
+            entered.set()
+            await finish.wait()
+
+        with (patch.object(hi, "_async_configure_household", side_effect=pending) as configure,
+              patch.object(self.hass.config_entries, "async_reload", AsyncMock()) as reload):
+            self.hass.config_entries.async_update_entry(self.entry, options=saved)
+            first = asyncio.create_task(hi._async_options_updated(self.hass, self.entry))
+            try:
+                await asyncio.wait_for(entered.wait(), 3)
+                await asyncio.wait_for(hi._async_options_updated(self.hass, self.entry), 3)
+                reload.assert_not_awaited()
+                configure.assert_awaited_once()
+            finally:
+                finish.set()
+                await first
+            self.hass.config_entries.async_update_entry(self.entry, options={**saved, "alert_only_mode": True})
+            await hi._async_options_updated(self.hass, self.entry)
+            reload.assert_awaited_once()
+
     async def test_progress_rewording_and_transition_to_first_score(self):
         self.score([40])
         p = self.runtime["stability_published"]
@@ -141,7 +167,7 @@ class Assist(AssistFixture):
             assert "display_score" not in data["facts"] and data["delivery"] == "explain"
             draft = "There’s no score right now, with 15 out of 303 valid samples so far."
             assert await assist.async_render_answer(answer, AsyncMock(return_value=draft)) == draft
-            for bad in ("The score is 15.", "So far, 16 of 303 samples.", "303 out of 15 samples."):
+            for bad in ("Stability Score: 15. HI needs 303 valid samples.", "The score is 15.", "So far, 16 of 303 samples.", "303 out of 15 samples."):
                 assert await assist.async_render_answer(answer, AsyncMock(return_value=bad)) == data["answer"]
         async with self.turn(self.second, "Why is my Stability Score red?") as chat:
             colour = await self.call(home.DASHBOARD, instance=chat.llm_api)
@@ -846,6 +872,10 @@ class Assist(AssistFixture):
             assert "filter" not in str(shared) and "refill" not in str(shared)
             native = (await self.call(home.DASHBOARD, question=q)).data
             assert native["evidence"]["reports"] == {"refill": 1, "replace_filter": 1}
+        counted = await self.question(self.first, home.MONITOR, "How many outputs are reporting?")
+        for notice in ("Filter replacement suggested", "Refill suggested"):
+            self.assertIn(notice, counted["required"])
+            self.assertIn(notice, counted["answer"])
         m["attention"][0]["code"] = "safety_conflict"
         m["attention"][1]["code"] = "clean"
         publish()
@@ -1028,6 +1058,12 @@ class Assist(AssistFixture):
         notice = reply.facts["notice"]
         result = llm.ToolResult(data=dict(status=reply.status, reason=reply.reason, answer=reply.answer,
                                           facts=reply.facts, required=notice, delivery=assist.delivery(reply)))
+        async def mutating_writer(payload):
+            payload["facts"]["report_counts"]["mapped"] = 5
+            return "All 5 mapped outputs are reporting. " + notice
+
+        assert await assist.async_render_answer(result, mutating_writer) == reply.answer
+        assert result.data["facts"]["report_counts"]["mapped"] == 4
         for text in ("All 4 mapped outputs are reporting.", "HI has readings for 4 of 4 outputs."):
             draft = text + " " + notice
             assert await assist.async_render_answer(result, AsyncMock(return_value=draft)) == draft
@@ -1329,8 +1365,10 @@ class Assist(AssistFixture):
         cid = await self.start_pair(self.first)
         cold = await self.question(self.first, home.TOPIC, "The cold one", conversation_id=cid)
         assert "too cold" in cold["answer"]
-        other = await self.question(self.first, home.TOPIC, "What about the other one?", conversation_id=cid)
-        assert "too cold" not in other["answer"] and "rain" in other["answer"]
+        async with self.turn(self.first, "What about the other one?", conversation_id=cid) as turn:
+            for _ in range(2):
+                other = (await self.call(home.TOPIC, instance=turn.llm_api)).data
+                assert "too cold" not in other["answer"] and "rain" in other["answer"]
         back = await self.question(self.first, home.TOPIC, "The other room", conversation_id=cid)
         assert "too cold" in back["answer"]
         fresh = await self.question(self.second, home.TOPIC, "The other one")

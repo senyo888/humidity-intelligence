@@ -105,10 +105,10 @@ def test_rendered_stamp_matches_backend_target_and_is_entry_scoped(monkeypatch):
         stamp = json.loads(raw)
         assert stamp == {
             "schema": 1, "entry": metadata["entry"], "layout": layout,
-            "revision": 71, "generator": 1,
+            "revision": 72, "generator": 1,
         }
         assert metadata["layouts"][layout] == {
-            "revision": 71, "generator": 1, "supersedes": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70],
+            "revision": 72, "generator": 1, "supersedes": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71],
         }
         assert STAMP not in cards[layout]
     module = sys.modules[f"{PKG}.ui.revision"]
@@ -126,7 +126,7 @@ def test_optional_guidance_export_failure_keeps_binding_and_permanently_withhold
         stamp = json.loads(failed[layout].split("[[[ return ", 1)[1].split("; ]]]", 1)[0])
         assert stamp["entry"] == binding == recovered["ui_revision"]["entry"]
         assert stamp["revision"] is None
-        assert recovered["ui_revision"]["layouts"][layout]["revision"] == 71
+        assert recovered["ui_revision"]["layouts"][layout]["revision"] == 72
 
 
 def test_failed_layout_does_not_retain_old_target(monkeypatch):
@@ -256,31 +256,56 @@ def test_current_air_missing_context_does_not_advertise_a_complete_layout(monkey
         assert "sensor.active_alert_context" in runtime["unresolved_placeholders_by_card"][layout]
 
 
-@pytest.mark.parametrize("condition", ["absent", "foreign", "disabled", "owned"])
+@pytest.mark.parametrize("condition", [
+    "absent", "foreign", "disabled", "owned", "disabled_during_read", "renamed_during_read",
+])
 def test_required_alert_context_checks_final_registry_even_with_an_earlier_id(monkeypatch, condition):
     _, register = _load_target_modules()
     entry = SimpleNamespace(entry_id=ENTRY_ID, data={}, options={})
     hass = _FakeHass(entry, {})
+    tablet_read = False
+
+    async def read_template(func, *args):
+        nonlocal tablet_read
+        if getattr(getattr(func, "__self__", None), "stem", None) == "v2_tablet":
+            # A registry change on the second read must also invalidate Mobile.
+            await asyncio.sleep(0)
+            tablet_read = True
+        return func(*args)
 
     class Registry(_FakeRegistry):
+        def async_get_entity_id(self, domain, integration, unique_id):
+            if (tablet_read and condition == "renamed_during_read"
+                    and unique_id.endswith("_active_alert_context")):
+                return "sensor.renamed_context"
+            return super().async_get_entity_id(domain, integration, unique_id)
+
         def async_get(self, entity_id):
             if entity_id.endswith("_active_alert_context"):
                 if condition == "absent":
                     return None
+                disabled = condition == "disabled" or (tablet_read and condition == "disabled_during_read")
                 return SimpleNamespace(
                     config_entry_id="different" if condition == "foreign" else ENTRY_ID,
-                    disabled_by="user" if condition == "disabled" else None,
+                    disabled_by="user" if disabled else None,
                 )
             return SimpleNamespace(config_entry_id=ENTRY_ID, disabled_by=None)
 
+    monkeypatch.setattr(hass, "async_add_executor_job", read_template)
     monkeypatch.setattr(register.er, "async_get", lambda _: Registry())
     mapping = asyncio.run(register.async_build_entity_mapping(hass, ENTRY_ID))
     assert mapping["sensor.active_alert_context"]
+    assert hass.states.get(mapping["sensor.active_alert_context"]) is None
     cards = asyncio.run(register.async_register_cards(hass, ENTRY_ID, mapping))
+    assert tablet_read
     runtime = hass.data[register.DOMAIN][ENTRY_ID]
     for layout in ("v2_mobile", "v2_tablet"):
         assert "Current Air Control" in cards[layout]
         assert (layout in runtime["ui_revision"]["layouts"]) == (condition == "owned")
+        footer = next(node["variables"]["hi_ui_stamp"] for node in card_nodes(yaml.safe_load(cards[layout]))
+                      if "hi_ui_stamp" in (node.get("variables") or {}))
+        stamp = json.loads(re.search(r"JSON\.parse\('([^']+)'\)", footer).group(1))
+        assert stamp["revision"] == runtime["ui_revision"]["layouts"].get(layout, {}).get("revision")
         missing = runtime["unresolved_placeholders_by_card"].get(layout, [])
         assert ("sensor.active_alert_context" in missing) == (condition != "owned")
 

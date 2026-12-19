@@ -191,6 +191,74 @@ class NativeFixture(unittest.IsolatedAsyncioTestCase):
 
 
 class NativeAnswers(NativeFixture):
+    async def test_no_outputs_did_not_establish_humidifier_demand(self):
+        self.lanes["lanes"]["level1"].update(
+            demand="inactive", environmental_state="inactive", reconciliation="degraded",
+            failure_category="no_outputs", output_count=0,
+        )
+        self.output["configured_owners"] = ["level2"]
+        self.lanes["lanes"]["level2"]["reconciliation"] = "matched_off"
+        self.set("air_control_reason", "Example", display_reason=self.reason, humidifier_status=self.lanes)
+        result = (await self.call(HUMIDITY)).data
+        self.assertEqual(result["lanes"]["level1"]["demand"], "not_established")
+        self.assertEqual(result["lanes"]["level2"]["demand"], "inactive")
+        self.output["configured_owners"].append("level1")
+        self.lanes["lanes"]["level1"]["output_count"] = 1
+        self.set("air_control_reason", "Example", display_reason=self.reason, humidifier_status=self.lanes)
+        self.assertTrue((await self.call(HUMIDITY)).error)
+
+    async def test_completed_aq_preserves_co_beyond_the_first_display_trigger(self):
+        engine_type = import_module(PACKAGE + ".automations.engine").HIAutomationEngine
+        telemetry = []
+        for kind, value, unit in (("humidity", 50, "%"), ("voc", 420, "ppb"),
+                                  ("pm25", 50, "µg/m³"), ("co", 12, "ppm")):
+            eid = "sensor.example_" + kind
+            telemetry.append(dict(entity_id=eid, sensor_type=kind, level="level1", room="Study"))
+            self.hass.states.async_set(eid, str(value), {"unit_of_measurement": unit})
+        lane = dict(enabled=True, outputs=["fan.example"], triggers=["voc_bad", "co_warning"],
+                    thresholds={"voc_bad": 300, "pm25_high": 35, "co_warning": 10})
+        self.hass.config_entries.async_update_entry(self.entry, data={"telemetry": telemetry, "aq": {"level1": lane}})
+        engine = self.runtime["automation_engine"] = engine_type(self.hass, self.entry)
+
+        async def evaluate():
+            with (patch.object(engine, "_start_aq", new_callable=AsyncMock),
+                  patch.object(type(self.hass.services), "async_call", new_callable=AsyncMock)):
+                await engine._evaluate()
+            decision = self.runtime["completed_control"]
+            self.assertEqual(decision["mode"], "air_quality")
+            self.set("air_control_mode", decision["mode"])
+            self.set("air_control_reason", "Example", display_reason=decision["reason"])
+
+        for order in (["voc_bad", "co_warning"], ["pm25_high", "co_warning"], ["co_warning", "voc_bad"]):
+            with self.subTest(order=order):
+                lane["triggers"] = order
+                await evaluate()
+                with patch.object(type(self.hass.services), "async_call", new_callable=AsyncMock) as calls:
+                    direct = (await self.call(CONTROL)).data
+                    self.assertIn("co_warning", direct["panel"]["triggers"])
+                    self.assertIn(order[0], direct["panel"]["triggers"])
+                    self.assertEqual(direct["current_alarm"], "not_assessed")
+                    for q in ("Why is the fan on?", "Is air quality control active?",
+                              "What can the selected equipment do?", "Is the CO alert active?"):
+                        answer = (await self.call(DASHBOARD, question=q)).data
+                        self.assertIn("carbon monoxide warning", answer["answer"].lower(), q)
+                        self.assertIn("alarm", answer["answer"].lower(), q)
+                        self.assertIn("clearance", answer["answer"].lower(), q)
+                        self.assertNotIn("fan.example", str(answer))
+                    calls.assert_not_awaited()
+        # A conflicting flag cannot erase a published warning. Older
+        # decisions without a separate flag retain the display evidence.
+        decision = self.runtime["completed_control"]
+        decision["aq_co_warning"] = False
+        self.assertTrue((await self.call(CONTROL)).error)
+        del decision["aq_co_warning"]
+        self.assertIn("co_warning", (await self.call(CONTROL)).data["panel"]["triggers"])
+        self.hass.states.async_set("sensor.example_co", "2", {"unit_of_measurement": "ppm"})
+        await evaluate()
+        self.assertEqual((await self.call(CONTROL)).data["panel"]["triggers"], ["voc_bad"])
+        self.runtime["completed_control"]["aq_co_warning"] = "yes"
+        self.assertTrue((await self.call(CONTROL)).error)
+
     async def test_five_bounded_reads_and_no_side_effects(self):
         instance = await self.instance()
         self.assertEqual({t.name for t in instance.tools}, (set(api.QUESTIONS) | {DASHBOARD}))

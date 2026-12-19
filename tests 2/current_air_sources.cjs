@@ -47,6 +47,15 @@ for (const panel of panels) {
   assert.ok(co);
   data[co] = source('co', 'on');
   assert.match(read()[0], /CO EMERGENCY/);
+  for (const modeValue of ['unavailable', 'unknown', 'telemetry_unavailable']) {
+    data[mode].state = modeValue;
+    assert.match(read()[0], /CO EMERGENCY/);
+    assert.match(read()[1], /239,68,68/);
+    data[co].state = 'off';
+    assert.match(read()[1], modeValue === 'telemetry_unavailable' ? /245,158,11/ : /148,163,184/);
+    data[co].state = 'on';
+  }
+  data[mode].state = 'normal';
   data[co].attributes.hi_air_source.entry = 'foreign';
   assert.doesNotMatch(read()[0], /CO EMERGENCY/);
   delete data[co];

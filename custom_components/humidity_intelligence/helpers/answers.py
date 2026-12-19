@@ -133,19 +133,30 @@ def _control(rows, binding, now, runtime):
     zone = zone or variant
     observed = decision.get("observed_alerts")
     _require(observed is None or (type(observed) is tuple and all(k in _MODES["alert"][1] for k in observed)))
-    checked = decision.get("evaluated_zones", 0)
-    _require(type(checked) is int and 0 <= checked <= 2)
+    checked = decision.get("evaluated_zones", (False, False))
+    if type(checked) is int:  # Earlier completed decisions stored a prefix count.
+        _require(0 <= checked <= 2)
+        checked = (checked >= 1, checked >= 2)
+    _require(type(checked) is tuple and len(checked) == 2 and all(type(v) is bool for v in checked))
     allowed = {"zone": {"humidity_delta", "condensation_risk", "mould_risk", "iaq_bad"},
                "air_quality": {"pm25_high", "co2_high", "co_warning", "iaq_bad", "voc_bad"}}
     triggers = sorted({line["code"].partition(".")[2] for line in lines
                        if line["role"] == "why" and line["truth"] == "observed"
                        and line["code"].startswith(family + ".")
                        and line["code"].partition(".")[2] in allowed.get(family, ())})
+    # Older decisions only carry display lines. A separate warning must
+    # belong to this same completed, trigger-driven AQ decision.
+    co_warning = decision.get("aq_co_warning", "co_warning" in triggers)
+    _require(type(co_warning) is bool and (co_warning or "co_warning" not in triggers))
+    if co_warning:
+        _require(mode == "air_quality" and why == "trigger_active")
+        if "co_warning" not in triggers:
+            triggers = sorted([*triggers, "co_warning"])
     panel = {
         "triggers": triggers,
         "selected_zone": zone,
         "zone_checks": [
-            "selected" if n == zone else "not_selected" if n <= checked else "not_assessed" for n in (1, 2)
+            "selected" if n == zone else "not_selected" if checked[n - 1] else "not_assessed" for n in (1, 2)
         ],
         "air_quality": "selected" if mode == "air_quality" else
                        "not_selected" if decision.get("evaluated_aq") is True else "not_assessed",
@@ -179,7 +190,10 @@ def _humidification(rows, binding, now, runtime):
                         reconciliation=_code(item["reconciliation"], _RECONCILIATION | {"inactive_shared_output"}))
               for key, item in lanes.items()}
     for key, lane in demand.items():
-        if (cycle["reason"]["family"] in {"telemetry", "manual", "gate", "disabled", "pause", "co_emergency", "alert"}
+        if lanes[key].get("failure_category") == "no_outputs":
+            _require(lanes[key]["output_count"] == 0)
+            lane["demand"] = "not_established"
+        elif (cycle["reason"]["family"] in {"telemetry", "manual", "gate", "disabled", "pause", "co_emergency", "alert"}
                 or lanes[key]["environmental_state"] == "unknown"):
             lane["demand"] = "not_established"
     outputs = []

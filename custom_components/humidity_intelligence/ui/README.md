@@ -1,8 +1,8 @@
 # Humidity Intelligence V2 UI
 
-The unpublished v2.3.0 build keeps RC.2’s **revision 71** for
-Mobile and Tablet with stamp schema 1 and generator contract 1. Replace
-older layouts and any saved card that references a renamed Output Status
+The unpublished v2.3.0 build advances both layouts to **revision 72** for
+Mobile and Tablet with stamp schema 1 and generator contract 1. Run `humidity_intelligence.refresh_ui` before exporting. Replace
+older layouts, including RC.2 revision 71, and any saved card that references a renamed Output Status
 entity ID. See [upgrade and rollback](../../../docs/releases/v2.3.0.md).
 
 V2.2.0 retains the final RC1 exports. It uses Mobile and Tablet revision **66**, with stamp schema

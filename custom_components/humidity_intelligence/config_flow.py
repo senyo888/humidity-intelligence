@@ -1831,6 +1831,7 @@ class HumidityIntelligenceOptionsFlow(VentilationGuidanceEditor, VocIndexEditor,
         self._initial_options = dict(entry.options or {})
         self._options = deepcopy(self._initial_options)
         self._submitted_access = set()
+        self._legacy_trends = None
         self._pending_telemetry_index: Optional[int] = None
         self._pending_zone_key: Optional[str] = None
         self._pending_humidifier_level: Optional[str] = None
@@ -1893,6 +1894,21 @@ class HumidityIntelligenceOptionsFlow(VentilationGuidanceEditor, VocIndexEditor,
         })
         return self.async_show_form(step_id="options_cancel_confirm", data_schema=schema)
 
+    def _remember_legacy_trends(self):
+        """Pin pre-edit associations separately from the proposal inferred by the form."""
+        slope = self._section("slope", {})
+        if (self._legacy_trends is not None or slope.get("mode") != SLOPE_MODE_PROVIDED
+                or "bindings" in slope):
+            return
+        items = self._section("telemetry", [])
+        sources = _sanitize_entity_ids(slope.get("source_entities")) or [
+            item["entity_id"] for item in items
+            if item.get("sensor_type") == "temperature" and item.get("entity_id")
+        ]
+        self._legacy_trends = bindings_for_save(
+            self.hass, sources, _sanitize_entity_ids(slope.get("provided_sensors")), items
+        )
+
     def _sync_slope_after_telemetry_add(self, telemetry_entry: Dict[str, Any]) -> None:
         """Keep slope source associations in sync when adding temperature telemetry."""
         if telemetry_entry.get("sensor_type") != "temperature":
@@ -1910,6 +1926,10 @@ class HumidityIntelligenceOptionsFlow(VentilationGuidanceEditor, VocIndexEditor,
             return
 
         source_entities = _sanitize_entity_ids(slope.get("source_entities", []))
+        if not source_entities and mode == SLOPE_MODE_PROVIDED:
+            # An omitted source list means all temperature inputs, including
+            # the new one. Keep that meaning rather than pinning just this ID.
+            return
         if entity_id in source_entities:
             return
 
@@ -1936,7 +1956,8 @@ class HumidityIntelligenceOptionsFlow(VentilationGuidanceEditor, VocIndexEditor,
             ]
             providers = _sanitize_entity_ids(slope.get("provided_sensors"))
             if removed_entity_id in sources or removed_entity_id in providers:
-                slope["bindings"] = bindings_for_save(self.hass, sources, providers, original)
+                self._remember_legacy_trends()
+                slope["bindings"] = dict(self._legacy_trends)
         source_entities = [
             entity_id
             for entity_id in _sanitize_entity_ids(slope.get("source_entities", []))
@@ -2466,6 +2487,8 @@ class HumidityIntelligenceOptionsFlow(VentilationGuidanceEditor, VocIndexEditor,
                     "level": user_input.get("level", LEVELS[0]["value"]),
                     "room": area_name,
                 }
+                if entry["sensor_type"] == "temperature":
+                    self._remember_legacy_trends()
                 telemetry.append(entry)
                 self._options["telemetry"] = telemetry
                 self._sync_slope_after_telemetry_add(entry)
@@ -2606,6 +2629,8 @@ class HumidityIntelligenceOptionsFlow(VentilationGuidanceEditor, VocIndexEditor,
                     user_input.get("room", current.get("room", "")),
                     saved_entity_id,
                 )
+                if "temperature" in (current.get("sensor_type"), user_input.get("sensor_type")):
+                    self._remember_legacy_trends()
                 telemetry[idx] = {
                     **current,
                     "entity_id": saved_entity_id,
@@ -3711,11 +3736,15 @@ class HumidityIntelligenceOptionsFlow(VentilationGuidanceEditor, VocIndexEditor,
                                              telemetry, slope.get("bindings"))
                 if len(bindings) != len(set(slope_sources or temp_entities)):
                     errors["slope_sensors"] = "ambiguous_slope_mapping"
-                elif _moves_trend(slope, bindings) and not (
-                    pending == bindings and user_input.get("confirm_trend") is True
-                ):
-                    self._pending_trend = bindings
-                    errors["base"] = "review_trend_pairing"
+                else:
+                    previous = slope
+                    if "bindings" not in slope and self._legacy_trends is not None:
+                        previous = {**slope, "bindings": self._legacy_trends}
+                    if _moves_trend(previous, bindings) and not (
+                        pending == bindings and user_input.get("confirm_trend") is True
+                    ):
+                        self._pending_trend = bindings
+                        errors["base"] = "review_trend_pairing"
             if not errors:
                 slope_data: Dict[str, Any] = {
                     "mode": mode,
@@ -3792,6 +3821,12 @@ class HumidityIntelligenceOptionsFlow(VentilationGuidanceEditor, VocIndexEditor,
                 return self.async_create_entry(title="", data={**current, **submitted})
             if controls(current) != initial:
                 return self.async_abort(reason="answer_access_changed")
+        # Done may be reached without visiting the trend form. Never infer
+        # a new provider from edited room labels during the next load.
+        slope = self._section("slope", {})
+        if (self._legacy_trends is not None and slope.get("mode") == SLOPE_MODE_PROVIDED
+                and "bindings" not in slope):
+            self._options["slope"] = {**slope, "bindings": self._legacy_trends}
         self._options["alerts"] = _sanitize_alert_rules(self._section("alerts", []))
         pin_indoor_sources(self.hass, self._effective_config(), self._options)
         return self.async_create_entry(title="", data=self._options)

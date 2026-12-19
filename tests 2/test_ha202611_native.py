@@ -800,9 +800,8 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
         diag = module.HIDiagnosticsSensor(self.hass, entry.entry_id)
         diag.entity_id = "sensor.example_diagnostics"
         diag.platform = SimpleNamespace(platform_name=module.DOMAIN, config_entry=entry)
-        await diag.async_internal_added_to_hass()
         diag.update(publish=False)
-        await diag.async_added_to_hass()
+        await diag.add_to_platform_finish()
 
         def inventory():
             return diag.extra_state_attributes["current_air_sources"]
@@ -830,7 +829,7 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(marked, expected)
         self.assertEqual(inventory()["alerts"], [])
         self.assertEqual(inventory()["deltas"], [])
-        with patch.object(diag, "async_write_ha_state") as publish:
+        with patch.object(diag, "async_write_ha_state", wraps=diag.async_write_ha_state) as publish:
             add("sensor", "room_other_humidity_delta")
             add("switch", "input_air_alert_2_active")
             await self.hass.async_block_till_done()
@@ -845,21 +844,25 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(inventory()["deltas"], [delta])
             self.assertEqual(inventory()["alerts"], [switch])
             self.assertTrue(publish.called)
+
+            async def published(key, expected):
+                await self.hass.async_block_till_done()
+                publish.assert_called()
+                state = self.hass.states.get(diag.entity_id)
+                self.assertEqual(state.attributes["current_air_sources"][key], expected)
+                publish.reset_mock()
+
+            publish.reset_mock()
             reg.async_update_entity(delta, new_entity_id="sensor.renamed")
+            await published("deltas", ["sensor.renamed"])
             reg.async_update_entity(switch, disabled_by=er.RegistryEntryDisabler.USER)
+            await published("alerts", [])
             reg.async_remove(co)
+            await published("co", None)
             reg.async_remove(context)
-            await self.hass.async_block_till_done()
-            self.assertEqual(inventory()["deltas"], ["sensor.renamed"])
-            self.assertEqual(inventory()["alerts"], [])
-            self.assertIsNone(inventory()["co"])
-            self.assertIsNone(inventory()["context"])
+            await published("context", None)
             reg.async_update_entity(switch, disabled_by=None)
-            await self.hass.async_block_till_done()
-            diag.update(publish=False)
-            self.assertEqual(inventory()["alerts"], [switch])
-            self.hass.states.async_set(diag.entity_id, diag.native_value, diag.extra_state_attributes,
-                                       state_info=diag._state_info)
+            await published("alerts", [switch])
             state = self.hass.states.get(diag.entity_id)
             event = core.Event(EVENT_STATE_CHANGED, {"new_state": state})
             recorded = json.loads(StateAttributes.shared_attrs_bytes_from_event(event, None))

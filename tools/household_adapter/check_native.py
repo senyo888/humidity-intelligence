@@ -1,6 +1,7 @@
 """Standalone offline exercise with real HA options, TLS and synthetic HI data."""
 
 import asyncio
+import contextlib
 import json
 import shutil
 import socket
@@ -10,6 +11,7 @@ from datetime import UTC, datetime
 from ipaddress import IPv4Address, IPv6Address
 from pathlib import Path
 from types import MappingProxyType
+from unittest.mock import AsyncMock, patch
 
 from homeassistant import bootstrap, core, loader
 from homeassistant.config_entries import ConfigEntry, ConfigEntryState
@@ -39,6 +41,32 @@ def audit(event, args):
 
 
 sys.addaudithook(audit)
+
+
+@contextlib.contextmanager
+def loopback_port():
+    """Hand one reserved socket to asyncio through the port-only setup APIs."""
+    loop = asyncio.get_running_loop()
+    create_server = loop.create_server
+    reserved = socket.socket()
+    try:
+        reserved.bind((ADDRESS, 0))
+        selected = reserved.getsockname()[1]
+
+        async def bind(factory, host=None, port=None, **options):
+            nonlocal reserved
+            if port != selected or host not in (ADDRESS, [ADDRESS], (ADDRESS,)):
+                return await create_server(factory, host, port, **options)
+            server = await create_server(factory, sock=reserved, **options)
+            reserved = None  # asyncio owns the socket until server teardown.
+            return server
+
+        with patch.object(loop, "create_server", bind):
+            yield selected
+        assert reserved is None, "Listener did not acquire its reserved socket"
+    finally:
+        if reserved is not None:
+            reserved.close()
 
 
 def entry(domain, data, options):
@@ -81,9 +109,6 @@ async def run(d):
     h.config.skip_pip = True
     loader.async_setup(h)
     try:
-        with socket.socket() as s:
-            s.bind(("127.0.0.1", 0))
-            port = s.getsockname()[1]
         config = {
             "homeassistant": {
                 "name": "Offline",
@@ -96,9 +121,10 @@ async def run(d):
                 "language": "en",
             },
             "conversation": {},
-            "http": {"server_host": ["127.0.0.1"], "server_port": port},
         }
-        assert await bootstrap.async_from_config_dict(config, h)
+        with loopback_port() as port:
+            config["http"] = {"server_host": [ADDRESS], "server_port": port}
+            assert await bootstrap.async_from_config_dict(config, h)
         await h.async_start()
         print("running", h.state, flush=True)
 
@@ -162,7 +188,6 @@ async def run(d):
         )
         await h.config_entries.async_add(hi)
         from dataclasses import asdict
-        from unittest.mock import AsyncMock, patch
 
         from homeassistant.const import __version__
 
@@ -213,23 +238,21 @@ async def run(d):
         await choose()
         host = get_household(h, hi.entry_id)
         assert host and not host.connections()
-        with socket.socket() as s:
-            s.bind((ADDRESS, 0))
-            port = s.getsockname()[1]
         flow = h.config_entries.flow
         form = await flow.async_init(ADAPTER, context={"source": "user"})
         assert form["type"] == "form"
         # Setup must reject wildcard addresses for both families before binding.
         wildcards = (str(IPv4Address(0)), str(IPv6Address(0)))
-        for bad in (*wildcards, "example.invalid", "192.0.2.1"):
-            form = await flow.async_configure(form["flow_id"], {"address": bad, "port": port})
-            assert form["errors"].get("address") == "invalid_address"
-        key = Path(d) / ADAPTER / "server.key"
-        await asyncio.to_thread(key.chmod, 0o644)
-        form = await flow.async_configure(form["flow_id"], {"address": ADDRESS, "port": port})
-        assert form["errors"]["base"] == "invalid_keys"
-        await asyncio.to_thread(key.chmod, 0o600)
-        result = await flow.async_configure(form["flow_id"], {"address": ADDRESS, "port": port})
+        with loopback_port() as port:
+            for bad in (*wildcards, "example.invalid", "192.0.2.1"):
+                form = await flow.async_configure(form["flow_id"], {"address": bad, "port": port})
+                assert form["errors"].get("address") == "invalid_address"
+            key = Path(d) / ADAPTER / "server.key"
+            await asyncio.to_thread(key.chmod, 0o644)
+            form = await flow.async_configure(form["flow_id"], {"address": ADDRESS, "port": port})
+            assert form["errors"]["base"] == "invalid_keys"
+            await asyncio.to_thread(key.chmod, 0o600)
+            result = await flow.async_configure(form["flow_id"], {"address": ADDRESS, "port": port})
         adapter = result["result"]
         assert adapter.state is ConfigEntryState.LOADED, adapter.state
         assert set(adapter.data) == {"address", "hi_entry", "port"}
@@ -242,14 +265,18 @@ async def run(d):
         async def connect(number=1):
             return await Device.connect(bundle / f"device-{number}", ADDRESS, port)
 
-        async def rejected(client):
-            with contextlib.suppress(OSError, TimeoutError):
-                await asyncio.wait_for(client.reader.read(), 3)
-            assert client.reader.at_eof() or client.writer.is_closing()
-            await client.close()
+        async def rejected(client, *, malformed=False):
+            try:
+                if malformed:
+                    assert await asyncio.wait_for(client.reader.read(1), 3) == b""
+                else:
+                    with contextlib.suppress(OSError, TimeoutError):
+                        await asyncio.wait_for(client.reader.read(), 3)
+                assert client.reader.at_eof() or client.writer.is_closing()
+            finally:
+                await client.close()
 
         # No client certificate, and a certificate signed by a different device CA.
-        import contextlib
         import ssl
 
         ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
@@ -430,13 +457,16 @@ async def run(d):
         assert "alert" in notices[-1]["answer"].lower()
         # Hold a genuine initial or visibility response. Clear before draining it,
         # then ask a different question on the same still-approved connection.
-        async def interrupt_display(poll):
+        async def interrupt_display(device, poll):
             received, release, cleared = asyncio.Event(), asyncio.Event(), asyncio.Event()
             seen = []
-            original = panel.reader.readline
+            notices_before = len(notices)
+            original = device.reader.readline
 
             async def hold_response():
                 line = await original()
+                if device is speaker:
+                    assert json.loads(line) == {"version": 1, **asdict(DENIED)}
                 if not poll or seen:
                     received.set()
                     await release.wait()
@@ -448,8 +478,8 @@ async def run(d):
                 elif received.is_set():
                     cleared.set()
 
-            with patch.object(panel.reader, "readline", hold_response):
-                showing = asyncio.create_task(panel.display(QUESTIONS[DASHBOARD], paint, notices.append))
+            with patch.object(device.reader, "readline", hold_response):
+                showing = asyncio.create_task(device.display(QUESTIONS[DASHBOARD], paint, notices.append))
                 await asyncio.wait_for(received.wait(), 2)
                 showing.cancel()
                 await asyncio.wait_for(cleared.wait(), 0.4)
@@ -458,9 +488,14 @@ async def run(d):
                 with contextlib.suppress(asyncio.CancelledError):
                     await asyncio.wait_for(showing, 1)
                 assert showing.cancelled() and len(seen) == int(poll)
-            assert (await panel.ask(QUESTIONS["hi_explain_ventilation_guidance"]))["reason"] == "help_lower"
-        await interrupt_display(False)
-        await interrupt_display(True)
+            assert len(notices) == notices_before and not device.writer.is_closing()
+            if device is speaker:
+                assert await speaker.discover() == asdict(DENIED)
+            else:
+                assert (await panel.ask(QUESTIONS["hi_explain_ventilation_guidance"]))["reason"] == "help_lower"
+        await interrupt_display(speaker, False)
+        await interrupt_display(panel, False)
+        await interrupt_display(panel, True)
         # A completed frame can be delivered after the individual read
         # deadline even with time left on the ten-second display.
         async def delayed_initial(request):
@@ -534,7 +569,8 @@ async def run(d):
         for raw in (b'{"question":"A","question":"B"}\n', b"x" * 2050 + b"\n", b"\xff\n"):
             bad = await connect()
             bad.writer.write(raw)
-            await rejected(bad)
+            await bad.writer.drain()
+            await rejected(bad, malformed=True)
         active = await connect()
         assert await active.discover() == asdict(DENIED)
         await choose(pins["device-1"])

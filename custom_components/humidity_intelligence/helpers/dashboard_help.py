@@ -184,15 +184,21 @@ _WARNING_CURRENT = re.compile(
 
 def _current_warning(words):
     """A current condition near a response chip needs an authorised control read."""
-    if "warning" not in words.split():
+    if "warning" not in words.split() or _HISTORY.search(words):
         return False
     if re.search(r"\b(?:outputs?|equipment|stability|score|history|and|also|then|or)\b", words):
         return False
     # Allow natural word order around the two anchors. A location alone,
     # e.g. “what does the warning next to AQ mean?”, stays a definition.
     if re.search(rf"\b{_WARNING_LOCATION}\b", words):
-        return bool(re.match(r"^(?:why|is|what (?:triggered|caused|is causing)|how come)\b", words)
-                    or re.search(r"\b(?:now|currently|today)\b", words))
+        return bool(re.fullmatch(
+            r"(?:why (?:is|s|are|do i see|am i seeing)|is|how come(?: i see)?|"
+            r"what (?:triggered|caused|is causing|s causing)) "
+            r"(?:it showing |there )?(?:the |a |an |this |that )?"
+            r"(?:amber |humidity |condensation |mould |mold )?warning(?: chip)?"
+            rf"(?: showing| active)? {_WARNING_LOCATION}"
+            r"(?: there| showing| active| on)?(?: now| right now| currently| today)?", words
+        ))
     return bool(_WARNING_CURRENT.fullmatch(words))
 
 
@@ -203,7 +209,7 @@ _WARNING_LABEL = re.compile(
 _PHRASES = (
     ("top", r"(?:four|4|top) (?:circles|tiles|top badges)|(?:badges at the top|top row|top badges)"),
     ("lower", r"(?:lower|bottom|below the panel|below current air control) (?:four |4 )?badges|status badges|four badges below"),
-    ("close", r"close button|dismiss|close (?:the )?(?:panel|dialog|graph)|button (?:says |marked )?close|×"),
+    ("close", r"close button|dismiss|close (?:the )?(?:panel|dialog|graph)|button (?:says |marked )?close"),
     ("closing", r"consider closing|recheck humidity before closing|closing advice"),
     ("contact", r"contact|(?:door|window) (?:is |says |reports? )?closed|closed (?:door|window)"),
     ("effort", r"effort|requested minutes|fan on minutes|extraction minutes|who started|did hi start"),
@@ -238,7 +244,7 @@ _HISTORY = re.compile(
     r"\b(last (?:night|week|month|year|hour|evening|monday|time)|yesterday|earlier|what happened|"
     r"who started|did hi start|why did|when did|why was|why were|ago|was it|used to|"
     r"(?:mon|tues|wednes|thurs|fri|satur|sun)day|(?:this|that) (?:morning|afternoon|evening)|"
-    r"at \d+|\d+ *(?:am|pm)|overnight|previously|since|last \d+|past \d+|"
+    r"before breakfast|during the night|in the past|at \d+|\d+ *(?:am|pm)|overnight|previously|since|last \d+|past \d+|"
     r"(?:\d+|one|two|three|six|twelve) (?:days?|weeks?|hours?|minutes?|months?|years?)|"
     r"(?:last|past|previous) (?:day|weekend|quarter|season|night|morning|afternoon))\b"
 )
@@ -412,7 +418,7 @@ def _live_badge(question, selected):
     ):
         return selected, None
     if q in ("what is condensation risk", "what is mould risk", "what is mold risk",
-             "what is drift", "what is humidity") and "now" not in normalise(question):
+             "what is drift", "what is humidity") and not re.search(r"\b(?:now|currently)\b", normalise(question)):
         return None, None
     intro = (r"(?:(?:what is|what s|whats|how is|how s|hows|how are|what about|how about|and|show me|check|"
              r"is|is there|do we have|are we at|should i worry about|should i be worried about|"
@@ -462,6 +468,8 @@ def _resolve(words, selected, layout):
         return _clarify("Do you mean 7 Day Drift history coverage or Stability Score collection?")
     if "logo" in words and "aq" in words.split():
         return "logo_and_aq"
+    if "×" in words.split():
+        return "close"
     if re.search(r"\b(?:close|closed|closing)\b", words) and not re.search(
         r"contact|button|dismiss|window|door|consider|panel|graph|dialog|advice|×", words
     ):
@@ -499,7 +507,7 @@ def explain_dashboard(question="", *, selected=None, layout=None, revision=None)
         return {"status": "refused", "answer": "I can explain dashboard controls. I cannot operate them."}
     if revision is not None and (layout == "standalone" or revision not in COMPATIBLE_GUIDES):
         return {"status": "unsupported_revision",
-                "answer": "I can describe revisions 68 through 71 of the full cards. I can’t verify that card revision."}
+                "answer": "I can describe revisions 68 through 72 of the full cards. I can’t verify that card revision."}
     # A request for “your reason” is not a selection of the Reason strip.
     # Assist can resolve it against its own conversation. Stateless callers
     # must supply the intended subject explicitly.
@@ -668,9 +676,14 @@ def explain_dashboard(question="", *, selected=None, layout=None, revision=None)
     if not live and _HISTORY.search(re.sub(r"\b7 day drift\b", "drift", words)):
         response.update(status="unavailable", basis="history_not_read")
         response["answer"] += " I have no recorded interval or source selection here. Gaps are not zero."
-    elif re.search(r"\b(?:snapshot|on my screen|when i opened|when it opened)\b", words):
+    elif re.search(r"\b(?:snapshot|screenshot|on my screen|when i opened|when it opened)\b", words):
         response.update(status="unavailable", basis="snapshot_not_supplied")
         response["answer"] += " The open panel may show an earlier snapshot. I cannot verify its contents."
+    elif (not warning_now and not warning_label and "warning" in words.split()
+          and re.search(rf"\b{_WARNING_LOCATION}\b", words)):
+        # A time or qualifier outside the current-warning grammar must not
+        # fall through to the generic current-state read.
+        return _clarify("Do you mean the warning showing now or an earlier warning?")
     elif live or (not gesture and _CURRENT.search(words) and not _GENERAL.search(words)
                   and subject != "footer"):
         if (not selected and not choice and not requested and count_focus(query) != "score_count"

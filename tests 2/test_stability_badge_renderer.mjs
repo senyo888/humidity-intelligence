@@ -949,16 +949,22 @@ test('all V2 surfaces separate approximate badge timing from qualified, precise 
     const show = () => render.call({}, {attributes:{stability_score:contract}});
     const [closed, opened] = show().split('<template class="hi-stability-details-template">');
     assert.ok(closed.includes(reading.closed) && closed.includes(warning) && !closed.includes(reading.opened));
-    assert.ok(opened.includes(warning + ' ' + reading.opened));
-    const calculation = '<h3>How the score was calculated</h3>';
-    assert.ok(opened.split(calculation)[1].split('<p class="hi-stability-equation">')[1].includes(warning));
+    assert.equal(opened.split(warning).length - 1, 1);
+    assert.ok(opened.includes(reading.opened) && opened.indexOf(warning) < opened.indexOf(reading.opened));
+    const calculation = 'How the score was calculated</h3>';
+    assert.equal(opened.split('aria-details="hi-stability-qualification"').length - 1, 2);
+    assert.ok(opened.includes('id="hi-stability-qualification"'));
+    assert.ok(opened.split(calculation)[1].includes('<p class="hi-stability-equation">'));
     const noTable = structuredClone(contract);
     delete noTable.explanation;
     noTable.reading.warning = 'HI recorded a carbon monoxide warning. This does not confirm the current alarm state.';
     noTable.reading.headline = noTable.reading.warning;
     noTable.reading.reasons = noTable.caps.classification_cap_reasons = ['current_co_warning'];
-    const fallback = render.call({}, {attributes:{stability_score:noTable}}).split(calculation)[1];
-    assert.ok(fallback.includes(noTable.reading.warning) && !fallback.includes('<table'));
+    const fallback = render.call({}, {attributes:{stability_score:noTable}})
+      .split('<template class="hi-stability-details-template">')[1];
+    assert.equal(fallback.split(noTable.reading.warning).length - 1, 1);
+    assert.ok(fallback.indexOf(noTable.reading.warning) < fallback.indexOf(calculation));
+    assert.ok(!fallback.includes('<table'));
     movement.delta_points = 2;
     const invalid = show();
     assert.ok(!invalid.includes(reading.opened) && !invalid.includes(reading.closed));

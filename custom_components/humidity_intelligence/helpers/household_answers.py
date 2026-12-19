@@ -121,6 +121,8 @@ def control(d, *, fan_context=False):
     panel = d.get("panel", {})
     if triggers := panel.get("triggers"):
         parts.append("HI responded because " + " and ".join(_CAUSES[k] for k in triggers) + ".")
+        if "co_warning" in triggers:
+            parts.append("HI cannot verify the current alarm or confirm clearance. Check the alarm directly.")
     others = [k for k in panel.get("moisture_alerts") or () if k != why]
     if others:
         parts.append("HI also recorded " + _join_names([_ALERTS[k] for k in others]) + ".")
@@ -231,6 +233,8 @@ def _zone_summary(panel):
         return "HI didn’t assess either zone at that check."
     if checks == ["not_selected", "not_selected"]:
         return "HI checked both zones and selected neither."
+    if checks == ["not_assessed", "not_selected"]:
+        return "HI didn’t assess Zone 1 and didn’t select Zone 2."
     return "HI didn’t select Zone 1 and didn’t assess Zone 2."
 
 
@@ -855,6 +859,11 @@ def reporting_count(reply):
     if notices:
         labels = " and ".join("setup or review" if k == "setup" else k for k in sorted(notices))
         caveat.append(f"HI flagged {labels}.")
+    # Preserve specific, already authorised maintenance meanings. Household
+    # clients with only broad categories do not acquire additional detail.
+    for key in _MAINTENANCE:
+        if key in facts.get("maintenance", {}):
+            caveat.append(SEMANTICS[key][0] + ".")
     notice = " ".join(caveat)
     return replace(
         reply, answer=" ".join(filter(None, (number, notice))),

@@ -107,7 +107,7 @@ def describe_publication(request, data, first, *, overshoot=None, conditions=Fal
     elif topic.live == CONTROL:
         text = _control(data)
         focus = request.get("control_focus", subject)
-        if focus in PANEL_FOCUS or focus == "co_status":
+        if focus in PANEL_FOCUS or focus == "co_status" or "co_warning" in data["panel"]["triggers"]:
             answer = panel_answer(control(data), focus)
             text, status = answer.answer, answer.status
     elif topic.live == MOVEMENT:
@@ -115,13 +115,10 @@ def describe_publication(request, data, first, *, overshoot=None, conditions=Fal
         if request.get("sample_count") and "valid" in data:
             text = sample_progress(movement(data), collected=request["sample_count"] == "collected").answer
     elif topic.live == HUMIDIFICATION:
-        # This guide can qualify an unmapped lane without changing the
-        # historical five-tool MCP contract.
+        # The shared projection already checked no_outputs and its count.
+        # Add the mapping label only to the dashboard explanation.
         for name, lane in first.attributes["humidifier_status"]["lanes"].items():
             if lane.get("failure_category") == "no_outputs":
-                if lane["output_count"] != 0:
-                    raise ValueError
-                data["lanes"][name]["demand"] = "not_established"
                 data["lanes"][name]["no_mapping"] = True
         text = _humidification(data)
     elif topic.live == MONITORING:

@@ -1,4 +1,4 @@
-"""Resident questions for revisions 68 through 70. Older TRB/SBR cases use current history routes."""
+"""Resident questions for revisions 68 through 72. Older TRB/SBR cases use current history routes."""
 import sys
 import unittest
 from importlib import import_module
@@ -50,11 +50,11 @@ class DashboardHelp(unittest.TestCase):
         self.assertEqual(revision.UI_LAYOUT_REVISIONS,
                          {"v2_mobile": guide.GUIDE_REVISION, "v2_tablet": guide.GUIDE_REVISION})
         for layout in revision.UI_LAYOUT_REVISIONS:
-            for rev in (68, 69, 70, 71):
+            for rev in (68, 69, 70, 71, 72):
                 result = ask("Explain Manual", layout=layout, revision=rev)
                 self.assertEqual(result["guide"], f"full_cards_{rev}")
                 self.assertEqual(result["status"], "explained")
-            for rev in (66, 67, 0, 72):
+            for rev in (66, 67, 0, 73):
                 self.assertEqual(ask("Explain Manual", layout=layout, revision=rev)["status"],
                                  "unsupported_revision")
         self.assertEqual(ask("Explain Manual", layout="standalone")["status"], "not_on_layout")
@@ -93,7 +93,7 @@ class DashboardHelp(unittest.TestCase):
 
     def test_control_help_distinguishes_saved_and_current_warning_displays(self):
         for layout in revision.UI_LAYOUT_REVISIONS:
-            for rev in (68, 69, 70, 71):
+            for rev in (68, 69, 70, 71, 72):
                 answer = ask("Explain Current Air Control", layout=layout, revision=rev)
                 self.assertEqual(answer["subject"], "control")
                 self.assertEqual("amber Warning" in answer["answer"], rev >= 70)
@@ -156,13 +156,34 @@ class DashboardHelp(unittest.TestCase):
         ]:
             self.assertIn(term, ask(question)["answer"])
 
+    def test_time_and_visible_labels_preserve_the_question(self):
+        for when in ("last night", "before breakfast", "during the night", "in the past"):
+            past = ask(f"What caused the warning next to AQ {when}?")
+            self.assertEqual(past["basis"], "history_not_read")
+            self.assertNotIn("live_question", past)
+        for location in ("next to", "alongside", "beside"):
+            earlier = ask(f"Why is there a warning {location} AQ at midnight?")
+            self.assertEqual(earlier["status"], "clarify")
+            self.assertNotIn("live_question", earlier)
+            photo = ask(f"Why is there a warning {location} AQ in this old screenshot?")
+            self.assertEqual(photo["basis"], "snapshot_not_supplied")
+            self.assertNotIn("live_question", photo)
+            now = ask(f"Why is there a warning {location} AQ now?")
+            self.assertEqual(now["control_focus"], "alerts")
+        self.assertEqual(ask("What is mould risk?")["status"], "explained")
+        self.assertEqual(ask("What is mould risk currently?")["status"], "denied")
+        self.assertEqual(ask("What does × do?")["subject"], "close")
+
     def test_drift_colour_requires_layout_and_magnitude(self):
         for layout, clue in (("v2_mobile", "6.5 pp"), ("v2_tablet", "6 pp")):
             result = ask("Why is it red?", selected="drift", layout=layout)
             self.assertEqual(result["status"], "unavailable")
             self.assertIn(clue, result["answer"])
             self.assertIn("signed pp", result["answer"])
-        self.assertIn("glows red from 5 pp", ask("Explain Drift")["answer"])
+        mobile = ask("Explain Drift", layout="v2_mobile")["answer"]
+        self.assertIn("glows red from 5 pp", mobile)
+        self.assertIn("value turns red from 6 pp", mobile)
+        self.assertIn("border from 6.5 pp", mobile)
 
     def test_selected_subject_and_ambiguity(self):
         for query in ("What is that?", "Why is it red?", "The purple one", "The drop at the top", "Is it running?",

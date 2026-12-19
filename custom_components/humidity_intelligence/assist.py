@@ -6,6 +6,7 @@ import hashlib
 import json
 import logging
 import re
+from copy import deepcopy
 from dataclasses import asdict, dataclass, replace
 from time import monotonic, time
 
@@ -287,6 +288,7 @@ class _Subject:
     count: int | None = None
     pair: bytes | None = None
     selection: str | None = None
+    preceding_selection: str | None = None
     named_room_only: bool = False
     pending_risk: str | None = None
     alert_signature: bytes | None = None
@@ -303,6 +305,10 @@ class _Subject:
         self.alert_signature = self.room_signature = None
         self.named_room_only = False
         self.pending_risk = None
+        if self.start != chat.turn_start or self.conversation != chat.conversation_id:
+            self.preceding_selection = self.selection if pair and self.pair == pair and self.preceding(chat) else None
+        elif not pair or pair != self.pair:
+            self.preceding_selection = None
         self.pair, self.selection = pair, selection
         self.count = count
         self.groups = groups
@@ -630,7 +636,10 @@ class _Answer(llm.Tool):
                         )
                     selection = choice or subject.selection or "pending"
                     if selection == "other":
-                        selection = other_choice(reply, subject.selection)
+                        # Tool retries in this turn must use the same prior
+                        # choice, after validating the live pair above.
+                        prior = subject.preceding_selection if subject.start == chat.turn_start else subject.selection
+                        selection = other_choice(reply, prior)
                     if (choice == "both" and not subject.selection) or (
                         offered and (window.count == 2 or selection == "both")
                     ):
@@ -835,13 +844,20 @@ async def async_render_answer(result: llm.ToolResult, explain=None) -> str:
     ):
         return answer
     try:
-        draft = await explain(data)
+        draft = await explain(deepcopy(data))
     except Exception:  # noqa: BLE001 - use HI's own wording if optional generation fails
         return answer
     if not isinstance(draft, str) or not draft.strip() or (required and draft.count(required) != 1):
         return answer
-    if progress and re.search(r"\b(?:score (?:is|of|was)|scored)\s*\d", draft, re.I):
-        return answer
+    if progress:
+        # During collection a sample count must never become a score. Accept
+        # only an explicit no-score statement followed by the two counts.
+        if not re.fullmatch(
+            r"(?:there['’]s |there is )?no (?:current |live )?(?:stability )?score"
+            r"(?: right now| yet)?[,.]? (?:with |hi has )?\d+ (?:out of|of) \d+ valid samples(?: so far)?[.!]?",
+            draft.strip(), re.I,
+        ):
+            return answer
     if (facts.get("family") in {"monitoring", "moisture_alert", "hold"} and facts.get("focus") in PANEL_FOCUS
             and not _grounded_panel_draft(draft, facts, required)):
         return answer

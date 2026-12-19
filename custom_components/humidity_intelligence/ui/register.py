@@ -83,18 +83,23 @@ def air_source_keys(entry: Any) -> dict[str, tuple[str, ...]]:
     }
 
 
+def _air_source(registry, entry_id: str, domain: str, key: str) -> str | None:
+    """Resolve one enabled, entry-owned binding without requiring a reading."""
+    unique_id = f"hi_{entry_id}_{key}"
+    entity_id = registry.async_get_entity_id(domain, DOMAIN, unique_id)
+    if not entity_id:
+        return None
+    record = registry.async_get(entity_id)
+    if (record is None or record.config_entry_id != entry_id
+            or record.disabled_by is not None):
+        return None
+    return entity_id
+
+
 def current_air_sources(registry, entry_id: str, keys: dict[str, tuple[str, ...]]) -> dict:
     """Resolve active bindings without scanning the registry or reading values."""
     def resolve(domain: str, key: str) -> str | None:
-        unique_id = f"hi_{entry_id}_{key}"
-        entity_id = registry.async_get_entity_id(domain, DOMAIN, unique_id)
-        if not entity_id:
-            return None
-        record = registry.async_get(entity_id)
-        if (record is None or record.config_entry_id != entry_id
-                or record.disabled_by is not None):
-            return None
-        return entity_id
+        return _air_source(registry, entry_id, domain, key)
 
     return {
         "entry": revision_metadata(entry_id)["entry"],
@@ -412,6 +417,7 @@ async def async_register_cards(hass: HomeAssistant, entry_id: str, mapping: Dict
         getattr(entry, "options", None) or {},
     )
     cards: Dict[str, str] = {}
+    pending_cards: dict[str, tuple[str, bool]] = {}
     # The caller may have resolved or overridden a binding after building the
     # mapping. Current mappings take precedence over the cached unresolved list.
     unresolved = [
@@ -426,21 +432,18 @@ async def async_register_cards(hass: HomeAssistant, entry_id: str, mapping: Dict
     # Export a bounded fallback for installations without live Diagnostics.
     # Bind after token substitution so a renamed ID is never remapped twice.
     air_sources = {"entry": ui_revision["entry"], "alerts": [], "deltas": [], "context": alert_context}
-    if entry:
-        registry = er.async_get(hass)
-        if hasattr(registry, "async_get"):
-            air_sources = current_air_sources(registry, entry_id, air_source_keys(entry))
-            # Validate the final registry snapshot, including a removal between
-            # mapping and export. A valid binding needs no current sensor value.
-            alert_context = air_sources["context"]
-            if not alert_context and "sensor.active_alert_context" not in unresolved:
-                unresolved.append("sensor.active_alert_context")
+    registry = er.async_get(hass) if entry else None
+    if hasattr(registry, "async_get"):
+        air_sources = current_air_sources(registry, entry_id, air_source_keys(entry))
+        # The mapping may predate a registry change. Render the current binding.
+        alert_context = air_sources["context"]
+        if not alert_context and "sensor.active_alert_context" not in unresolved:
+            unresolved.append("sensor.active_alert_context")
     mini_card = None
     if guidance_enabled:
         try:
             from .ventilation_card import render, render_mini
 
-            registry = er.async_get(hass)
             guidance_feed = registry.async_get_entity_id("sensor", DOMAIN, f"hi_{entry_id}_ventilation_guidance")
             mode = registry.async_get_entity_id("sensor", DOMAIN, f"hi_{entry_id}_air_control_mode")
             if not guidance_feed:
@@ -537,6 +540,16 @@ async def async_register_cards(hass: HomeAssistant, entry_id: str, mapping: Dict
                     # Export remains usable with the canonical native presentation.
                     _LOGGER.warning("Adaptive output card unavailable; keeping native Outputs: %s", exc)
 
+        pending_cards[name] = (content, guidance_rendered)
+
+    # Both layouts embed the same binding. Finish every awaited render before
+    # validating it and stamping either card, then publish without yielding.
+    if alert_context and hasattr(registry, "async_get"):
+        final_context = _air_source(er.async_get(hass), entry_id, "sensor", "active_alert_context")
+        if final_context != alert_context and "sensor.active_alert_context" not in unresolved:
+            unresolved.append("sensor.active_alert_context")
+
+    for name, (content, guidance_rendered) in pending_cards.items():
         unresolved_in_card: List[str] = []
         for placeholder in unresolved:
             if _is_optional_placeholder(placeholder):
@@ -544,7 +557,7 @@ async def async_register_cards(hass: HomeAssistant, entry_id: str, mapping: Dict
             pattern = rf"(?<![A-Za-z0-9_]){re.escape(placeholder)}(?![A-Za-z0-9_])"
             # Alert context used to appear in a direct JS lookup. It is still
             # required for the panel even when its inventory binding is null.
-            air_context = placeholder == "sensor.active_alert_context" and "// HI air inventory" in content
+            air_context = placeholder == "sensor.active_alert_context" and name in {"v2_mobile", "v2_tablet"}
             if air_context or re.search(pattern, content):
                 unresolved_in_card.append(placeholder)
         if unresolved_in_card:

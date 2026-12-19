@@ -21,10 +21,11 @@ own fan control?” An authenticated read checks the HI decision and, for
 [fan reports](assist-answers.md#fan-reports), permission for all relevant
 outputs. General chip-row and dashboard help still work without these reads.
 
-For compatibility the original humidification tool can report an inactive
-demand with degraded reconciliation when an enabled lane has no mapped
-output. That combination cannot establish that no moisture was needed.
-The resident explanation marks demand as unassessed for that lane.
+When an enabled humidification lane has no mapped output, the direct tool
+reports demand as `not_established`. The resident explanation describes
+that lane as unassessed. An evaluated lane with no demand can still report
+`inactive`. Clients should treat an older prerelease's inactive result
+with no mapped output as unassessed.
 
 ## Keeping a follow-up in context
 
@@ -118,10 +119,10 @@ its own source permissions. A definition-only conversation cannot supply a
 live answer. Ask “What does the logo mean?” for general help.
 
 
-The additional `hi_explain_dashboard` tool explains revisions 68 through 71 of V2 Mobile
+The additional `hi_explain_dashboard` tool explains revisions 68 through 72 of V2 Mobile
 and Tablet, plus the standalone Ventilation Guidance card. It accepts English
 questions and can also explain a selected item without question text.
-Supply the saved card revision when known. In revisions 70 and 71 an amber Warning
+Supply the saved card revision when known. In revisions 70 through 72 an amber Warning
 can sit beside the selected response. On 68 and 69 an active warning could
 turn the primary status red. Check the reason for the decision in either case.
 A room in a quoted Warning label supplies no live evidence. “Why is the
@@ -298,7 +299,7 @@ sources, revoked access and unload separately from any dashboard tests.
 
 Ask “How are the four top badges?”, “Is the study at risk of mould?” or “Is Zone 1 active?” using the existing dashboard question. Meaning and navigation help still work without telemetry. Current answers require a valid publication. A risk is an estimate, a skipped zone check leaves demand unknown, and a visual alert request cannot confirm delivery of a notification.
 
-**Check sharing before upgrading.** Existing grants can now disclose house humidity in percent, the difference from the seven-day average in percentage points and assessed risks. An approved room name can also identify the room in a risk answer. This applies to shared listeners and, where configured, the agent’s model provider. Review each channel and room selection separately. See [Beta 14 examples and limits](releases/v2.3.0-beta.14.md).
+**Check sharing before upgrading.** Existing grants can now disclose house humidity in percent, the difference from the seven-day average in percentage points and assessed risks. An approved room name can also identify the room in a risk answer. This applies to shared listeners and, where configured, the agent’s model provider. Review each channel and room selection separately. See [grant review and upgrade guidance](releases/v2.3.0.md#upgrade-and-verification).
 
 ## Asking for current conditions
 

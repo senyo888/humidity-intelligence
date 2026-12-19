@@ -99,6 +99,7 @@ def _observations(reader, user, query, detail):
         try:
             target = _room(reader, user, name, local, roster)
             if not target:
+                incomplete = True
                 continue
             comparison = []
             results = [_one(reader, user, BadgeQuery(kind, name), local, now, target, comparison)

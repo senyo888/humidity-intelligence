@@ -315,6 +315,34 @@ class EnvironmentalAnswers(test.AssistFixture):
             self.assertEqual(result["facts"]["badges"][topic]["risk"], "danger")
         self.assertEqual(result["delivery"], "preserve")
 
+    async def test_house_risk_keeps_only_a_fresh_published_warning(self):
+        for study, kitchen, stale_room, valid in (
+            (94, 50, "kitchen", True), (94, 94, "study", False), (50, 50, "kitchen", False),
+        ):
+            sensors = publish_badges(self, study=study, kitchen=kitchen)
+            eid = f"sensor.example_{stale_room}_temperature"
+            self.hass.states.async_set(eid, "21", {
+                "device_class": "temperature", "unit_of_measurement": "°C", "sampled_at": time.time() - 3600,
+            })
+            refresh_badges(self, sensors)
+            for kind in ("mould", "condensation"):
+                reply = await self.across(f"What is the {kind} risk now?")
+                if valid:
+                    self.assertEqual(reply["facts"]["risk"], "danger")
+                    self.assertTrue(reply["facts"]["incomplete"])
+                    self.assertIn("stale", reply["answer"])
+                else:
+                    self.assertEqual(reply["reason"], "stale_input")
+
+    async def test_aggregate_risk_rejects_a_changed_active_profile(self):
+        publish_badges(self)
+        self.hass.config_entries.async_update_entry(
+            self.entry, options={**self.entry.options, "target_profile": "summer"}
+        )
+        for kind in ("mould", "condensation"):
+            reply = await self.across(f"What is the {kind} risk now?")
+            self.assertNotIn("risk", reply.get("facts", {}))
+
     async def test_staleness_history_and_changed_evidence(self):
         publish_badges(self, age=3600)
         self.assertEqual((await self.across("What is the humidity now?"))["reason"], "stale_input")
@@ -919,21 +947,51 @@ class EnvironmentalAnswers(test.AssistFixture):
         self.runtime["core_sensors"] = []
         engine = self.runtime["automation_engine"] = engine_type(self.hass, self.entry)
         engine.guidance_sources = tuple(engine._evaluation_sources())
-        with (patch.object(engine, "_handle_zone_by_key", new_callable=AsyncMock) as zones,
-              patch.object(engine, "_handle_aq", new_callable=AsyncMock) as aq,
-              patch.object(type(self.hass.services), "async_call", new_callable=AsyncMock)):
-            zones.return_value = (True, "cooking", {"outputs": [], "trigger_type": "humidity_delta"})
+        zone = {"enabled": True, "outputs": ["fan.example"], "triggers": ["humidity_high"],
+                "thresholds": {"humidity_high": 1}, "rooms": ["Study"], "level": "level1"}
+        engine.zones = {"zone1": zone, "zone2": zone}
+        engine.aq = {"level1": {"enabled": True, "outputs": ["fan.example"], "triggers": ["co_warning"],
+                                "thresholds": {"co_warning": 10}}}
+        engine.telemetry = [*engine.telemetry, dict(entity_id="sensor.example_co", sensor_type="co",
+                                                   level="level1", room="Study")]
+        self.hass.states.async_set("sensor.example_co", "2", {"unit_of_measurement": "ppm"})
+
+        async def evaluate():
             await engine._evaluate()
-            zones.assert_awaited_once_with("zone1")
-            aq.assert_not_awaited()
             decision = self.runtime["completed_control"]
-            self.assertEqual(decision["evaluated_zones"], 1)
-            self.assertFalse(decision["evaluated_aq"])
-            zones.return_value = (False, None, None)
-            aq.return_value = (False, [])
-            await engine._evaluate()
-            self.assertEqual(self.runtime["completed_control"]["evaluated_zones"], 2)
-            self.assertTrue(self.runtime["completed_control"]["evaluated_aq"])
+            self.set("air_control_mode", decision["mode"])
+            self.set("air_control_reason", "Example", display_reason=decision["reason"])
+            return (await self.call(home.CONTROL)).data["panel"]
+
+        with (patch.object(engine, "_handle_zone_by_key", wraps=engine._handle_zone_by_key) as zones,
+              patch.object(engine, "_handle_aq", wraps=engine._handle_aq) as aq,
+              patch.object(type(self.hass.services), "async_call", new_callable=AsyncMock)):
+            self.hass.states.async_set("sensor.example_study_humidity", "54", {"unit_of_measurement": "%"})
+            panel = await evaluate()
+            zones.assert_awaited_once()
+            aq.assert_not_awaited()
+            self.assertEqual(panel["zone_checks"], ["selected", "not_assessed"])
+            self.assertEqual(panel["air_quality"], "not_assessed")
+            self.hass.states.async_set("sensor.example_study_humidity", "50", {"unit_of_measurement": "%"})
+            panel = await evaluate()
+            self.assertEqual(panel["zone_checks"], ["not_selected", "not_selected"])
+            self.assertEqual(panel["air_quality"], "not_selected")
+            engine.zones["zone1"] = dict(zone, outputs=[])
+            self.hass.states.async_set("sensor.example_co", "unavailable")
+            panel = await evaluate()
+            self.assertEqual(panel["zone_checks"], ["not_assessed", "not_selected"])
+            self.assertEqual(panel["air_quality"], "not_assessed")
+            summary = await self.question(self.first, home.CONTROL, "Which zones are active?")
+            self.assertIn("didn’t assess Zone 1", summary["answer"])
+            engine.zones["zone2"] = dict(zone, triggers=["mould_risk"], thresholds={"mould_risk": 2})
+            engine.telemetry = [r for r in engine.telemetry if r["sensor_type"] != "temperature"]
+            panel = await evaluate()
+            self.assertEqual(panel["zone_checks"], ["not_assessed", "not_assessed"])
+            self.hass.config_entries.async_update_entry(self.entry, data={**self.entry.data, "alert_only_mode": True})
+            engine = self.runtime["automation_engine"] = engine_type(self.hass, self.entry)
+            panel = await evaluate()
+            self.assertEqual(panel["zone_checks"], ["not_assessed", "not_assessed"])
+            self.assertEqual(panel["air_quality"], "not_assessed")
 
     async def test_phrasing_typing_and_meaning(self):
         publish_badges(self)
@@ -1036,6 +1094,19 @@ class EnvironmentalAnswers(test.AssistFixture):
             refresh_badges(self, sensors)
             for query in ("What is the house humidity?", "What is the mould risk now?", "How is seven day drift?"):
                 self.assertNotIn("facts", await self.across(query), query)
+
+    async def test_ambiguous_approved_room_does_not_imply_complete_coverage(self):
+        publish_badges(self, kitchen=96)
+        await grant_rooms(self)
+        items = self.entry.data["telemetry"]
+        another = dict(items[0], entity_id="sensor.example_second_temperature")
+        self.hass.config_entries.async_update_entry(
+            self.entry, data={**self.entry.data, "telemetry": [*items, another]}
+        )
+        result = await self.across("Which rooms need attention?")
+        self.assertTrue(result["facts"]["incomplete"])
+        self.assertIn("Kitchen", result["answer"])
+        self.assertNotIn("Study", str(result))
 
     async def test_attention_ranks_authorised_peers_without_inventing_alerts(self):
         publish_badges(self, kitchen=96)

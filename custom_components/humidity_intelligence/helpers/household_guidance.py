@@ -263,7 +263,7 @@ def guidance(facts, attrs, past, *, approved=(), detail=False):
         return GAP
     if position == "adverse" and holds in ({"cold"}, {"hot"}):
         side = next(iter(holds))
-        return explain(side, "HI found it too " + side + " outside to recommend airing." + ROOMS)
+        return explain(side, "HI found it too " + side + " outside to recommend airing." + caveat + ROOMS)
     if len(causes) > 1 or len({r["humidity_position"] for r in rows}) > 1:
         prefix = (
             "Airing could help in different ways."

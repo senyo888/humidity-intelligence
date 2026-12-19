@@ -440,6 +440,51 @@ class NativeCancelTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(target['slope']['bindings'], {'sensor.external': 'sensor.trend'})
                 self.assertNotIn('confirm_trend', target['slope'])
 
+    async def test_adding_temperature_preserves_implicit_legacy_sources_on_reload(self):
+        runtime = importlib.import_module(PACKAGE + '.sensors.slope')
+        sources = ['sensor.example_a', 'sensor.example_b']
+        trends = ['sensor.study_trend', 'sensor.kitchen_trend']
+        self.entry.data['telemetry'] = [
+            dict(self.sensor, sensor_type='temperature', entity_id=eid, room=name)
+            for eid, name in zip(sources, ('Study', 'Kitchen'), strict=True)
+        ]
+        self.entry.options = {'slope': dict(mode='user_provided', provided_sensors=trends)}
+        expected = dict(zip(sources, trends, strict=True))
+        self.assertEqual(runtime.build_slope_entities(self.hass, self.entry)[2], expected)
+        flow = self.flow(True)
+        await flow.async_step_options_telemetry_add({
+            'action': 'save', 'sensor_type': 'temperature', 'entity_id': 'sensor.example_c',
+            'room': 'Hall', 'level': 'level1',
+        })
+        self.entry.options = (await flow.async_step_options_done())['data']
+        self.assertEqual(len(self.entry.options['telemetry']), 3)
+        self.assertEqual(runtime.build_slope_entities(self.hass, self.entry)[2], expected)
+
+    async def test_legacy_room_swap_requires_review_even_with_the_same_sources(self):
+        sources = ['sensor.example_a', 'sensor.example_b']
+        trends = ['sensor.study_trend', 'sensor.kitchen_trend']
+        self.entry.data['telemetry'] = [
+            dict(self.sensor, sensor_type='temperature', entity_id=eid, room=name)
+            for eid, name in zip(sources, ('Study', 'Kitchen'), strict=True)
+        ]
+        self.entry.options = {'slope': dict(mode='user_provided', source_entities=sources,
+                                            provided_sensors=trends)}
+        for via_form in (False, True):
+            flow = self.flow(True)
+            for index, room in enumerate(('Kitchen', 'Study')):
+                await flow.async_step_options_telemetry_manage({'selection': str(index), 'action': 'edit'})
+                await flow.async_step_options_telemetry_edit({'action': 'save', 'room': room})
+            if via_form:
+                step = flow.async_step_options_slope
+                page = await step()
+                review = await step(page['data_schema']({'show_advanced_options': {}}))
+                self.assertEqual(review['errors']['base'], 'review_trend_pairing')
+                self.assertNotIn('bindings', self.entry.options['slope'])
+                await step(review['data_schema']({'show_advanced_options': {}, 'confirm_trend': True}))
+            saved = (await flow.async_step_options_done())['data']
+            expected = trends[::-1] if via_form else trends
+            self.assertEqual(saved['slope']['bindings'], dict(zip(sources, expected, strict=True)))
+
     async def test_options_deleting_trend_source_cannot_reassign_on_save_or_reopen(self):
         runtime = importlib.import_module(PACKAGE + '.sensors.slope')
         a, b, trend = 'sensor.example_a', 'sensor.example_b', 'sensor.example_trend'

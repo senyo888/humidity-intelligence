@@ -1,4 +1,4 @@
-"""Public, telemetry-free meanings of the revision 68 through 71 HI cards.
+"""Public, telemetry-free meanings of the revision 68 through 72 HI cards.
 
 Only versioned product facts belong here. No HA context, source names, service
 calls, live readings or text supplied by a client are interpolated.
@@ -7,8 +7,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-GUIDE_REVISION = 71
-COMPATIBLE_GUIDES = (68, 69, 70, GUIDE_REVISION)
+GUIDE_REVISION = 72
+COMPATIBLE_GUIDES = (68, 69, 70, 71, GUIDE_REVISION)
 LAYOUTS = ("v2_mobile", "v2_tablet", "standalone")
 CONTROL = "hi_explain_control"
 GUIDANCE = "hi_explain_ventilation_guidance"
@@ -68,7 +68,7 @@ def logo_gesture(layout: str | None) -> str:
 
 
 def drift_colour(layout: str | None) -> str:
-    mobile = "Mobile glows red from 5 pp and uses a red border and value from 6.5 pp."
+    mobile = "Mobile glows red from 5 pp. The value turns red from 6 pp and the border from 6.5 pp."
     tablet = "Tablet uses red for the glow, border and value from 6 pp."
     return " ".join(s for key, s in (("v2_mobile", mobile), ("v2_tablet", tablet))
                     if not layout or key == layout)

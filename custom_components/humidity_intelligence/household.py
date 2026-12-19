@@ -93,6 +93,14 @@ def _close(writer):
         return
 
 
+def _unique_fields(pairs):
+    """Reject duplicate JSON fields before one value can replace another."""
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError("Ambiguous household request")
+    return fields
+
+
 def _resolve_request(tool, args):
     """Only a fixed topic and public display hints can enter the queue."""
     if tool is not None and (type(tool) is not str or tool not in TOOLS):
@@ -396,10 +404,10 @@ class HouseholdAnswers:
             while route and route in self.routes and (line := await reader.readline()):
                 if len(line) > 2048 or reader.at_eof() or not self._verified(route):
                     break
-                request = json.loads(line)
+                request = json.loads(line.decode("utf-8"), object_pairs_hook=_unique_fields)
                 result = asdict(DENIED)
                 if self._authorised(route):
-                    if request == {"list": True}:
+                    if type(request) is dict and len(request) == 1 and request.get("list") is True:
                         result = {"tools": list(TOOLS)}
                     elif type(request) is dict and not set(request) - {
                         "tool",

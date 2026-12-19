@@ -8,7 +8,7 @@ import ssl
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from hi_household_adapter.transport import MAX_LINE, local, private_file
+from hi_household_adapter.transport import DENIED, MAX_LINE, local, private_file
 
 DISPLAY_SECONDS = 10.0
 
@@ -126,8 +126,14 @@ class Device:
                 (discarded,) = await asyncio.gather(pending, return_exceptions=True)
                 reusable = (
                     clock() < deadline
+                    and not self.reader.at_eof()
+                    and not self.writer.is_closing()
                     and isinstance(discarded, dict)
-                    and (discarded == {"clear": True} or discarded.get("status") in ("answered", "unavailable"))
+                    and (
+                        discarded == DENIED
+                        or discarded == {"clear": True}
+                        or discarded.get("status") in ("answered", "unavailable")
+                    )
                 )
             finally:
                 if not reusable:

@@ -720,12 +720,19 @@ async def _async_options_updated(hass: HomeAssistant, entry: ConfigEntry) -> Non
         _stop_mcp(runtime)
     if entry.options.get(CONF_HOUSEHOLD) is not True:
         _stop_household(runtime)
+    # Two deferred listeners can both see the latest save. Its first listener
+    # records the options before yielding to route setup. A duplicate must
+    # neither reload control nor reconfigure an already claimed connection.
+    if (runtime.get("options") is entry.options and previous_cfg == next_cfg
+            and runtime.get("answer_update") is entry.options):
+        return
     # Changing answer access must not restart the control engine or collection.
     if (any(previous_cfg.get(key) is not next_cfg.get(key) for key in ANSWER_OPTION_KEYS)
             and {k: v for k, v in previous_cfg.items() if k not in ANSWER_OPTION_KEYS}
             == {k: v for k, v in next_cfg.items() if k not in ANSWER_OPTION_KEYS}):
         runtime["config"] = next_cfg
         runtime["options"] = entry.options
+        runtime["answer_update"] = entry.options
         await _async_configure_household(hass, entry, runtime)
         await _async_configure_mcp(hass, entry, runtime)
         await _async_configure_assist(hass, entry, runtime)

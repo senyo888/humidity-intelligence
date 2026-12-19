@@ -202,33 +202,40 @@ def _risk(reader, user, query, state, snapshot, now, links, target, comparison=N
                     and tuple(eid for eid, _ in item[2]) == target[1]]
         if len(snapshot) != 1:
             return _NO_ROOM
+    profile = resolve_target_profile({**reader.entry.data, **reader.entry.options})
+    if profile.key != state.attributes.get("profile"):
+        return BADGE_UNAVAILABLE
     reported = []
-    incomplete = False
+    incomplete = stale = False
     for _, metrics, sources in snapshot:
+        if metrics.profile != profile:
+            return BADGE_UNAVAILABLE
         if any(eid and reader.hass.states.get(eid) is not previous for eid, previous in sources):
             return BADGE_UNAVAILABLE
         value = getattr(metrics, kind + "_risk")
         if value not in _LEVELS:
             incomplete = True
             continue
-        stamps = _inputs(reader, sources, now, links, pair=True)
-        if room:
-            profile = resolve_target_profile({**reader.entry.data, **reader.entry.options})
-            if metrics.profile != profile or profile.key != state.attributes.get("profile"):
-                return BADGE_UNAVAILABLE
-            if comparison is not None:
-                comparison.append((metrics, stamps))
+        try:
+            stamps = _inputs(reader, sources, now, links, pair=True)
+        except _Stale:
+            # Never substitute a tied room for the actual published source,
+            # or turn partial coverage into a household all-clear.
+            if room or metrics.name == source.state or _LEVELS[state.state] == "low":
+                raise
+            incomplete = stale = True
+            continue
+        if room and comparison is not None:
+            comparison.append((metrics, stamps))
         if max(stamps) - min(stamps) > MAX_SPREAD or not 0 < metrics.humidity <= 100:
             return BADGE_UNAVAILABLE
         if not math.isfinite(metrics.temperature) or not math.isfinite(metrics.spread):
             return BADGE_UNAVAILABLE
-        reported.append(value)
+        reported.append((metrics.name, value))
     if not reported:
         return BADGE_UNAVAILABLE
-    level = reported[0] if room else state.state
-    if level not in reported or (not room and not any(
-        m.name == source.state and getattr(m, kind + "_risk") == level for _, m, _ in snapshot
-    )):
+    level = reported[0][1] if room else state.state
+    if not room and (source.state, level) not in reported:
         return BADGE_UNAVAILABLE
     risk = _LEVELS[level]
     subject = f"{kind.title()} risk in the {room}" if room else f"The highest reported {kind} risk"
@@ -249,7 +256,8 @@ def _risk(reader, user, query, state, snapshot, now, links, target, comparison=N
     if risk == "low":
         factors["notice"] = notice
     if incomplete:
-        text += " Some rooms lack a usable pair of readings."
+        text += (" Some room readings are stale. Coverage is incomplete." if stale else
+                 " Some rooms lack a usable pair of readings.")
     return Summary("answered", kind, text, {"risk": risk, "incomplete": incomplete, **factors,
                    **({"room": room} if room else {"scope": "highest_reported"})})
 
