@@ -1,6 +1,6 @@
 # Read-only HI answers
 
-The unpublished v2.3.0 build provides five direct live answers and a
+HI v2.3.0 provides five direct live answers and a
 dashboard guide with current badge and control answers on Home Assistant Core 2026.12.2 or newer. To use these six
 answers on a shared device without a personal account, see the separate
 [local household interface](household-answers.md). Its permissions and output
@@ -13,6 +13,8 @@ equipment control through these tools. Existing card interactions remain separat
 The separate [signed-in Assist provider](assist-answers.md) introduced in Beta 5
 can offer all six tools to selected conversation agents.
 It has its own opt-in, identity checks and argument contract.
+
+**[Join the HI MCP discussion](https://github.com/senyo888/humidity-intelligence/discussions/181)** · Share a question and the answer you hoped for. Please leave out personal details.
 
 ## Fan reports and current questions
 

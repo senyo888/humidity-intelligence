@@ -1,6 +1,6 @@
 # Ask HI at home
 
-In the unpublished v2.3.0 build, anyone at an approved shared
+In HI v2.3.0, anyone at an approved shared
 device can ask what HI recorded without signing in. The device needs a
 compatible local adapter. An ordinary phone uses its own verified resident
 session. HI never operates equipment in response to an explanation request.
@@ -21,6 +21,8 @@ presence sources or schedules and give the device no control permissions.
 For a signed-in conversation agent, see the separate
 [Assist guide](assist-answers.md). That route can send an answer and permitted facts to an explicitly chosen cloud provider. Local household sharing never
 authorises that transfer.
+
+**[Join the HI MCP discussion](https://github.com/senyo888/humidity-intelligence/discussions/181)** · Share a question and the answer you hoped for. Please leave out personal details.
 
 ## Questions about fans
 
@@ -66,7 +68,7 @@ reply can leave the routine control decision for that second question.
 Use the new response in full, even if it changes after a reading, alert or
 permission changes.
 
-Before installing this candidate, review existing shared devices and room
+Before updating to v2.3.0, review existing shared devices and room
 grants. A visitor at an approved device could hear several shared rooms at
 once. The approved control answer can also reveal that HI selected filtration
 even when no room names are shared. Disable sharing if that is unsuitable.

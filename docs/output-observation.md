@@ -15,7 +15,7 @@ current access. Removal, replacement and ID reuse cannot transfer the binding.
 
 ## Renaming Output Status in v2.3.0-beta.21
 
-In this unpublished candidate, changing the **entity ID** of HI's Output
+In v2.3.0, changing the **entity ID** of HI's Output
 Status sensor keeps monitoring connected. An unavailable reading stays
 unavailable until the observer has evidence again. Disabling or removing
 a running sensor stops its current observer. Turn off output monitoring
