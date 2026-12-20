@@ -501,7 +501,7 @@ For earlier download limitations, see
 [exact-tag recovery](docs/release-packaging.md#earlier-versions-and-current-evidence-limits)
 if you need an older package.
 
-On **2026.12.2 or newer**, open **Settings → Marketplace**, find **Humidity Intelligence**,
+On **2026.11+**, open **Settings → Marketplace**, find **Humidity Intelligence**,
 select the intended available version, then **Install**. A fresh installation can
 open its setup flow directly. For historical releases on earlier Core versions, open **HACS →
 Integrations**, select the intended version, download HI, restart, and add it through
