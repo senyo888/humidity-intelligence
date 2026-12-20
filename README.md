@@ -106,16 +106,6 @@ feature guarantees, release commitments, and Home Assistant / HACS behavior.
 
 ---
 
-<p align="center">
-  <sub>Explore our other projects</sub><br>
-  <a href="https://senyo888.github.io/thermal-intelligence/">
-    <img src="assets/site/thermal-intelligence-logo-96.png" alt="" width="48" height="48"><br>
-    <strong>Thermal Intelligence →</strong>
-  </a>
-</p>
-
----
-
 ## What Is Humidity Intelligence
 
 Humidity Intelligence uses room sensors and seasonal targets to coordinate your home’s fans, purifiers and humidity equipment. It tracks temperature drift, air quality, condensation and mould risk, then shows which condition took priority and why.
@@ -1498,3 +1488,13 @@ history. Both V2 layouts used revision 5. Restart resets its in-memory baseline.
 Release details for v2.0.1 through v2.0.8, including legacy migration notes, are maintained in [CHANGELOG.md](CHANGELOG.md).
 
 </details>
+
+---
+
+<p align="center">
+  <sub>Explore our other projects</sub><br>
+  <a href="https://senyo888.github.io/thermal-intelligence/">
+    <img src="assets/site/thermal-intelligence-logo-96.png" alt="" width="48" height="48"><br>
+    <strong>Thermal Intelligence →</strong>
+  </a>
+</p>
