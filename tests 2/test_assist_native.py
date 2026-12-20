@@ -151,6 +151,28 @@ class Assist(AssistFixture):
             await hi._async_options_updated(self.hass, self.entry)
             reload.assert_awaited_once()
 
+    async def test_dashboard_preserves_the_published_reason_for_unavailable_movement(self):
+        self.score([40])
+        p = self.runtime["stability_published"]
+        p.pop("reading", None)
+        for reason, detail in (
+            ("current_telemetry_unavailable", "required readings"),
+            ("insufficient_consecutive_samples", "gaps"),
+            ("insufficient_balance_sources", "insufficient evidence"),
+            ("coverage_below_threshold", "15 of 303"),
+        ):
+            with self.subTest(reason=reason):
+                p.update(availability="insufficient_coverage" if reason == "coverage_below_threshold" else "suppressed",
+                         movement={"status": "unavailable"}, score={"display_score": None, "suppression_reason": reason},
+                         window={"valid_samples": 15, "minimum_valid_samples": 303})
+                self.set("diagnostics", "ok", stability_score=p)
+                q = QUESTIONS[home.MOVEMENT]
+                dashboard = (await self.call(home.DASHBOARD, question=q)).data
+                self.assertEqual(dashboard["status"], "unavailable")
+                self.assertEqual(dashboard["evidence"]["reason"], reason)
+                self.assertEqual(dashboard["answer"], self.host.ask(self.shared, question=q).answer)
+                self.assertIn(detail, dashboard["answer"])
+
     async def test_progress_rewording_and_transition_to_first_score(self):
         self.score([40])
         p = self.runtime["stability_published"]
@@ -327,8 +349,10 @@ class Assist(AssistFixture):
                 await self.auth.async_update_user(self.reader, group_ids=[])
                 assert (await self.call(home.TOPIC, instance=api)).data["status"] == "denied"
             for name in home.TOPICS:
-                data = await self.question(row, name, conversation_id=chat.conversation_id)
-                assert chat.llm_api is api and data == vars_reply(home.DENIED)
+                async with self.turn(row, QUESTIONS[name], conversation_id=chat.conversation_id) as follow_up:
+                    self.assertIs(follow_up.llm_api, api)
+                    result = await self.call(name, instance=follow_up.llm_api)
+                    self.assertEqual(result.data, vars_reply(home.DENIED))
             assert (await self.question(row, home.DASHBOARD))["reason"] == "explained"
             assert (await self.question(row, home.DASHBOARD, QUESTIONS[home.TOPIC])) == vars_reply(
                 home.DENIED
@@ -872,10 +896,20 @@ class Assist(AssistFixture):
             assert "filter" not in str(shared) and "refill" not in str(shared)
             native = (await self.call(home.DASHBOARD, question=q)).data
             assert native["evidence"]["reports"] == {"refill": 1, "replace_filter": 1}
-        counted = await self.question(self.first, home.MONITOR, "How many outputs are reporting?")
-        for notice in ("Filter replacement suggested", "Refill suggested"):
+        question = "How many outputs are reporting?"
+        counted = await self.question(self.first, home.MONITOR, question)
+        for notice in ("Filter replacement suggested", "Refill suggested", "One diagnostic source needs review."):
             self.assertIn(notice, counted["required"])
             self.assertIn(notice, counted["answer"])
+        for caller in (self.shared, self.person):
+            household = self.host.ask(caller, question=question)
+            self.assertIn("setup", household.facts["attention"])
+            self.assertNotIn("review_count", household.facts)
+            self.assertNotIn("diagnostic source", household.answer)
+            self.assertNotIn("refill", str(household))
+        direct = (await self.call(home.MONITOR)).data
+        self.assertEqual(direct["review_count"], 1)
+        self.assertNotIn("private", str(direct))
         m["attention"][0]["code"] = "safety_conflict"
         m["attention"][1]["code"] = "clean"
         publish()
@@ -1058,18 +1092,45 @@ class Assist(AssistFixture):
         notice = reply.facts["notice"]
         result = llm.ToolResult(data=dict(status=reply.status, reason=reply.reason, answer=reply.answer,
                                           facts=reply.facts, required=notice, delivery=assist.delivery(reply)))
+
         async def mutating_writer(payload):
             payload["facts"]["report_counts"]["mapped"] = 5
             return "All 5 mapped outputs are reporting. " + notice
 
         assert await assist.async_render_answer(result, mutating_writer) == reply.answer
         assert result.data["facts"]["report_counts"]["mapped"] == 4
-        for text in ("All 4 mapped outputs are reporting.", "HI has readings for 4 of 4 outputs."):
+        for text in ("All 4 mapped outputs are reporting.", "HI has readings for 4 of 4 outputs.",
+                     "All 4 are reporting.", "HI has readings from all 4 mapped outputs."):
             draft = text + " " + notice
             assert await assist.async_render_answer(result, AsyncMock(return_value=draft)) == draft
-        for text in ("4 of 4 are missing.", "All 4 are healthy.", "All 3 are reporting.",
+        for text in ("All 4 mapped outputs stopped reporting.", "4 of 4 are missing.",
+                     "All 4 are reporting. They need repairs.", "All 4 are healthy.", "All 3 are reporting.",
                      "All 4 mapped outputs aren’t reporting.", "All 4 aren't reporting."):
             assert await assist.async_render_answer(result, AsyncMock(return_value=text + " " + notice)) == reply.answer
+
+    async def test_count_writer_keeps_review_numbers_separate_from_the_output_count(self):
+        m = self.monitor
+        m["records"][0]["observation_pending"] = False
+        m["discovery"].update(review_count=2, setup_count=2)
+        m["state"] = "unmonitored"
+        m["attention"].clear()
+        m["counts"].update(conditions=0, affected=0)
+        m["coverage"]["state"] = "incomplete"
+        m["runtime_context_complete"] = True
+        self.set("output_status", m["state"], source="home_assistant", payload=m, counts=m["counts"])
+        async with self.turn(self.second, "How many outputs are reporting?") as chat:
+            result = await self.call(home.MONITOR, instance=chat.llm_api)
+        notice = result.data["required"]
+        self.assertIn("2 diagnostic sources need a monitoring setup review.", notice)
+        self.assertIn("incomplete", notice)
+        self.assertNotIn("private", str(result.data))
+        draft = "HI has readings from 1 mapped output. " + notice
+        self.assertEqual(await assist.async_render_answer(result, AsyncMock(return_value=draft)), draft)
+        for wrong in (draft.replace("2 diagnostic", "1 diagnostic"), draft.replace("1 mapped", "2 mapped"),
+                      "1 output stopped reporting. " + notice, draft + " " + notice,
+                      notice + " HI has readings from 1 mapped output."):
+            self.assertEqual(await assist.async_render_answer(result, AsyncMock(return_value=wrong)),
+                             result.data["answer"])
 
     async def test_named_room_spelling_switch_and_restricted_names(self):
         self.rooms()
@@ -1193,8 +1254,9 @@ class Assist(AssistFixture):
         alert = await self.question(self.first, home.TOPIC, "Why?", conversation_id=chat.conversation_id)
         assert alert["reason"] == "moisture_alert" and "Study" not in str(alert)
         self.rooms()
-        again = await self.question(self.first, home.TOPIC, "What about now?", conversation_id=chat.conversation_id)
-        assert again["facts"]["room"] == "Study" and "Kitchen" not in str(again)
+        for refresh in ("How about now, please?", "What about now, please?", "What about now?"):
+            again = await self.question(self.first, home.TOPIC, refresh, conversation_id=chat.conversation_id)
+            assert again["facts"]["room"] == "Study" and "Kitchen" not in str(again)
 
     async def test_which_rooms_could_benefit_and_why_do_not_expand_to_the_house(self):
         attrs = self.publish_house([(21, 46), (21, 65), (21, 44)], (21, 45))

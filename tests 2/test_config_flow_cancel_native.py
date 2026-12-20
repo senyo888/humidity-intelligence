@@ -11,6 +11,7 @@ import importlib
 from pathlib import Path
 import sys
 import tempfile
+import time
 from types import MappingProxyType, ModuleType, SimpleNamespace
 import unittest
 import weakref
@@ -379,6 +380,27 @@ class NativeCancelTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(slope['bindings'], {'sensor.second': 'sensor.new_trend'})
         self.assertNotIn('sensor.trend', slope['provided_sensors'])
 
+    async def test_setup_temperature_sources_follow_inventory_until_explicitly_selected(self):
+        first, second = 'sensor.kitchen', 'sensor.study'
+        for advanced, expected in ((None, [first, second]), ({}, [first, second]),
+                                   ({'slope_sources': [first]}, [first]),
+                                   ({'slope_sources': ['sensor.external']}, ['sensor.external'])):
+            with self.subTest(advanced=advanced):
+                flow = self.flow()
+                flow._telemetry.append(dict(self.sensor, entity_id=first, room='Kitchen', sensor_type='temperature'))
+                page = await flow.async_step_telemetry_done()
+                fields = {} if advanced is None else {'show_advanced_options': advanced}
+                await flow.async_step_slope(page['data_schema'](fields))
+                back = await flow.async_step_zones_back()
+                await flow.async_step_slope(back['data_schema']({'action': 'back'}))
+                await flow.async_step_telemetry_add({
+                    'action': 'save', 'entity_id': second, 'room': 'Study',
+                    'sensor_type': 'temperature', 'level': 'level1',
+                })
+                page = await flow.async_step_telemetry_done()
+                await flow.async_step_slope(page['data_schema']({}))
+                self.assertEqual(flow._data['slope']['source_entities'], expected)
+
     async def test_temperature_navigation_override_and_multiple_sources(self):
         flow = self.flow()
         sensors = [dict(self.sensor, entity_id='sensor.' + name, room=name, sensor_type='temperature')
@@ -439,6 +461,31 @@ class NativeCancelTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(saved['step_id'], 'init' if options else 'zones')
                 self.assertEqual(target['slope']['bindings'], {'sensor.external': 'sensor.trend'})
                 self.assertNotIn('confirm_trend', target['slope'])
+
+    async def test_implicit_legacy_sources_only_require_review_for_a_moved_provider(self):
+        runtime = importlib.import_module(PACKAGE + '.sensors.slope')
+        source, trend = 'sensor.study_temperature', 'sensor.trend'
+        self.entry.data['telemetry'] = [
+            dict(self.sensor, sensor_type='temperature', entity_id=source, room='Study')
+        ]
+        for sources in ({}, {'source_entities': []}):
+            with self.subTest(sources=sources):
+                self.entry.options = {'slope': dict(mode='user_provided', provided_sensors=[trend], **sources)}
+                self.assertEqual(runtime.build_slope_entities(self.hass, self.entry)[2], {source: trend})
+                flow = self.flow(True)
+                step = flow.async_step_options_slope
+                page = await step()
+                result = await step(page['data_schema']({'show_advanced_options': {}}))
+                self.assertEqual(result['step_id'], 'init')
+                self.assertEqual((await flow.async_step_options_done())['data']['slope']['bindings'], {source: trend})
+
+                flow = self.flow(True)
+                step = flow.async_step_options_slope
+                page = await step()
+                changed = {'show_advanced_options': {'slope_sources': ['sensor.new_temperature']}}
+                review = await step(page['data_schema'](changed))
+                self.assertEqual(review['errors']['base'], 'review_trend_pairing')
+                self.assertNotIn('bindings', flow._options['slope'])
 
     async def test_adding_temperature_preserves_implicit_legacy_sources_on_reload(self):
         runtime = importlib.import_module(PACKAGE + '.sensors.slope')
@@ -514,6 +561,152 @@ class NativeCancelTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(done['step_id'], 'init')
                 self.entry.options = (await reopened.async_step_options_done())['data']
                 self.assertEqual(runtime.build_slope_entities(self.hass, self.entry)[2], {b: trend})
+
+    def room_grants(self):
+        self.entry.entry_id = 'example'
+        rooms = [{'key': 'one', 'display_name': 'Study'}, {'key': 'two', 'display_name': 'Kitchen'}]
+        runtime = {'guidance_publication': (time.time() + 90, SimpleNamespace(attributes={'rooms': rooms}))}
+        self.hass.data[config_flow.DOMAIN] = {self.entry.entry_id: runtime}
+        self.entry.options = {
+            channel: list(config_flow.room_choices(rooms, channel))[:1] for channel in config_flow.ROOM_OPTIONS
+        }
+        return runtime, rooms
+
+    async def test_room_grants_require_the_displayed_choices_before_replacement(self):
+        for change in ('withdraw', 'rename'):
+            with self.subTest(change=change):
+                runtime, rooms = self.room_grants()
+                flow = self.flow(True)
+                page = await flow.async_step_options_answer_rooms()
+                submitted = page['data_schema']({})
+                if change == 'withdraw':
+                    runtime.pop('guidance_publication')
+                else:
+                    rooms[0]['display_name'] = 'Hall'
+                result = await flow.async_step_options_answer_rooms(submitted)
+                self.assertEqual(result['reason'], 'answer_access_changed')
+                self.assertEqual(flow._options, self.entry.options)
+                self.assertFalse(flow._submitted_access)
+
+    async def test_unavailable_room_form_cannot_clear_hidden_grants(self):
+        runtime, _ = self.room_grants()
+        runtime.pop('guidance_publication')
+        flow = self.flow(True)
+        page = await flow.async_step_options_answer_rooms()
+        await flow.async_step_options_answer_rooms(page['data_schema']({}))
+        self.assertFalse(flow._submitted_access)
+        saved = (await flow.async_step_options_done())['data']
+        self.assertEqual(saved, self.entry.options)
+
+    async def test_remove_one_room_grant_without_current_guidance(self):
+        for unavailable in ("missing", "expired", "empty"):
+            with self.subTest(unavailable=unavailable):
+                runtime, rows = self.room_grants()
+                if unavailable == "missing":
+                    runtime.pop("guidance_publication")
+                elif unavailable == "empty":
+                    rows.clear()
+                else:
+                    runtime["guidance_publication"] = (time.time() - 1, runtime["guidance_publication"][1])
+                flow = self.flow(True)
+                schema = (await flow.async_step_options_answer_rooms())["data_schema"]
+                for channel in config_flow.ROOM_OPTIONS:
+                    remove, = schema.schema[channel].config["options"]
+                    self.assertNotIn("Study", str(remove))
+                    self.assertNotIn("Kitchen", str(remove))
+                await flow.async_step_options_answer_rooms(schema({channel: [remove["value"]]}))
+                saved = (await flow.async_step_options_done())["data"]
+                self.assertEqual(saved, {**self.entry.options, channel: []})
+
+    async def test_unshareable_names_require_explicit_withdrawal_for_each_route(self):
+        _, rooms = self.room_grants()
+        for room in rooms:
+            room['display_name'] = 'Private label'
+        flow = self.flow(True)
+        page = await flow.async_step_options_answer_rooms()
+        await flow.async_step_options_answer_rooms(page['data_schema']({}))
+        self.assertFalse(flow._submitted_access)
+        self.assertEqual((await flow.async_step_options_done())['data'], self.entry.options)
+
+        flow = self.flow(True)
+        page = await flow.async_step_options_answer_rooms()
+        channel = config_flow.ROOM_OPTIONS[0]
+        field = page['data_schema'].schema[channel]
+        remove, = field.config['options']
+        self.assertNotIn('Private label', str(remove))
+        await flow.async_step_options_answer_rooms(page['data_schema']({channel: [remove['value']]}))
+        saved = (await flow.async_step_options_done())['data']
+        self.assertEqual(saved, {**self.entry.options, channel: []})
+
+    async def test_partial_roster_replaces_only_edited_destinations(self):
+        approved_names = importlib.import_module(PACKAGE + '.helpers.conversation').approved_names
+        _, rooms = self.room_grants()
+        changed, untouched, hidden = config_flow.ROOM_OPTIONS
+        for channel in (changed, untouched):
+            self.entry.options[channel] = list(config_flow.room_choices(rooms, channel))
+        missing = rooms.pop(0)
+        flow = self.flow(True)
+        page = await flow.async_step_options_answer_rooms()
+        await flow.async_step_options_answer_rooms(page['data_schema']({changed: []}))
+        saved = (await flow.async_step_options_done())['data']
+        self.assertEqual(saved, {**self.entry.options, changed: []})
+        self.assertFalse(approved_names(rooms, hidden, saved))
+        rooms.append(missing)
+        self.assertEqual(approved_names(rooms, hidden, saved), {'Study'})
+        self.assertEqual(approved_names(rooms, untouched, saved), {'Study', 'Kitchen'})
+        self.assertFalse(approved_names(rooms, changed, saved))
+
+    async def test_partial_roster_allows_explicit_removal_of_only_missing_names(self):
+        _, rooms = self.room_grants()
+        mixed, hidden, untouched = config_flow.ROOM_OPTIONS
+        self.entry.options[mixed] = list(config_flow.room_choices(rooms, mixed))
+        rooms.pop(0)
+        flow = self.flow(True)
+        schema = (await flow.async_step_options_answer_rooms())['data_schema']
+        edit = schema({})
+        for channel in (mixed, hidden):
+            available = config_flow.room_choices(rooms, channel)
+            actions = [item for item in schema.schema[channel].config['options'] if item['value'] not in available]
+            remove, = actions
+            self.assertNotIn('Study', str(remove))
+            edit[channel].append(remove['value'])
+        await flow.async_step_options_answer_rooms(schema(edit))
+        saved = (await flow.async_step_options_done())['data']
+        self.assertEqual(saved, {mixed: list(config_flow.room_choices(rooms, mixed)),
+                                 hidden: [], untouched: self.entry.options[untouched]})
+
+    async def test_partial_roster_cannot_restore_concurrently_withdrawn_access(self):
+        edited, untouched, _ = config_flow.ROOM_OPTIONS
+        for withdrawn in (edited, untouched):
+            with self.subTest(withdrawn=withdrawn):
+                _, rooms = self.room_grants()
+                self.entry.options[untouched] = list(config_flow.room_choices(rooms, untouched))
+                rooms.pop(0)
+                flow = self.flow(True)
+                schema = (await flow.async_step_options_answer_rooms())['data_schema']
+                selection = list(config_flow.room_choices(rooms, edited))
+                await flow.async_step_options_answer_rooms(schema({edited: selection}))
+                self.entry.options = {**self.entry.options, withdrawn: []}
+                result = await flow.async_step_options_done()
+                if withdrawn == edited:
+                    self.assertEqual(result['reason'], 'answer_access_changed')
+                else:
+                    self.assertEqual(result['data'], {**self.entry.options, edited: selection})
+
+    async def test_room_grants_follow_choices_across_refresh_and_allow_explicit_clearing(self):
+        runtime, rooms = self.room_grants()
+        flow = self.flow(True)
+        page = await flow.async_step_options_answer_rooms()
+        runtime['guidance_publication'] = (time.time() + 90, SimpleNamespace(attributes={'rooms': rooms[::-1]}))
+        channel = config_flow.ROOM_OPTIONS[0]
+        await flow.async_step_options_answer_rooms(page['data_schema']({channel: []}))
+        saved = (await flow.async_step_options_done())['data']
+        self.assertEqual(saved, {**self.entry.options, channel: []})
+        flow = self.flow(True)
+        page = await flow.async_step_options_answer_rooms()
+        cleared = {key: [] for key in config_flow.ROOM_OPTIONS}
+        await flow.async_step_options_answer_rooms(page['data_schema'](cleared))
+        self.assertEqual((await flow.async_step_options_done())['data'], cleared)
 
     async def test_navigation_requires_confirmation_for_hidden_level_drafts(self):
         for move in (True, False):

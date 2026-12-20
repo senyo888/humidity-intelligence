@@ -480,17 +480,6 @@ async def async_register_cards(hass: HomeAssistant, entry_id: str, mapping: Dict
             content = re.sub(rf"(?<![A-Za-z0-9_])(?:{tokens})(?![A-Za-z0-9_])",
                              lambda match: bindings[match[0]], content)
 
-        content = content.replace(
-            "const exported = {alerts: [], deltas: [], context: null}; // HI air inventory",
-            f"const exported = {json.dumps(air_sources)}; // HI air inventory",
-        )
-
-        co_binding = {"entry": ui_revision["entry"], "co": air_sources.get("co")}
-        content = content.replace(
-            "const fallback = {}; // HI CO binding",
-            f"const fallback = {json.dumps(co_binding)}; // HI CO binding",
-        )
-
         # A configured output without a current HA state is unavailable, not
         # absent. Resolve the native header inventory here so the browser never
         # needs to mistake an unmapped template placeholder for an output.
@@ -544,12 +533,24 @@ async def async_register_cards(hass: HomeAssistant, entry_id: str, mapping: Dict
 
     # Both layouts embed the same binding. Finish every awaited render before
     # validating it and stamping either card, then publish without yielding.
-    if alert_context and hasattr(registry, "async_get"):
-        final_context = _air_source(er.async_get(hass), entry_id, "sensor", "active_alert_context")
-        if final_context != alert_context and "sensor.active_alert_context" not in unresolved:
+    if hasattr(registry, "async_get"):
+        air_sources = current_air_sources(er.async_get(hass), entry_id, air_source_keys(entry))
+        if (alert_context and air_sources["context"] != alert_context
+                and "sensor.active_alert_context" not in unresolved):
             unresolved.append("sensor.active_alert_context")
 
     for name, (content, guidance_rendered) in pending_cards.items():
+        content = content.replace(
+            "const exported = {alerts: [], deltas: [], context: null}; // HI air inventory",
+            f"const exported = {json.dumps(air_sources)}; // HI air inventory",
+        )
+
+        co_binding = {"entry": ui_revision["entry"], "co": air_sources.get("co")}
+        content = content.replace(
+            "const fallback = {}; // HI CO binding",
+            f"const fallback = {json.dumps(co_binding)}; // HI CO binding",
+        )
+
         unresolved_in_card: List[str] = []
         for placeholder in unresolved:
             if _is_optional_placeholder(placeholder):

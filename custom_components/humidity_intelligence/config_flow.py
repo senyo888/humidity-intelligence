@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import re
 from copy import deepcopy
+from time import time
 from uuid import uuid4
 from typing import Any, Dict, List, NamedTuple, Optional, Tuple
 
@@ -430,6 +431,7 @@ class HumidityIntelligenceConfigFlow(VentilationGuidanceEditor, VocIndexEditor, 
         self._data: Dict[str, Any] = {}
         self._telemetry: List[Dict[str, Any]] = []
         self._trend_inventory = None
+        self._trend_sources_explicit = False
         self._zones: Dict[str, Dict[str, Any]] = {}
         self._humidifiers: Dict[str, Dict[str, Any]] = {}
         self._aq: Dict[str, Dict[str, Any]] = {}
@@ -979,6 +981,7 @@ class HumidityIntelligenceConfigFlow(VentilationGuidanceEditor, VocIndexEditor, 
         temp_entities = self._temperature_entities()
         if not temp_entities:
             self._trend_inventory = None
+            self._trend_sources_explicit = False
             self._data["slope"] = {
                 "mode": SLOPE_MODE_NONE,
                 "source_entities": [],
@@ -995,10 +998,12 @@ class HumidityIntelligenceConfigFlow(VentilationGuidanceEditor, VocIndexEditor, 
         }
         saved = self._data["slope"] if self._trend_inventory is not None else {}
         changed = self._trend_inventory is not None and self._trend_inventory != inventory
-        sources = saved.get("source_entities") or temp_entities
+        # Keep automatic selection empty in the form. An explicit selection
+        # can match today's entire inventory and still be a fixed override.
+        sources = saved["source_entities"] if self._trend_sources_explicit else []
         if changed:
             removed = self._trend_inventory.keys() - inventory.keys()
-            sources = [source for source in sources if source not in removed] or temp_entities
+            sources = [source for source in sources if source not in removed]
         provided = [] if changed else saved.get("provided_sensors", [])
         review = changed and saved.get("mode") == SLOPE_MODE_PROVIDED
         chips = saved.get(CONF_SHOW_TEMPERATURE_CHIPS, DEFAULT_SHOW_TEMPERATURE_CHIPS)
@@ -1009,7 +1014,8 @@ class HumidityIntelligenceConfigFlow(VentilationGuidanceEditor, VocIndexEditor, 
             user_input = _flatten_advanced_section_input(user_input)
 
             mode = user_input["slope_mode"]
-            slope_sources = _sanitize_entity_ids(user_input.get("slope_sources", sources) or temp_entities)
+            selected_sources = user_input.get("slope_sources", sources)
+            slope_sources = _sanitize_entity_ids(selected_sources or temp_entities)
             provided_sensors = user_input.get("slope_sensors", provided)
             show_temperature_chips = bool(user_input.get(CONF_SHOW_TEMPERATURE_CHIPS, chips))
             if mode == SLOPE_MODE_CALCULATED and not slope_sources:
@@ -1041,6 +1047,7 @@ class HumidityIntelligenceConfigFlow(VentilationGuidanceEditor, VocIndexEditor, 
                     slope_data["bindings"] = bindings
                 self._data["slope"] = slope_data
                 self._trend_inventory = inventory
+                self._trend_sources_explicit = bool(selected_sources) and mode != SLOPE_MODE_NONE
                 return await self.async_step_zones()
 
         slope_default = lambda field, default: _form_input_default(user_input, field, default)
@@ -1081,7 +1088,8 @@ class HumidityIntelligenceConfigFlow(VentilationGuidanceEditor, VocIndexEditor, 
             errors=errors,
             description_placeholders={"advanced_note": (
                 "Temperature sensors or their room assignments changed. Review the sources and select "
-                "the corresponding trend sensors again." if review else ADVANCED_DEFAULTS_NOTE
+                "the corresponding trend sensors again." if review else
+                "Leave temperature sources blank to use all configured temperature sensors."
             )},
         )
 
@@ -1831,6 +1839,7 @@ class HumidityIntelligenceOptionsFlow(VentilationGuidanceEditor, VocIndexEditor,
         self._initial_options = dict(entry.options or {})
         self._options = deepcopy(self._initial_options)
         self._submitted_access = set()
+        self._displayed_room_choices = None
         self._legacy_trends = None
         self._pending_telemetry_index: Optional[int] = None
         self._pending_zone_key: Optional[str] = None
@@ -2034,24 +2043,41 @@ class HumidityIntelligenceOptionsFlow(VentilationGuidanceEditor, VocIndexEditor,
         """Share only explicitly reviewed HI guidance labels, scoped by destination."""
         runtime = self.hass.data.get(DOMAIN, {}).get(self._entry.entry_id, {})
         publication = runtime.get("guidance_publication")
-        rows = publication[1].attributes.get("rooms", ()) if publication and publication[1] else ()
+        rows = ()
+        if publication and publication[1] and publication[0] > time():
+            rows = publication[1].attributes.get("rooms", ())
+        # Without current guidance the only possible change is explicit withdrawal.
+        roster = {channel: room_choices(rows, channel) for channel in ROOM_OPTIONS}
+        withdraw = "remove_saved_names"
+        # Routine refreshes and reordered rows keep the same choices.
+        if user_input is not None and self._displayed_room_choices != roster:
+            return self.async_abort(reason="answer_access_changed")
         fields = {}
-        for channel in ROOM_OPTIONS:
-            choices = room_choices(rows, channel)
+        for channel, choices in roster.items():
             saved = self._options.get(channel, [])
+            visible = [key for key in choices if key in saved]
+            missing = any(key not in choices for key in saved)
             if user_input is not None:
-                selected = user_input.get(channel, [])
-                self._submitted_access.add(channel)
-                self._options[channel] = [key for key in choices if key in selected]
-            elif choices:
-                fields[vol.Optional(channel, default=[key for key in choices if key in saved])] = (
-                    selector.SelectSelector(selector.SelectSelectorConfig(
-                        options=[{"value": key, "label": label} for key, label in choices.items()],
-                        multiple=True, mode=selector.SelectSelectorMode.LIST,
-                    ))
+                # HA also submits defaults for untouched destinations. Only an
+                # edited list or an explicit withdrawal replaces the saved grants.
+                submitted = user_input.get(channel, visible)
+                selected = [key for key in choices if key in submitted]
+                if selected != visible or (missing and withdraw in submitted):
+                    self._submitted_access.add(channel)
+                    self._options[channel] = selected
+                continue
+            options = [{"value": key, "label": label} for key, label in choices.items()]
+            if missing:
+                label = ("Remove saved names missing from this list" if choices
+                         else "Remove saved room names for this destination")
+                options.append({"value": withdraw, "label": label})
+            if options:
+                fields[vol.Optional(channel, default=visible)] = selector.SelectSelector(
+                    selector.SelectSelectorConfig(options=options, multiple=True, mode=selector.SelectSelectorMode.LIST)
                 )
         if user_input is not None:
             return await self.async_step_init()
+        self._displayed_room_choices = roster
         return self.async_show_form(step_id="options_answer_rooms", data_schema=vol.Schema(fields))
 
     async def async_step_options_assist(self, user_input=None):
@@ -2083,9 +2109,11 @@ class HumidityIntelligenceOptionsFlow(VentilationGuidanceEditor, VocIndexEditor,
         host = runtime.get("household")
         choices = host.connections() if host else {}
         if user_input is not None:
-            self._submitted_access.update((CONF_HOUSEHOLD, CONF_CONNECTIONS))
             enabled = user_input.get(CONF_HOUSEHOLD) is True
             selected = user_input.get(CONF_CONNECTIONS, []) if enabled else []
+            if any(key not in choices for key in selected):
+                return self.async_abort(reason="household_connection_unavailable")
+            self._submitted_access.update((CONF_HOUSEHOLD, CONF_CONNECTIONS))
             self._options[CONF_HOUSEHOLD] = enabled
             self._options[CONF_CONNECTIONS] = [key for key in choices if key in selected]
             return await self.async_step_init()
@@ -3700,6 +3728,8 @@ class HumidityIntelligenceOptionsFlow(VentilationGuidanceEditor, VocIndexEditor,
 
     async def async_step_options_slope(self, user_input: Optional[Dict[str, Any]] = None):
         """Edit temperature slope configuration from post-setup options."""
+        # Legacy entries can use every temperature input without listing them.
+        self._remember_legacy_trends()
         pending, self._pending_trend = self._pending_trend, None
         telemetry = list(self._section("telemetry", []))
         temp_entities = [
@@ -3798,7 +3828,43 @@ class HumidityIntelligenceOptionsFlow(VentilationGuidanceEditor, VocIndexEditor,
             },
         )
 
+    @staticmethod
+    def _control_settings(values):
+        return {k: v for k, v in values.items() if k not in ANSWER_OPTION_KEYS}
+
+    def _finish_options(self, options, *, defer_approval):
+        if CONF_CONNECTIONS in self._submitted_access and options.get(CONF_CONNECTIONS):
+            runtime = self.hass.data.get(DOMAIN, {}).get(self._entry.entry_id, {})
+            current = self._entry.options.get(CONF_CONNECTIONS, ())
+            selected = options[CONF_CONNECTIONS]
+            if defer_approval:
+                # Preserve explicit removals. Never transfer a grant to a new stream.
+                options = {**options, CONF_CONNECTIONS: [key for key in selected if key in current]}
+            else:
+                host = runtime.get("household")
+                if not host:
+                    return self.async_abort(reason="household_connection_unavailable")
+                # A new approval can survive only the access-only update path.
+                # Compare the effective settings used by the update listener.
+                if (any(key not in current for key in selected)
+                        and self._control_settings(runtime.get("config") or {})
+                        != self._control_settings({**self._entry.data, **options})):
+                    return self.async_show_form(step_id="options_done", data_schema=vol.Schema({
+                        vol.Required("action", default="edit"): selector.SelectSelector(
+                            selector.SelectSelectorConfig(options=[
+                                {"value": "edit", "label": "Keep editing"},
+                                {"value": "save_settings", "label": "Save without new device approvals"},
+                            ], mode=selector.SelectSelectorMode.LIST)
+                        ),
+                    }))
+                if not host.record_selection(selected):
+                    return self.async_abort(reason="household_connection_unavailable")
+        return self.async_create_entry(title="", data=options)
+
     async def async_step_options_done(self, user_input: Optional[Dict[str, Any]] = None):
+        if user_input is not None and user_input.get("action") != "save_settings":
+            return await self.async_step_init()
+        defer_approval = user_input is not None
         # HA replaces all options. An older editor must not restore a withdrawn grant.
         current = self._entry.options or {}
         for key in ANSWER_OPTION_KEYS:
@@ -3811,25 +3877,24 @@ class HumidityIntelligenceOptionsFlow(VentilationGuidanceEditor, VocIndexEditor,
                 self._options.pop(key, None)
         # A grant-only save overlays the latest settings, even when another editor
         # changed controls while this form was open. Never replay an old threshold.
-        if self._submitted_access:
-            def controls(values):
-                return {k: v for k, v in values.items() if k not in ANSWER_OPTION_KEYS}
-
-            initial = controls(self._initial_options)
-            if controls(self._options) == initial:
+        if self._submitted_access or self._displayed_room_choices is not None:
+            initial = self._control_settings(self._initial_options)
+            if self._control_settings(self._options) == initial:
                 submitted = {k: self._options[k] for k in self._submitted_access if k in self._options}
-                return self.async_create_entry(title="", data={**current, **submitted})
-            if controls(current) != initial:
+                return self._finish_options({**current, **submitted}, defer_approval=defer_approval)
+            if self._control_settings(current) != initial:
                 return self.async_abort(reason="answer_access_changed")
         # Done may be reached without visiting the trend form. Never infer
         # a new provider from edited room labels during the next load.
+        # Build a candidate without mutating the draft if the user keeps editing.
+        options = dict(self._options)
         slope = self._section("slope", {})
         if (self._legacy_trends is not None and slope.get("mode") == SLOPE_MODE_PROVIDED
                 and "bindings" not in slope):
-            self._options["slope"] = {**slope, "bindings": self._legacy_trends}
-        self._options["alerts"] = _sanitize_alert_rules(self._section("alerts", []))
-        pin_indoor_sources(self.hass, self._effective_config(), self._options)
-        return self.async_create_entry(title="", data=self._options)
+            options["slope"] = {**slope, "bindings": self._legacy_trends}
+        options["alerts"] = _sanitize_alert_rules(self._section("alerts", []))
+        pin_indoor_sources(self.hass, {**self._effective_config(), **options}, options)
+        return self._finish_options(options, defer_approval=defer_approval)
 
 
 def _presence_state_options(hass: HomeAssistant, entities: List[str]) -> List[str]:

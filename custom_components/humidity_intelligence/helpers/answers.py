@@ -165,13 +165,20 @@ def _control(rows, binding, now, runtime):
                            "not_requested" if decision.get("visual_requested") is False else "unknown"),
         "notification_delivery": "unconfirmed",
     }
-    return dict(basis="completed_evaluation", response=mode, why=why, attention=reason["attention"], panel=panel,
-                unmatched_alert="alert.degraded_candidate_not_selected" in codes,
-                alerts_only=alerts_only,
-                manual_alert_observed="alert.manual_observation" in codes,
-                manual_co_exception="control.manual_authority" in codes,
-                limitations=[dict(scope=s, status=t) for s, t in limitations],
-                equipment_response="unconfirmed", current_alarm="not_assessed")
+    result = dict(basis="completed_evaluation", response=mode, why=why, attention=reason["attention"], panel=panel,
+                  unmatched_alert="alert.degraded_candidate_not_selected" in codes,
+                  alerts_only=alerts_only,
+                  manual_alert_observed="alert.manual_observation" in codes,
+                  manual_co_exception="control.manual_authority" in codes,
+                  limitations=[dict(scope=s, status=t) for s, t in limitations],
+                  equipment_response="unconfirmed", current_alarm="not_assessed")
+    if mode == "co_emergency":
+        result["emergency_response_selected"] = any(
+            line["role"] == "action" and line["scope"] == "safety"
+            and line["code"] == "co.output_level_selected" and line["truth"] == "selected"
+            for line in lines
+        )
+    return result
 
 
 _RECONCILIATION = {"inactive", "matched_off", "output_on", "isolated", "requested", "manual_hold",

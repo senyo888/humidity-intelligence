@@ -18,15 +18,27 @@ SOURCES = {
 }
 
 
-def replace_helper(text, marker, source):
-    pattern = re.compile(rf"(?m)^( +)// {marker}:START\n.*?^\1// {marker}:END$", re.S)
+def replace_helpers(name, original, sources):
+    spans = []
+    for marker in sources:
+        if any(original.count(f"// {marker}:{edge}") != 1 for edge in ("START", "END")):
+            raise SystemExit(f"{name}: expected one {marker} marker pair")
+        match = re.search(rf"(?m)^( +)// {marker}:START\n.*?^\1// {marker}:END$", original, re.S)
+        if not match:
+            raise SystemExit(f"{name}: malformed {marker} helper")
+        spans.append((*match.span(), marker, match.group(1)))
 
-    def embed(match):
-        indent = match.group(1)
-        lines = [f"// {marker}:START", *source.splitlines(), f"// {marker}:END"]
-        return "\n".join(indent + line if line else "" for line in lines)
-
-    return pattern.subn(embed, text)
+    # Validate the original ranges before either replacement can erase the other.
+    spans.sort()
+    for previous, current in zip(spans, spans[1:]):
+        if current[0] < previous[1]:
+            raise SystemExit(f"{name}: overlapping {previous[2]} and {current[2]} helpers")
+    updated = original
+    for start, end, marker, indent in reversed(spans):
+        lines = [f"// {marker}:START", *sources[marker].splitlines(), f"// {marker}:END"]
+        embed = "\n".join(indent + line if line else "" for line in lines)
+        updated = updated[:start] + embed + updated[end:]
+    return updated
 
 
 def main():
@@ -34,22 +46,19 @@ def main():
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
     sources = {marker: path.read_text() for marker, path in SOURCES.items()}
-    stale = []
+    stale = {}
     for name in TARGETS:
         path = ROOT / name
         original = path.read_text()
 
-        updated = original
-        for marker, source in sources.items():
-            updated, count = replace_helper(updated, marker, source)
-            if count != 1:
-                raise SystemExit(f"{name}: expected one {marker} helper, found {count}")
+        updated = replace_helpers(name, original, sources)
         if updated != original:
-            stale.append(name)
-            if not args.check:
-                path.write_text(updated)
+            stale[name] = updated
     if args.check and stale:
         raise SystemExit("Outdated Stability helper embeds: " + ", ".join(stale))
+    if not args.check:
+        for name, updated in stale.items():
+            (ROOT / name).write_text(updated)
     print("Stability helper embeds verified." if args.check else f"Updated {len(stale)} cards.")
 
 

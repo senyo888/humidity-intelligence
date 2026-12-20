@@ -414,6 +414,20 @@ class HIAutomationEngine:
                     return None
             if self._missing_required_telemetry(house_humidity) or self._room_alert_reading_gap():
                 return None
+            # The built-in matchers skip missing readings. A healthy average
+            # cannot qualify the away exception for another unchecked room.
+            for sensors in _room_map(self.telemetry).values():
+                if "humidity" not in sensors:
+                    continue
+                humidity = _get_float(self.hass, sensors["humidity"], sensor_type="humidity", require_reported=True)
+                if humidity is None:
+                    return None
+                if "temperature" in sensors:
+                    temperature = _get_float(
+                        self.hass, sensors["temperature"], sensor_type="temperature", require_reported=True
+                    )
+                    if temperature is None or dew_point(temperature, humidity) is None:
+                        return None
             configured = self._configured_alert_details()
             if configured or self._inferred_alert_details(configured):
                 return None

@@ -116,6 +116,7 @@ def _precautions(rows, attrs, past):
             caveat = (
                 " Recheck humidity while airing. I can’t tell if it would go past the target." + caveat
             )
+    if conditional and attrs["temperature_band"] is not None:
         low, high = attrs["temperature_band"]
         outside = attrs["outdoor"][0]
         if any(outside < r["indoor"][0] <= low for r in conditional):
@@ -252,6 +253,10 @@ def guidance(facts, attrs, past, *, approved=(), detail=False):
             + ROOMS,
         )
     if position == "uncertain":
+        if all(r.get("temperature_target_needed") is True and
+               (r["humidity_position"], r["direction"]) in {("low", "higher"), ("high", "lower")}
+               for r in rows):
+            return explain("uncertain", _conditions(details["comparisons"][0]) + caveat + ROOMS)
         return GAP
     causes = {(r.get("temperature_hold"), r["direction"]) for r in rows}
     holds = {h for h, _ in causes}
@@ -374,7 +379,8 @@ def _reason(group):
     elif group["advice"] == "steady":
         line = "Humidity is in range. HI sees no need to air for humidity control."
     elif group["advice"] == "uncertain":
-        line = "HI cannot establish a benefit from airing."
+        line = (_conditions(group) if group.get("temperature_target_needed")
+                else "HI cannot establish a benefit from airing.")
     else:
         direction = "lower" if group["airing_effect"] == "lower" else "raise"
         if group["advice"] == "conditional":

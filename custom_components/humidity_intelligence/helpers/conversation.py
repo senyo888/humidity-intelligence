@@ -313,11 +313,11 @@ def normalise(text):
 def words(text):
     text = normalise(text)
     text = re.sub(r"^(?:hey |hi )?bella +", "", text).removeprefix("please ")
+    text = text.removesuffix(" please")
     if text in {"what about now", "how about now"}:
         return "what about now"
     return (
-        text.removesuffix(" please")
-        .removesuffix(" at the moment")
+        text.removesuffix(" at the moment")
         .removesuffix(" right now")
         .removesuffix(" now")
         .removesuffix(" please")

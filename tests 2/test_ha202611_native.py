@@ -1507,8 +1507,10 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
         observer = module.VentilationGuidance(entry, "hi_example_guidance", settings)
         observer.hass, observer.entity_id = self.hass, "sensor.example_guidance"
         observer._active = True
-        with patch.object(observer, "async_write_ha_state"), patch.object(module, "async_track_point_in_utc_time",
-                return_value=Mock()) as schedule:
+        # Capturing a traceback in the runner retains this native HA instance.
+        with (patch.object(observer, "async_write_ha_state") as write,
+              patch.object(module._LOGGER, "exception") as notice,
+              patch.object(module, "async_track_point_in_utc_time", return_value=Mock()) as schedule):
             with patch.object(observer, "_observe", side_effect=ValueError("provider unavailable")):
                 observer._refresh()
             self.assertEqual(observer.native_value, "unknown")
@@ -1517,11 +1519,38 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(55 < delay.total_seconds() <= 60)
             retry()
             self.assertEqual(observer.extra_state_attributes["pm25"], {"configured":True, "value":None})
+            runtime = self.hass.data[module.DOMAIN][entry.entry_id]
+            self.assertIn("guidance_publication", runtime)
+            schedule.side_effect = [RuntimeError("timer unavailable"), Mock()]
+            observer._refresh()
+            self.assertEqual(observer.native_value, "unknown")
+            self.assertNotIn("guidance_publication", runtime)
+            self.assertNotIn("guidance_overshoot", runtime)
+            self.assertEqual(notice.call_count, 2)
+            schedule.side_effect = None
+            schedule.call_args.args[1]()
+            self.assertIn("guidance_publication", runtime)
+            self.assertIn("guidance_overshoot", runtime)
+            # Neither the expiry timer nor its retry can be installed. A later
+            # source update must still be able to restore the publication.
+            observer._attr_native_value = "conditional"
+            write.reset_mock()
+            schedule.reset_mock()
+            schedule.side_effect = RuntimeError("timer unavailable")
+            observer._refresh()
+            self.assertEqual(schedule.call_count, 2)
+            write.assert_called_once_with()
+            self.assertEqual(observer.native_value, "unknown")
+            self.assertEqual(runtime["ventilation_guidance_summary"], {"status": "unknown"})
+            self.assertNotIn("guidance_publication", runtime)
+            self.assertNotIn("guidance_overshoot", runtime)
+            schedule.side_effect = None
             rec = registry.async_get_or_create("sensor", "example", "first", suggested_object_id="example_particles",
                                               original_device_class="pm25")
             self.assertEqual(rec.entity_id, pm_id)
             self.hass.states.async_set(pm_id, "12", {"unit_of_measurement":"µg/m³", "device_class":"pm25"})
             observer._refresh()
+            self.assertIn("guidance_publication", runtime)
             self.assertEqual(observer.extra_state_attributes["pm25"]["value"], 12)
             registry.async_remove(pm_id)
             registry.async_get_or_create("sensor", "example", "other", suggested_object_id="example_particles",
@@ -2011,6 +2040,19 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
             reset.assert_not_awaited()
             self.assertEqual(room_status(), "conditional")
             self.assertIn("gate.no_output_change", str(runtime["runtime_display_reason"]))
+            # One healthy pair can keep the house averages available while a
+            # second configured pair cannot be checked for built-in risks.
+            extra = [{"room": "Other", "sensor_type": kind, "entity_id": f"sensor.other_{kind}"}
+                     for kind in ("temperature", "humidity")]
+            self.hass.states.async_set("sensor.other_temperature", "21", {"unit_of_measurement": "°C"})
+            with patch.object(engine, "telemetry", [*telemetry, *extra]):
+                self.hass.states.async_set("sensor.other_humidity", "unavailable")
+                await evaluate()
+                self.assertNotIn("window_comparison_until", runtime["completed_control"])
+                self.assertEqual(room_status(), "priority")
+                self.hass.states.async_set("sensor.other_humidity", "50", {"unit_of_measurement": "%"})
+                await evaluate()
+                self.assertEqual(room_status(), "conditional")
             inside = telemetry[1]["entity_id"]
             attrs = dict(self.hass.states.get(inside).attributes)
             for unsafe in ("91", "unavailable"):

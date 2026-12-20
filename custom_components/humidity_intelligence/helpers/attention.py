@@ -101,27 +101,38 @@ def _observations(reader, user, query, detail):
             if not target:
                 incomplete = True
                 continue
-            comparison = []
-            results = [_one(reader, user, BadgeQuery(kind, name), local, now, target, comparison)
-                       for kind in kinds]
-            if (not all(isinstance(result, Summary) for result in results)
-                    or len(comparison) != len(kinds)
-                    or any(pair != comparison[0] for pair in comparison)):
-                incomplete = True
-                continue
         except PermissionError:
             refused = True
-            continue
-        except _Stale:
-            stale = incomplete = True
             continue
         except (AttributeError, KeyError, ValueError, TypeError, OverflowError):
             incomplete = True
             continue
+        comparison = []
+        results = {}
+        for kind in kinds:
+            try:
+                result = _one(reader, user, BadgeQuery(kind, name), local, now, target, comparison)
+            except PermissionError:
+                return DENIED, ()
+            except _Stale:
+                stale = True
+                continue
+            except (AttributeError, KeyError, ValueError, TypeError, OverflowError):
+                continue
+            if isinstance(result, Summary):
+                results[kind] = result.facts["risk"]
+        if len(results) != len(kinds):
+            incomplete = True
+            # A verified warning stands alone. A single low rating cannot
+            # establish that both conditions are low.
+            if not results or all(level == "low" for level in results.values()):
+                continue
+        if len(comparison) != len(results) or any(pair != comparison[0] for pair in comparison):
+            incomplete = True
+            continue
         links.extend(local)
         times.extend(comparison[0][1])
-        for kind, result in zip(kinds, results, strict=True):
-            level = result.facts["risk"]
+        for kind, level in results.items():
             if query.room or level != "low":
                 grouped[level, kind].append(name)
     if not times:

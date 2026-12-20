@@ -57,15 +57,32 @@ def permitted(folder: Path) -> frozenset[str]:
     return frozenset(pins)
 
 
-def server_context(folder: Path):
+class CertificateAddressError(ValueError):
+    """The leaf certificate does not identify the requested IP address."""
+
+
+def server_context(folder: Path, address: IPv4Address):
+    # Only the HA server needs X.509 parsing. The device client stays stdlib-only.
+    from cryptography import x509
+
     permitted(folder)
+    certificate = private_file(folder / "server.pem")
+    leaf = x509.load_pem_x509_certificate(certificate.read_bytes())
+    try:
+        names = leaf.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
+    except x509.ExtensionNotFound:
+        raise CertificateAddressError from None
+    except (x509.DuplicateExtension, x509.UnsupportedGeneralNameType):
+        raise ValueError("Invalid server certificate") from None
+    if address not in names.get_values_for_type(x509.IPAddress):
+        raise CertificateAddressError
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     ctx.minimum_version = ssl.TLSVersion.TLSv1_3
     ctx.num_tickets = 0
     ctx.verify_mode = ssl.CERT_REQUIRED
     ctx.load_verify_locations(cafile=str(private_file(folder / "ca.pem")))
     ctx.load_cert_chain(
-        private_file(folder / "server.pem"),
+        certificate,
         private_file(folder / "server.key", True),
         password=lambda: b"",
     )
@@ -129,7 +146,7 @@ class Listener:
         port = self.entry.data["port"]
         if type(port) is not int or not 1024 <= port <= 65535:
             raise ValueError("Invalid local port")
-        ctx = await self.hass.async_add_executor_job(server_context, self.folder)
+        ctx = await self.hass.async_add_executor_job(server_context, self.folder, addr)
         self.server = await asyncio.start_server(
             self.accept,
             str(addr),
@@ -189,7 +206,8 @@ class Listener:
             route = host.offer(self.entry, writer, local_only=True)
             if not route:
                 return
-            deadline = monotonic() + OFFER_TIMEOUT
+            offer_timeout = getattr(host, "offer_timeout", None)
+            deadline = monotonic() + (offer_timeout if offer_timeout is not None else OFFER_TIMEOUT)
             approved = False
             while not self.closed:
                 try:
@@ -207,11 +225,14 @@ class Listener:
                     or self.get_host() is not host
                 ):
                     return
-                if not approved and monotonic() >= deadline:
+                expired = not approved and monotonic() >= deadline
+                # Older HI hosts cannot distinguish an on-time grant from a
+                # late one. Keep their original conservative cutoff.
+                if expired and offer_timeout is None:
                     return
                 if host.discover(route):
                     approved = True
-                elif approved:
+                elif approved or expired:
                     return
                 if line is None:
                     continue

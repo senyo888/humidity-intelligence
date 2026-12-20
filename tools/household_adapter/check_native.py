@@ -3,6 +3,7 @@
 import asyncio
 import contextlib
 import json
+import os
 import shutil
 import socket
 import sys
@@ -11,7 +12,7 @@ from datetime import UTC, datetime
 from ipaddress import IPv4Address, IPv6Address
 from pathlib import Path
 from types import MappingProxyType
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 from homeassistant import bootstrap, core, loader
 from homeassistant.config_entries import ConfigEntry, ConfigEntryState
@@ -84,6 +85,50 @@ def entry(domain, data, options):
     )
 
 
+async def check_reply_frames():
+    """Each invalid envelope must close its stream before reaching the caller."""
+    from client import Device
+    from hi_household_adapter.transport import DENIED
+
+    question, discovery, visible = {"question": "Why?"}, {"list": True}, {"visible": True}
+    answer = {"version": 1, "status": "answered", "reason": "explained", "answer": "Example."}
+    tools = {"version": 1, "tools": list(QUESTIONS)}
+    clear = {"version": 1, "clear": True}
+    for request, payload in (
+        (question, []),
+        (question, {"version": 1}),
+        (question, {**answer, "version": 1.0}),
+        (question, {**answer, "status": "other"}),
+        (question, {**answer, "answer": None}),
+        (question, {**answer, "reason": 1}),
+        (question, {**answer, "facts": []}),
+        (question, {**answer, "facts": {"values": [float("nan")]}}),
+        (question, {**answer, "facts": {"value": float("inf")}}),
+        (question, {**answer, "facts": {"value": float("-inf")}}),
+        (question, b'{"version":1,"status":"answered","reason":"ok","answer":"Example.","facts":{"n":1e999}}'),
+        (question, {"version": 1, **DENIED, "facts": {}}),
+        (question, tools),
+        (question, clear),
+        (discovery, {**tools, "version": True}),
+        (discovery, {**tools, "tools": [1]}),
+        (discovery, answer),
+        (visible, {**clear, "clear": 1}),
+        (visible, {**clear, "answer": "Example."}),
+        (visible, b'{"version":2,"version":1,"clear":true}'),
+        (visible, b'\xff'),
+    ):
+        reader = asyncio.StreamReader()
+        reader.feed_data((payload if isinstance(payload, bytes) else json.dumps(payload).encode()) + b"\n")
+        writer = Mock(is_closing=Mock(return_value=False), drain=AsyncMock())
+        try:
+            await Device(reader, writer)._exchange(request)
+        except ValueError:
+            writer.close.assert_called_once_with()
+        else:
+            raise AssertionError("Malformed household reply accepted")
+    print("PASS malformed and mismatched replies close their streams")
+
+
 async def run(d):
     domain = "humidity_intelligence"
     sys.path.insert(0, d)
@@ -92,6 +137,7 @@ async def run(d):
     from client import Device, DeviceBusy
     from provision import provision
 
+    await check_reply_frames()
     bundle = Path(d) / "private"
     unsafe = Path(d) / "checkout"
     unsafe.mkdir()
@@ -102,7 +148,60 @@ async def run(d):
         assert not (unsafe / "keys").exists()
     else:
         raise AssertionError("Provisioning wrote into a checkout")
+    # A buffered write can report its first failure on close.
+    before = set(Path(d).iterdir())
+    fdopen = os.fdopen
+    closed = 0
+
+    @contextlib.contextmanager
+    def fail_on_close(*args, **kwargs):
+        nonlocal closed
+        with fdopen(*args, **kwargs) as stream:
+            yield stream
+        closed += 1
+        if closed == 5:
+            raise OSError("Synthetic close failure")
+
+    with patch.object(os, "fdopen", fail_on_close):
+        try:
+            provision(bundle, ADDRESS, 2)
+        except OSError:
+            assert closed == 5 and set(Path(d).iterdir()) == before
+        else:
+            raise AssertionError("Incomplete kit published")
+
+    raced = Path(d) / "raced"
+
+    @contextlib.contextmanager
+    def competing_destination(*args, **kwargs):
+        with fdopen(*args, **kwargs) as stream:
+            yield stream
+        raced.mkdir(exist_ok=True)
+
+    with patch.object(os, "fdopen", competing_destination):
+        try:
+            provision(raced, ADDRESS, 1)
+        except FileExistsError:
+            assert not any(raced.iterdir()) and set(Path(d).iterdir()) == before | {raced}
+        else:
+            raise AssertionError("Replaced an empty directory created during provisioning")
+    before.add(raced)
+    with patch.object(Path, "rename", side_effect=OSError("Synthetic publish failure")):
+        try:
+            provision(bundle, ADDRESS, 1)
+        except OSError:
+            assert set(Path(d).iterdir()) == before
+        else:
+            raise AssertionError("Expected publication failure")
+
     pins = provision(bundle, ADDRESS, 2)
+    try:
+        provision(bundle, ADDRESS, 1)
+    except FileExistsError:
+        assert set(Path(d).iterdir()) == before | {bundle}
+    else:
+        raise AssertionError("Existing device kit replaced")
+    print("PASS failed provisioning cleanup, same-path retry and existing kit protection")
     bundle.joinpath(ADAPTER).rename(Path(d) / ADAPTER)
     pin_list = Path(d) / ADAPTER / "devices.txt"
     h = core.HomeAssistant(d)
@@ -205,7 +304,7 @@ async def run(d):
         engine = rt["automation_engine"]
         assert get_household(h, hi.entry_id) is None
 
-        async def choose(pin=None, enabled=True):
+        async def choose(pin=None, enabled=True, before_save=None):
             manager = h.config_entries.options
             start = await manager.async_init(hi.entry_id)
             assert "options_household" in start["menu_options"]
@@ -224,10 +323,17 @@ async def run(d):
                 req["household_connections"] = hits
             menu = await manager.async_configure(fid, req)
             assert "options_done" in menu["menu_options"]
+            original = dict(hi.options)
+            if before_save:
+                before_save()
             saved = await manager.async_configure(fid, {"next_step_id": "options_done"})
-            assert saved["type"] == "create_entry"
             await h.async_block_till_done()
             assert h.data[domain][hi.entry_id]["automation_engine"] is engine
+            if before_save:
+                assert saved["type"] == "abort" and saved["reason"] == "household_connection_unavailable"
+                assert dict(hi.options) == original
+                return
+            assert saved["type"] == "create_entry"
             assert hi.options["household_answers"] is enabled and len(
                 hi.options["household_connections"]
             ) == int(pin is not None)
@@ -241,12 +347,69 @@ async def run(d):
         flow = h.config_entries.flow
         form = await flow.async_init(ADAPTER, context={"source": "user"})
         assert form["type"] == "form"
+        from custom_components.hi_household_adapter import async_setup_entry
+        from custom_components.hi_household_adapter.config_flow import HouseholdAdapterFlow
+        from homeassistant.exceptions import ConfigEntryNotReady
+
+        with socket.socket() as occupied:
+            occupied.bind((ADDRESS, 0))
+            occupied.listen()
+            config = {"address": ADDRESS, "port": occupied.getsockname()[1], "hi_entry": hi.entry_id}
+            try:
+                await async_setup_entry(h, entry(ADAPTER, config, {}))
+            except ConfigEntryNotReady as err:
+                assert "port already in use" in str(err) and "unused port" in str(err)
+            else:
+                raise AssertionError("Opened an occupied port")
+
+        # A replacement entry or a withdrawal at the last await must abort setup.
+        set_unique_id = HouseholdAdapterFlow.async_set_unique_id
+        entries = h.config_entries.async_entries
+        replaced = False
+
+        async def replace_entry(flow_instance, unique_id):
+            nonlocal replaced
+            result = await set_unique_id(flow_instance, unique_id)
+            replaced = True
+            return result
+
+        def lookup(*args, **kwargs):
+            if replaced and args == (domain,):
+                return [Mock(state=ConfigEntryState.LOADED, options=hi.options, entry_id=hi.entry_id)]
+            return entries(*args, **kwargs)
+
+        with (
+            patch.object(HouseholdAdapterFlow, "async_set_unique_id", replace_entry),
+            patch.object(h.config_entries, "async_entries", lookup),
+        ):
+            aborted = await flow.async_configure(form["flow_id"], {"address": ADDRESS, "port": 18766})
+        assert aborted["reason"] == "need_hi" and not entries(ADAPTER)
+        form = await flow.async_init(ADAPTER, context={"source": "user"})
+
+        async def withdraw(flow_instance, unique_id):
+            result = await set_unique_id(flow_instance, unique_id)
+            h.config_entries.async_update_entry(
+                hi, options={**hi.options, "household_answers": False}
+            )
+            return result
+
+        with patch.object(HouseholdAdapterFlow, "async_set_unique_id", withdraw):
+            aborted = await flow.async_configure(form["flow_id"], {"address": ADDRESS, "port": 18766})
+        assert aborted["reason"] == "enable_sharing" and not h.config_entries.async_entries(ADAPTER)
+        await h.async_block_till_done()
+        await choose()
+        host = get_household(h, hi.entry_id)
+        assert host and not host.connections()
+        form = await flow.async_init(ADAPTER, context={"source": "user"})
         # Setup must reject wildcard addresses for both families before binding.
         wildcards = (str(IPv4Address(0)), str(IPv6Address(0)))
         with loopback_port() as port:
             for bad in (*wildcards, "example.invalid", "192.0.2.1"):
                 form = await flow.async_configure(form["flow_id"], {"address": bad, "port": port})
                 assert form["errors"].get("address") == "invalid_address"
+            form = await flow.async_configure(form["flow_id"], {"address": "127.0.0.2", "port": port})
+            assert form["errors"].get("address") == "certificate_address"
+            assert not h.config_entries.async_entries(ADAPTER)
             key = Path(d) / ADAPTER / "server.key"
             await asyncio.to_thread(key.chmod, 0o644)
             form = await flow.async_configure(form["flow_id"], {"address": ADDRESS, "port": port})
@@ -261,6 +424,7 @@ async def run(d):
         ).is_relative_to(d)
         assert Path(sys.modules["custom_components." + ADAPTER].__file__).is_relative_to(d)
         print("HI and separate companion loaded from the temporary configuration")
+        print("PASS occupied port, HI replacement, sharing withdrawal and certificate IP mismatch")
 
         async def connect(number=1):
             return await Device.connect(bundle / f"device-{number}", ADDRESS, port)
@@ -306,14 +470,49 @@ async def run(d):
         assert not host.connections()
         # The five minute offer boundary applies even if a selection arrives during a read.
         from custom_components.hi_household_adapter import transport
+        from custom_components.humidity_intelligence import household
 
-        with patch.object(transport, "monotonic", return_value=0) as clock:
+        with (
+            patch.object(transport, "monotonic", return_value=0) as clock,
+            patch.object(household, "monotonic", clock),
+        ):
+            early = await connect()
+            assert await early.discover() == asdict(DENIED)
+            # Use HA's real menu dispatch. Keeping the draft must not approve
+            # the stream, reload HI or trap the user on the confirmation form.
+            manager = h.config_entries.options
+            fid = (await manager.async_init(hi.entry_id))["flow_id"]
+            await manager.async_configure(fid, {"next_step_id": "options_gates"})
+            await manager.async_configure(fid, {"alert_only_mode": True})
+            await manager.async_configure(fid, {"next_step_id": "options_household"})
+            await manager.async_configure(fid, {
+                "household_answers": True, "household_connections": list(host.connections()),
+            })
+            prompt = await manager.async_configure(fid, {"next_step_id": "options_done"})
+            assert prompt["type"] == "form" and prompt["step_id"] == "options_done"
+            menu = await manager.async_configure(fid, {"action": "edit"})
+            assert "options_household" in menu["menu_options"]
+            manager.async_abort(fid)
+            assert h.data[domain][hi.entry_id]["automation_engine"] is engine
+            assert await early.discover() == asdict(DENIED)
+            clock.return_value = transport.OFFER_TIMEOUT - 1
+            await choose(pins["device-1"])
+            clock.return_value = transport.OFFER_TIMEOUT + 1
+            assert (await early.discover())["tools"] == list(TOOLS)
+            await early.close()
+
+            clock.return_value = 0
             late = await connect()
             assert await late.discover() == asdict(DENIED)
-            clock.return_value = transport.OFFER_TIMEOUT
-            await choose(pins["device-1"])
+
+            def expire():
+                clock.return_value = transport.OFFER_TIMEOUT
+
+            await choose(pins["device-1"], before_save=expire)
+            assert not host.connections()
             await rejected(late)
         assert not host.connections()
+        print("PASS approval before expiry retained, save at expiry rejected without changing options")
         # An interrupted read cannot supply its answer to the next question.
         waiting = await connect()
         blocked = asyncio.Event()
@@ -419,6 +618,7 @@ async def run(d):
             assert await device.ask(QUESTIONS[DASHBOARD]) == asdict(DENIED)
         await choose(pins["device-1"])
         assert set((await panel.discover())["tools"]) == set(QUESTIONS) == set(TOOLS)
+        assert await panel._exchange({"visible": True}) == {"clear": True}
         with patch.object(type(h.services), "async_call", new_callable=AsyncMock) as writes:
             for topic, q in QUESTIONS.items():
                 assert await speaker.ask(q) == asdict(DENIED)
@@ -588,8 +788,6 @@ async def run(d):
         pending_reader, pending = await asyncio.open_connection(ADDRESS, port)
         await asyncio.sleep(0.05)
         # A different broken writer cannot skip cancellation of either session.
-        from unittest.mock import Mock
-
         listener = adapter.runtime_data
         broken = Mock()
         broken.close.side_effect = OSError

@@ -339,19 +339,17 @@ class _Question(llm.Tool):
 
 def _window_detail(api, user, data, first):
     """Keep legacy MCP fields. Add detail only under the same priority and login checks as Assist."""
-    if data["whole_house"] == "incomplete":
-        # Partial coverage can still carry room counts and a venting caution.
-        # Keep the gap response but never return comparisons across a gate change.
-        if data.get("room_evidence"):
-            _, witness = Publications(api.hass, api.entry, channel=MCP_ROOMS).window(user, data, first)
-            if not witness:
-                raise ValueError("Current window evidence is unavailable")
+    if data["whole_house"] == "incomplete" and not data.get("room_evidence"):
         return None
-    if data["whole_house"] not in {"steady", "conditional", "adverse", "mixed", "uncertain"}:
-        return None
+    # A new CO gate can supersede even an unexpired moisture alert or hold.
+    # Validate before returning either the original fields or optional detail.
     reader = Publications(api.hass, api.entry, channel=MCP_ROOMS)
     result, witness = reader.window(user, data, first)
-    if not witness or (result.status != "answered" and data["whole_house"] != "uncertain"):
+    if not witness:
+        raise ValueError("Current window evidence is unavailable")
+    if data["whole_house"] not in {"steady", "conditional", "adverse", "mixed", "uncertain"}:
+        return None
+    if result.status != "answered" and data["whole_house"] != "uncertain":
         raise ValueError("Current window evidence is unavailable")
     if result.status == "answered" and hasattr(result, "facts"):
         data["window_details"] = result.facts

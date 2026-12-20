@@ -418,7 +418,7 @@ def _live_badge(question, selected):
     ):
         return selected, None
     if q in ("what is condensation risk", "what is mould risk", "what is mold risk",
-             "what is drift", "what is humidity") and not re.search(r"\b(?:now|currently)\b", normalise(question)):
+             "what is drift", "what is humidity") and not re.search(r"\b(?:now|currently|today)\b", normalise(question)):
         return None, None
     intro = (r"(?:(?:what is|what s|whats|how is|how s|hows|how are|what about|how about|and|show me|check|"
              r"is|is there|do we have|are we at|should i worry about|should i be worried about|"
@@ -507,7 +507,7 @@ def explain_dashboard(question="", *, selected=None, layout=None, revision=None)
         return {"status": "refused", "answer": "I can explain dashboard controls. I cannot operate them."}
     if revision is not None and (layout == "standalone" or revision not in COMPATIBLE_GUIDES):
         return {"status": "unsupported_revision",
-                "answer": "I can describe revisions 68 through 72 of the full cards. I can’t verify that card revision."}
+                "answer": f"I can describe revisions 68 through {GUIDE_REVISION} of the full cards. I can’t verify that card revision."}
     # A request for “your reason” is not a selection of the Reason strip.
     # Assist can resolve it against its own conversation. Stateless callers
     # must supply the intended subject explicitly.
@@ -529,6 +529,11 @@ def explain_dashboard(question="", *, selected=None, layout=None, revision=None)
                 **({"device_question": request.device_question} if request.device_question else {}),
                 "answer": "I don’t have permission here to read the current result."}
     query = _query(words)
+    # A colour describes the resident's display. Keep it in the original words
+    # for the disclaimer, but allow a complete sample question about that score.
+    quantity = re.sub(rf"\b{_COLOURS} (?=stability score\b)", "", query, count=1)
+    if quantity != query and count_focus(quantity) == "score_count":
+        query = quantity
     if not selected and query in {"why ventilate", "why ventilation", "do we need ventilation", "why is it on"}:
         return _clarify("Do you mean window advice or mechanical ventilation?")
     # A conjunction inside one card label is not a switch to another topic.
@@ -701,7 +706,11 @@ def explain_dashboard(question="", *, selected=None, layout=None, revision=None)
             response.update(status="denied", basis="live_access_required", live_question=topic.live)
             if subject == "stability" and count_focus(query) == "score_count":
                 response["sample_count"] = (
-                    "collected" if re.search(r"\b(?:collected|got|have so far)\b", question_words(query))
+                    "collected" if re.search(
+                        r"\b(?:collected|got|have so far|(?:do|does) "
+                        r"(?:we|i|you|hi|humidity intelligence|(?:\w+ ){0,2}score) (?:still )?have)\b",
+                        question_words(query),
+                    )
                     else "remaining"
                 )
             colour = re.search(r"\b" + _COLOURS + r"\b", words)

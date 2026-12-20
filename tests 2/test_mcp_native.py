@@ -144,10 +144,11 @@ class NativeFixture(unittest.IsolatedAsyncioTestCase):
                                       direction="lower", indoor=[21, 28])], alert_airing=None)
         self.publish_guidance()
 
-    def ordinary_window_conditions(self):
-        # Routine guidance requires the same current native gates as Assist.
+    def ordinary_window_conditions(self, *, gate=None):
+        # Guidance requires the same current native gates as Assist.
         native = import_module(PACKAGE + ".outdoor.sensor")
-        for key, state in {"co": "off", "enabled": "on", "pause": "idle", "manual": "off"}.items():
+        for key, state in {"co": "on" if gate == "co" else "off", "enabled": "off" if gate == "priority" else "on",
+                           "pause": "idle", "manual": "off"}.items():
             domain, suffix = native.NATIVE[key]
             row = self.registry.async_get_or_create(
                 domain, api.DOMAIN, f"hi_{self.entry.entry_id}_{suffix}", config_entry=self.entry)
@@ -156,6 +157,8 @@ class NativeFixture(unittest.IsolatedAsyncioTestCase):
             "normal", "monitoring", "neutral", "Example", (
                 reason.ReasonLine("why", "system", "normal.no_higher_priority_lane", "selected", "Monitoring"),
             )))
+        if gate == "alert":
+            normal = self.reason  # A recorded, unmapped moisture alert still takes priority.
         self.runtime.update(runtime_display_reason=normal, automation_engine=SimpleNamespace(
             guidance_decision_status=lambda: "current"))
         self.runtime["completed_control"]["reason"] = normal
@@ -329,8 +332,12 @@ class NativeAnswers(NativeFixture):
                 no_live = await self.call(DASHBOARD, instance=host, selected=k, question="Why now?")
                 self.assertEqual(no_live.data["status"], "denied")
                 self.assertNotIn("evidence", no_live.data)
+        original = host.llm_context
         host.llm_context = (await self.instance()).llm_context
         self.assertTrue((await self.call(DASHBOARD, instance=host, question="Explain Outputs")).error)
+        host.llm_context = original
+        self.assertEqual((await self.call(DASHBOARD, instance=host, question="Explain Outputs")).data["status"],
+                         "explained")
         hi._stop_mcp(self.runtime)
         self.assertTrue((await self.call(DASHBOARD, instance=host, question="Explain Outputs")).error)
 
@@ -395,6 +402,7 @@ class NativeAnswers(NativeFixture):
         self.assertEqual(missing["status"], "unavailable")
         self.assertIn("alert", missing["definition"])
         self.assertNotIn("evidence", missing)
+        self.ordinary_window_conditions(gate="co")
         self.publish_guidance(status="co", cause="co", whole_house_qualified=False)
         self.assertEqual((await ask())["status"], "answered")
         instance.llm_context = (await self.instance(self.owner)).llm_context
@@ -454,12 +462,17 @@ class NativeAnswers(NativeFixture):
         self.assertEqual(direct["why"], "coverage")
         self.publish_guidance(status="incomplete", whole_house_qualified=False, cause="stale")
         self.assertEqual((await advice())["status"], "stale")
+        self.ordinary_window_conditions(gate="co")
         self.publish_guidance(status="co", whole_house_qualified=False, cause="co")
         self.assertIn("CO emergency", (await advice())["answer"])
+        self.ordinary_window_conditions(gate="alert")
         self.publish_guidance(status="priority", whole_house_qualified=False, cause="alert")
         self.assertIn("moisture alert", (await advice())["answer"])
-        self.publish_guidance(status="manual")
+        self.ordinary_window_conditions(gate="priority")
+        self.publish_guidance(status="priority", whole_house_qualified=False, cause="priority")
         self.assertIn("hold", (await advice())["answer"])
+        self.publish_guidance(status="manual")
+        self.assertEqual((await advice())["status"], "unavailable")
 
     async def test_warning_label_is_not_evidence_or_permission_for_a_live_read(self):
         self.ordinary_window_conditions()
@@ -705,6 +718,58 @@ class NativeAnswers(NativeFixture):
         cycle["reason"]["family"] = "alert"
         self.assertEqual((await self.call(HUMIDITY)).data["lanes"]["level2"]["demand"], "not_established")
 
+    async def test_new_native_co_withdraws_ordinary_control_and_humidification(self):
+        self.ordinary_window_conditions()
+        domain, suffix = import_module(PACKAGE + ".outdoor.sensor").NATIVE["co"]
+        co = self.registry.async_get_entity_id(domain, api.DOMAIN, f"hi_{self.entry.entry_id}_{suffix}")
+        client = await self.instance()
+        for topic, selected in ((CONTROL, "reason"), (HUMIDITY, "humidifier")):
+            query = dict(selected=selected, question="Why now?")
+            baseline = (await self.call(topic, instance=client)).data
+            self.assertIn("evidence", (await self.call(DASHBOARD, instance=client, **query)).data)
+            for signal, active, clear in ((co, "on", "off"),
+                                          (self.entities["air_control_mode"], "co_emergency", "normal")):
+                self.hass.states.async_set(signal, active)
+                direct = await self.call(topic, instance=client)
+                dashboard = await self.call(DASHBOARD, instance=client, **query)
+                with self.subTest(topic=topic, signal=active, path="fixed"):
+                    self.assertTrue(direct.error)
+                    self.assertEqual(direct.data, {"status": "unavailable"})
+                with self.subTest(topic=topic, signal=active, path="dashboard"):
+                    self.assertEqual(dashboard.data["status"], "unavailable")
+                    self.assertNotIn("evidence", dashboard.data)
+                self.hass.states.async_set(signal, clear)
+                self.assertEqual((await self.call(topic, instance=client)).data, baseline)
+
+    async def test_verified_emergency_selection_reaches_both_control_answers(self):
+        self.ordinary_window_conditions(gate="co")
+        self.runtime["runtime_mode"] = "co_emergency"
+        self.set("air_control_mode", "co_emergency")
+        client = await self.instance()
+        for code, truth in (("co.output_level_selected", "selected"), ("co.output_isolated", "blocked"),
+                            ("co.output_unmapped", "unmapped")):
+            with self.subTest(code=code):
+                structured = reason.build_display_reason(reason.ReasonFacts(
+                    "co_emergency", "clearance_unavailable", "critical", "Example", (
+                        reason.ReasonLine("why", "safety", "co.clearance_unavailable", "unavailable", "Example"),
+                        reason.ReasonLine("action", "safety", code, truth, "Example"),
+                    )))
+                self.runtime["completed_control"].update(reason=structured, mode="co_emergency")
+                self.set("air_control_reason", "Example", display_reason=structured, humidifier_status=self.lanes)
+                direct = (await self.call(CONTROL, instance=client)).data
+                guide = (await self.call(DASHBOARD, instance=client, selected="reason", question="Why now?")).data
+                selected = truth == "selected"
+                self.assertEqual("selected emergency ventilation" in guide["answer"], selected)
+                self.assertIs(direct["emergency_response_selected"], selected)
+                self.assertIs(guide["evidence"]["emergency_response_selected"], selected)
+                self.assertEqual(direct["equipment_response"], "unconfirmed")
+                self.assertEqual(direct["current_alarm"], "not_assessed")
+                self.assertIn("cannot confirm whether a fan ran", guide["answer"])
+                if not selected:
+                    self.assertIn({"scope": "safety", "status": truth}, direct["limitations"])
+                humidification = (await self.call(HUMIDITY, instance=client)).data
+                self.assertEqual(humidification["lanes"]["level1"]["demand"], "not_established")
+
     async def test_manual_alert_observation_and_degraded_alerts_only(self):
         def decision(mode, family, variant, attention, lines):
             structured = reason.build_display_reason(reason.ReasonFacts(family, variant, attention,
@@ -720,7 +785,8 @@ class NativeAnswers(NativeFixture):
         reply = (await self.call(CONTROL)).data
         self.assertTrue(reply["manual_alert_observed"] and reply["manual_co_exception"])
         explanation = (await self.call(DASHBOARD, selected="reason", question="Why now?")).data
-        self.assertIn("CO emergency protection can still act", explanation["answer"])
+        self.assertIn("Carbon monoxide emergency protection can still act", explanation["answer"])
+        self.assertIn("alert during manual control", explanation["answer"])
         decision("normal", "normal", "monitoring_with_degraded_alert", "degraded", [
             ("why", "system", "normal.alert_only_monitoring", "selected"),
             ("notice", "safety", "alert.degraded_candidate_not_selected", "unmapped")])
@@ -733,9 +799,12 @@ class NativeAnswers(NativeFixture):
         self.assertEqual(reply["current_alarm"], "not_assessed")
         self.assertIn({"scope": "safety", "status": "blocked"}, reply["limitations"])
         answer = await self.call(DASHBOARD, selected="reason", question="Why now?")
-        self.assertIn("Safety was blocked", answer.data["answer"])
+        self.assertIn("safety response was blocked", answer.data["answer"])
+        self.assertIn("lacked evidence to check clearance", answer.data["answer"])
+        self.assertIn("not a current alarm check", answer.data["answer"])
 
     async def test_priority_pause_and_failed_publication_withdraw_routine_guidance(self):
+        self.ordinary_window_conditions(gate="alert")
         self.publish_guidance(status="priority", cause="alert",
                               rooms=[{"key": "one", "status": "priority"}, {"key": "two", "status": "steady"}],
                               alert_airing={"rooms": [{"key": "one"}]})
@@ -750,6 +819,7 @@ class NativeAnswers(NativeFixture):
         self.hass.config_entries.async_update_entry(self.entry, data={"airing_advice_paused": True})
         self.assertTrue((await self.call(GUIDANCE)).error)
         for status, cause in (("co", "co"), ("priority", "alert"), ("priority", "user_paused")):
+            self.ordinary_window_conditions(gate=cause)
             self.publish_guidance(status=status, cause=cause, airing_advice_paused=True)
             reply = await self.call(GUIDANCE)
             self.assertFalse(reply.error)
@@ -797,6 +867,71 @@ class NativeAnswers(NativeFixture):
                 self.assertEqual(halo["evidence"], reply)
             payload["movement"]["delta_points"] = 5
             self.assertTrue((await self.call(SCORE)).error)
+
+    async def test_new_native_co_vetoes_earlier_alert_and_holds_on_both_mcp_paths(self):
+        instance = await self.instance()
+        native = import_module(PACKAGE + ".outdoor.sensor")
+        for gate in ("alert", "priority", "user_paused"):
+            with self.subTest(gate=gate):
+                paused = gate == "user_paused"
+                self.hass.config_entries.async_update_entry(self.entry, data={"airing_advice_paused": paused})
+                self.ordinary_window_conditions(gate=gate)
+                self.publish_guidance(status="priority", cause=gate, airing_advice_paused=paused,
+                                      rooms=[{"key": "one", "status": "priority"}],
+                                      alert_airing={"rooms": [{"key": "one"}]} if gate == "alert" else None)
+                original = await self.call(GUIDANCE, instance=instance)
+                self.assertFalse(original.error)
+                if gate == "alert":
+                    self.assertEqual(original.data["qualified_exceptions"], 1)
+                query = dict(selected="logo", question="Why now?")
+                self.assertIn("evidence", (await self.call(DASHBOARD, instance=instance, **query)).data)
+                domain, suffix = native.NATIVE["co"]
+                co = self.registry.async_get_entity_id(domain, api.DOMAIN, f"hi_{self.entry.entry_id}_{suffix}")
+                self.hass.states.async_set(co, "on")
+                direct = await self.call(GUIDANCE, instance=instance)
+                dashboard = await self.call(DASHBOARD, instance=instance, **query)
+                self.assertTrue(direct.error)
+                self.assertEqual(dashboard.data["status"], "unavailable")
+                self.assertNotIn("evidence", dashboard.data)
+                self.assertNotIn("qualified_exceptions", str((direct.data, dashboard.data)))
+                self.publish_guidance(status="co", cause="co", airing_advice_paused=paused)
+                self.assertEqual((await self.call(GUIDANCE, instance=instance)).data["why"], "follow_co_alert")
+                self.assertIn("CO emergency", (await self.call(DASHBOARD, instance=instance, **query)).data["answer"])
+
+    async def test_registry_restoration_requires_new_humidifier_observation(self):
+        eid = "humidifier.shared"
+        self.hass.states.async_remove(eid)
+        old = self.registry.async_get_or_create("humidifier", "example", "shared", suggested_object_id="shared")
+        self.hass.states.async_set(eid, "off")
+        cycle = self.runtime["completed_control"]
+        cycle["output_ids"] = ((eid, api.output_binding(self.hass, eid)),)
+        cached = await self.instance()
+        publications = api.Publications(self.hass, self.entry)
+        self.assertIs(old, self.registry.async_get_or_create("humidifier", "example", "shared"))
+        self.hass.states.async_set(eid, "on")
+        self.assertFalse((await self.call(HUMIDITY, instance=cached)).error)
+        self.assertEqual(publications.read(self.reader, HUMIDITY)[0].status, "answered")
+        self.registry.async_remove(eid)
+        self.hass.states.async_remove(eid)
+        new = self.registry.async_get_or_create("humidifier", "example", "shared", suggested_object_id="shared")
+        self.hass.states.async_set(eid, "on")
+        self.assertIsNot(old, new)
+        self.assertEqual((new.entity_id, new.id, new.created_at), (eid, old.id, old.created_at))
+        self.assertTrue((await self.call(HUMIDITY, instance=cached)).error)
+        self.assertNotIn(HUMIDITY, [tool.name for tool in (await self.instance()).tools])
+        self.assertEqual(publications.read(self.reader, HUMIDITY)[0].status, "unavailable")
+        guide = (await self.call(DASHBOARD, selected="humidifier", question="Why now?")).data
+        self.assertNotIn("evidence", guide)
+        cycle["output_ids"] = ((eid, api.output_binding(self.hass, eid)),)
+        self.assertFalse((await self.call(HUMIDITY)).error)
+        self.assertTrue((await self.call(HUMIDITY, instance=cached)).error)
+        self.assertEqual(publications.read(self.reader, HUMIDITY)[0].status, "answered")
+        # HA replaces the immutable row on an actual name edit. Rebind
+        # conservatively on the next completed observation in this case too.
+        self.registry.async_update_entity(eid, name="Example")
+        self.assertNotIn(HUMIDITY, [tool.name for tool in (await self.instance()).tools])
+        cycle["output_ids"] = ((eid, api.output_binding(self.hass, eid)),)
+        self.assertFalse((await self.call(HUMIDITY)).error)
 
     async def test_output_replacement_cannot_reuse_a_previous_observation(self):
         eid = "humidifier.shared"

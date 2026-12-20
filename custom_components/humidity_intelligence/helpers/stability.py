@@ -10,7 +10,7 @@ from statistics import median
 from typing import Any, Iterable, Optional
 
 from .air_quality import capture_configured_aq_evidence
-from .score_reading import prepare_reading
+from .score_reading import DURATION_REASONS, prepare_reading
 
 
 WINDOW_HOURS = 72
@@ -1744,10 +1744,8 @@ def _cap_reason_text(reason: Any) -> str:
         "recent_co_emergency_12h": "a backend CO-emergency state occurred within the last 12 hours",
         "current_co_warning": "a configured CO warning threshold is currently crossed",
         "recent_co_warning_12h": "a configured CO warning threshold was crossed within the last 12 hours",
-        "co_warning_duration_24h": "configured CO warning crossings met the 24-hour duration threshold",
+        **DURATION_REASONS,
         "air_quality_evidence_incomplete": "AQ evidence is incomplete",
-        "condensation_risk_duration_24h": "condensation Risk met the 24-hour duration threshold",
-        "mould_risk_duration_24h": "mould Risk met the 24-hour duration threshold",
     }.get(str(reason), "a backend stability classification cap applies")
 
 

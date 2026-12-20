@@ -93,7 +93,15 @@ sharing withdraws access. Disable the adapter entry to close its port.
    **Household explanations**. Match the adapter and the entire SHA-256
    certificate fingerprint against the intended device using an independent
    trusted display or its provisioning record. Leave unrecognised entries clear.
-3. Select the matching connection and save. Ask one of the questions above.
+3. Select the matching connection and save within five minutes of connecting.
+   If you try to approve an expired or disconnected device, HI cancels
+   that save and keeps the previous settings. Reconnect, reopen settings
+   and check the fingerprint again before retrying.
+   If you also edit settings that reload HI, choose **Keep editing** to
+   review the draft or **Save without new device approvals** to apply
+   those settings first. After the reload, reconnect each intended
+   device and approve its new connection separately.
+   Ask one of the questions above.
    No personal login, tool name, additional MCP setup or approval per question
    is required. A client may handle more phrasing than HI’s English shortcuts.
 4. Deselect the connection and save to revoke it. Disable sharing and save
@@ -124,7 +132,9 @@ chain and revocation and requires mutual TLS. The client must verify the host.
 Pass the accepted pair to
 `await host.async_serve(adapter_entry, reader, writer, local_only=True)`.
 This method takes ownership of the stream. HI verifies the server-side
-connection, certificate validity and pin. Approval binds the live stream to
+connection, certificate validity and pin. Unapproved offers expire after
+five minutes. An approval made within that period remains valid for the
+connection even if the next poll arrives later. Approval binds the stream to
 the current HI and adapter entries. Replacement retires earlier handles.
 Only a random selection value remains in options. Neither the fingerprint nor
 a saved selection can authenticate another connection.

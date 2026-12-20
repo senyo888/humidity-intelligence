@@ -35,7 +35,33 @@ class _Expired(ValueError):
     """A known publication is outside its validity interval."""
 
 
-def _published(api, name, sources):
+def _entry_record(registry, entry, domain, suffix):
+    uid = f"hi_{entry.entry_id}_{suffix}"
+    entity = registry.async_get_entity_id(domain, DOMAIN, uid)
+    row = registry.async_get(entity) if entity else None
+    if (
+        row
+        and row.config_entry_id == entry.entry_id
+        and row.platform == DOMAIN
+        and row.unique_id == uid
+        and row.disabled_by is None
+    ):
+        return row
+    return None
+
+
+def _current_priority(api, name, rows):
+    """Use only this entry's native signals as a veto, never as answer data."""
+    registry = er.async_get(api.hass)
+
+    def state(key):
+        record = _entry_record(registry, api.entry, *NATIVE[key])
+        return api.hass.states.get(record.entity_id) if record else None
+
+    return state("co"), rows[1] if name == CONTROL else state("mode")
+
+
+def _published(api, name, sources, *, priority=None):
     """Use exactly the same bound publication for live tool and dashboard reads."""
     keys = QUESTIONS[name].sources
     rows = [api.hass.states.get(eid) for eid in sources[: len(keys)]]
@@ -53,6 +79,12 @@ def _published(api, name, sources):
     attrs = first.attributes
     if keys[0] == "air_control_reason":
         completed = runtime["completed_control"]
+        # A newer native emergency supersedes an otherwise valid ordinary
+        # cycle. Household callers already pinned these states for delivery.
+        if completed["mode"] != "co_emergency":
+            co, mode = priority if priority is not None else _current_priority(api, name, rows)
+            if (co and co.state == "on") or (mode and mode.state == "co_emergency"):
+                raise ValueError
         if monotonic() >= completed["expires"]:
             raise _Expired
         if completed["reason"] != attrs["display_reason"] or (
@@ -90,18 +122,7 @@ class Publications:
         self._status_sensor = getattr(self.runtime.get("output_observer"), "status_sensor", None)
 
     def _record(self, domain, suffix):
-        uid = f"hi_{self.entry.entry_id}_{suffix}"
-        entity = self.registry.async_get_entity_id(domain, DOMAIN, uid)
-        row = self.registry.async_get(entity) if entity else None
-        if (
-            row
-            and row.config_entry_id == self.entry.entry_id
-            and row.platform == DOMAIN
-            and row.unique_id == uid
-            and row.disabled_by is None
-        ):
-            return row
-        return None
+        return _entry_record(self.registry, self.entry, domain, suffix)
 
     def _bound_source(self, suffix):
         """Follow the same Output Status registry ID across in-place changes only."""
@@ -181,13 +202,6 @@ class Publications:
                     if binding is None or binding != output_binding(self.hass, eid):
                         return missing(topic), ()
                     links.extend([self.registry.async_get(eid), self.hass.states.get(eid)])
-            co = guard[1]
-            mode = guard[3]
-            # A newly observed emergency must never be paired with an older ordinary decision.
-            if ((co and co.state == "on") or (mode and mode.state == "co_emergency")) and cycle[
-                "mode"
-            ] != "co_emergency":
-                return missing(topic), ()
         elif topic == MOVEMENT:
             links.append(self.runtime.get("stability_published"))
         elif topic == MONITOR:
@@ -195,7 +209,7 @@ class Publications:
             if not observer or not observer.active:
                 return missing(topic), ()
             links.extend([observer, observer.payload])
-        facts, source = _published(self, topic, tuple(primary))
+        facts, source = _published(self, topic, tuple(primary), priority=(guard[1], guard[3]))
         if (topic == MOVEMENT and include_score and user is not None
                 and self.channel == ASSIST_ROOMS and facts["status"] in {"available", "baseline"}):
             # _score already matched this exact display value to the publication,
@@ -209,14 +223,6 @@ class Publications:
                         return missing(topic), ()
                     facts["lanes"][name]["demand"] = "not_established"
                     facts["lanes"][name]["no_mapping"] = True
-        if topic == CONTROL and facts["response"] == "co_emergency":
-            # Preserve the action distinction without reading display sentences.
-            codes = {
-                row["code"]
-                for row in source.attributes["display_reason"]["lines"]
-                if row["role"] == "action" and row["truth"] == "selected"
-            }
-            facts["emergency_response_selected"] = "co.output_level_selected" in codes
         # Select wording only after the same access checks and projection.
         if (fan_context and topic == CONTROL and facts["response"] != "co_emergency"
                 and "co_warning" not in facts.get("panel", {}).get("triggers", ())):

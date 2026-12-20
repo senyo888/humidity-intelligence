@@ -4,18 +4,25 @@ from __future__ import annotations
 from datetime import datetime
 from math import isfinite
 
+_SAMPLE_SHARE = "in at least 10% of expected samples over the 24-hour window"
+DURATION_REASONS = {
+    "co_warning_duration_24h": f"HI recorded a carbon monoxide warning {_SAMPLE_SHARE}",
+    "mould_risk_duration_24h": f"HI recorded a Risk rating for mould {_SAMPLE_SHARE}",
+    "condensation_risk_duration_24h": f"HI recorded a Risk rating for condensation {_SAMPLE_SHARE}",
+}
+
 _WARNINGS = {
     "current_co_emergency": "HI recorded a carbon monoxide emergency state at that update.",
     "recent_co_emergency_12h": "HI recorded a carbon monoxide emergency state within the 12 hours before that update.",
     "current_co_warning": "HI recorded a carbon monoxide warning threshold crossing at that update.",
     "recent_co_warning_12h": "HI recorded a carbon monoxide warning threshold crossing within the 12 hours before that update.",
-    "co_warning_duration_24h": "Recorded carbon monoxide warnings met the 24-hour duration threshold.",
+    "co_warning_duration_24h": DURATION_REASONS["co_warning_duration_24h"] + ".",
     "current_mould_danger": "At the recorded update, the mould state was Danger.",
     "current_condensation_danger": "At the recorded update, the condensation state was Danger.",
     "recent_mould_danger_12h": "HI recorded mould Danger within the 12 hours before that update.",
     "recent_condensation_danger_12h": "HI recorded condensation Danger within the 12 hours before that update.",
-    "mould_risk_duration_24h": "At the recorded update, mould risk met the 24-hour duration threshold.",
-    "condensation_risk_duration_24h": "At the recorded update, condensation risk met the 24-hour duration threshold.",
+    "mould_risk_duration_24h": DURATION_REASONS["mould_risk_duration_24h"] + ".",
+    "condensation_risk_duration_24h": DURATION_REASONS["condensation_risk_duration_24h"] + ".",
     "air_quality_evidence_incomplete": "At the recorded update, air quality evidence was incomplete.",
 }
 

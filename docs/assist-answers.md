@@ -225,9 +225,23 @@ be named together. A verified filtration role can also be shared with a
 permitted reader of the decision and selected outputs. Raw readings,
 opening positions and identifiers stay out of the explanation.
 
-A renamed room may need a fresh selection. Saving replaces all three lists,
-including names absent from the current list. Clear the selections and
-save to withdraw them. Existing chat history may still contain earlier replies.
+A renamed room may need a fresh selection. If a saved name temporarily
+disappears, HI can share it again when the same room and name return.
+Changing one destination's selection saves only the names selected there
+and removes any missing names from that destination. Other destinations
+keep their own lists.
+
+To keep the visible selections and withdraw only the missing names, tick
+**Remove saved names missing from this list**. To withdraw all names for a
+destination, clear its selections. If none are selected, tick the removal
+option instead. When no names qualify, this option reads **Remove saved room
+names for this destination**. Choose **Save changes** to confirm.
+
+When guidance is missing or expired, you can still remove saved names
+from each destination. Leaving a list untouched keeps its saved names.
+Wait for current guidance to add names. If the choices change while
+you edit, HI asks you to review them again. Earlier chat history may
+still contain previous replies.
 
 ## When HI cannot advise on windows
 

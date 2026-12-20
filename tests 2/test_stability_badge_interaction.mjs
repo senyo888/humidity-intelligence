@@ -51,6 +51,7 @@ function harness({ supported = true, deferredClose = false, showThrows = false, 
       }
     }
     get isConnected() { return this === document.body || Boolean(this.parentNode?.isConnected || this.host?.isConnected); }
+    get parentElement() { return this.parentNode?.host ? null : this.parentNode; }
     getRootNode() { return this.parentNode ? this.parentNode.getRootNode() : this; }
     get firstElementChild() { return this.children[0] || null; }
     get childNodes() { return this.children; }
@@ -62,6 +63,8 @@ function harness({ supported = true, deferredClose = false, showThrows = false, 
     getAttribute(key) { return this.attributes[key] ?? null; }
     hasAttribute(key) { return key in this.attributes; }
     matches(selector) {
+      if (selector.startsWith('[hidden]')) return this.hasAttribute('hidden') || this.hasAttribute('inert')
+        || ['aria-hidden', 'aria-disabled'].some(key => selector.includes(key) && this.getAttribute(key) === 'true');
       if (selector === 'dialog:modal' || selector === 'dialog[open]') return this.tagName === 'DIALOG' && this.open;
       if (selector === '.hi-stability-header' || selector === '.hi-stability-scroll') return this.className === selector.slice(1);
       if (selector.includes('hi-stability-close')) return this.className.includes('hi-stability-close');
@@ -96,7 +99,7 @@ function harness({ supported = true, deferredClose = false, showThrows = false, 
   class Observer {
     constructor(callback) { this.callback = callback; }
     observe(target) { this.targets ||= new Set(); this.targets.add(target); observers.add(this); }
-    disconnect() { observers.delete(this); }
+    disconnect() { this.targets?.clear(); observers.delete(this); }
   }
   function owner() {
     const card = new Node('button-card'); card.shadowRoot = new Node('shadow-root'); card.shadowRoot.host = card;
@@ -162,6 +165,28 @@ test('navigation lifecycle closes dialogs and releases active observers', () => 
     const h = harness(); const card = h.owner(); h.invoke(card);
     h.window.dispatchEvent(new Event(type));
     assert.equal(h.dialogs().length, 0, type); assert.equal(h.observers.size, 0, type);
+  }
+});
+
+test('a moved card follows its current ancestors on mutation and on synchronous dismissal', () => {
+  for (const reason of ['already-disabled', 'disabled-later', 'dismiss-before-observer', 'valid']) {
+    const h = harness(), card = h.owner();
+    h.invoke(card);
+    const dialog = h.dialogs()[0], wrapper = h.document.createElement('div');
+    const opener = card.shadowRoot.querySelector('#card');
+    h.focusPath.length = 0;
+    card.remove(); wrapper.append(card); h.document.body.append(wrapper);
+    if (reason === 'disabled-later' || reason === 'valid') {
+      h.flushObservers(h.document.body);
+      assert.equal(h.dialogs()[0], dialog);
+      assert.ok(dialog.open);
+    }
+    if (reason !== 'valid') wrapper.setAttribute('aria-disabled', 'true');
+    if (reason === 'disabled-later') h.flushObservers(wrapper);
+    else if (reason === 'already-disabled') h.flushObservers(h.document.body);
+    else dialog.querySelector('.hi-stability-close').dispatchEvent(new Event('click'));
+    assert.equal(h.dialogs().length + h.observers.size + h.timers.size, 0, reason);
+    assert.deepEqual(h.focusPath, reason === 'valid' ? [opener] : [], reason);
   }
 });
 

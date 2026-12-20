@@ -573,9 +573,16 @@
         },
         "description": "Changes stay in this settings session until you choose Save changes. Closing without saving discards them."
       },
+      "options_done": {
+        "title": "Save settings before approving devices",
+        "description": "These changes can reload HI and disconnect household devices. Keep editing to review your choices, or save the settings without approving new connections. After the reload, reconnect each device, verify its fingerprint and save its approval separately.",
+        "data": {
+          "action": "How would you like to continue?"
+        }
+      },
       "options_answer_rooms": {
         "title": "Room names in explanations",
-        "description": "Choose which rooms HI may name in window advice and in mould and condensation risk summaries. One answer can name several rooms. Start with anonymous summaries. A selection applies to all authorised clients on that route, including future clients. Assist and MCP providers may send these names to the cloud or keep them. Household devices can speak them to visitors. This does not enable a route or grant control.\n\nOnly recognised, distinct room names in the current guidance appear. Saving replaces all three lists, clearing absent names. To remove all names, clear every selection and save changes.",
+        "description": "Choose which rooms HI may name in window advice and in mould and condensation risk summaries. One answer can name several rooms. Start with anonymous summaries. A selection applies to all authorised clients on that route, including future clients. Assist and MCP providers may send these names to the cloud or keep them. Household devices can speak them to visitors. This does not enable a route or grant control.\n\nOnly recognised, distinct room names in the current guidance appear. Changing a destination's selection saves only the selected names and removes missing names. Unchanged lists keep their saved names, which can be shared again when they return. To drop only missing names, tick the removal option. To withdraw all names, clear the selections or tick the removal option if none are selected. Choose Save changes to confirm. When guidance is unavailable you can still remove saved names. Wait for current guidance to add names.",
         "data": {
           "assist_room_names": "Signed-in Assist",
           "mcp_room_names": "Authenticated MCP clients",
@@ -591,7 +598,7 @@
       },
       "options_household": {
         "title": "Household explanations",
-        "description": "Share window advice, control decisions, Stability movement, humidification, output monitoring and dashboard help. Personal requests still need source permissions. Use only trusted local adapters. No cloud delivery. Anyone at an approved device, including visitors, can hear these answers without signing in.\n\nEnable and save first. Connect the device through its adapter, reopen this page and compare its certificate fingerprint before selecting it. Save to approve. Deselect and save to revoke. A reconnect or restart requires fresh approval.",
+        "description": "Share window advice, control decisions, Stability movement, humidification, output monitoring and dashboard help. Personal requests still need source permissions. Use only trusted local adapters. No cloud delivery. Anyone at an approved device, including visitors, can hear these answers without signing in.\n\nEnable and save first. Connect the device through its adapter, reopen this page and compare its certificate fingerprint before selecting it. Save within five minutes of connecting to approve. Deselect and save to revoke. A reconnect or restart requires fresh approval.",
         "data": {
           "household_answers": "Share household explanations",
           "household_connections": "Approved local connections"
@@ -1211,6 +1218,7 @@
       "combined_source": "Choose a mean helper or a custom average with a source_entities list matching these rooms for this measurement."
     },
     "abort": {
+      "household_connection_unavailable": "A selected connection expired or disconnected. No changes were saved. Reconnect the device, reopen settings and check its fingerprint before saving within five minutes.",
       "answer_access_changed": "Settings changed while you were editing. Reopen settings and review the current selections.",
       "user_cancelled": "Options closed without saving."
     }

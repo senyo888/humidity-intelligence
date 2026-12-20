@@ -11,7 +11,8 @@ environment = import_module(fixtures.PACKAGE + ".helpers.environment")
 MEAN = core.HOUSE_HUMIDITY_MEAN_7D_ENTITY
 
 
-def publish_badges(host, *, study=94, kitchen=50, mean=68, age=1, coverage=1, kitchen_humidity_only=False):
+def publish_badges(host, *, study=94, kitchen=50, mean=68, age=1, coverage=1, kitchen_humidity_only=False,
+                   split_kitchen=False):
     telemetry = []
     pins = {}
     for room, rh in (("Study", study), ("Kitchen", kitchen)):
@@ -26,7 +27,8 @@ def publish_badges(host, *, study=94, kitchen=50, mean=68, age=1, coverage=1, ki
             host.hass.states.async_set(eid, str(value), {
                 "device_class": kind, "unit_of_measurement": unit, "sampled_at": time.time() - age,
             })
-            telemetry.append(dict(sensor_type=kind, entity_id=eid, room=room, level="level1"))
+            label = "kitchen" if split_kitchen and room == "Kitchen" and kind == "humidity" else room
+            telemetry.append(dict(sensor_type=kind, entity_id=eid, room=label, level="level1"))
     host.hass.states.async_set(MEAN, str(mean), {"age_coverage_ratio": coverage})
     host.hass.config_entries.async_update_entry(
         host.entry, data={**host.entry.data, "telemetry": telemetry, "target_profile": "winter",
@@ -71,7 +73,7 @@ async def grant_rooms(host):
 
 
 class EnvironmentalAnswers(test.AssistFixture):
-    async def across(self, q):
+    async def across(self, q, *, exclude=()):
         one = await self.question(self.first, home.DASHBOARD, q)
         two = await self.question(self.second, home.DASHBOARD, q)
         shared = self.host.ask(self.shared, question=q)
@@ -80,7 +82,9 @@ class EnvironmentalAnswers(test.AssistFixture):
         self.assertEqual(one["answer"], shared.answer)
         self.assertEqual(one.get("facts"), getattr(shared, "facts", None))
         self.assertEqual(one.get("facts"), native.get("evidence"), (q, one, native))
-        self.assertNotIn("sensor.", str(one))
+        for forbidden in ("sensor.", *exclude):
+            self.assertNotIn(forbidden, str(one))
+            self.assertNotIn(forbidden, str(native))
         return one
 
     def automatic_hold(self, variant="presence_away", extra=()):
@@ -226,10 +230,8 @@ class EnvironmentalAnswers(test.AssistFixture):
     async def test_only_an_approved_individual_room_and_no_raw_inputs(self):
         publish_badges(self)
         await grant_rooms(self)
-        result = await self.across("What is the mould risk in the stduy?")
+        result = await self.across("What is the mould risk in the stduy?", exclude=("Kitchen", "94"))
         self.assertEqual(result["facts"]["room"], "Study")
-        self.assertNotIn("Kitchen", str(result))
-        self.assertNotIn("94", str(result))
         low = await self.across("What is the kitchen condensation risk?")
         self.assertEqual(low["facts"]["risk"], "low")
         self.assertEqual(low["facts"]["room"], "Kitchen")
@@ -287,6 +289,22 @@ class EnvironmentalAnswers(test.AssistFixture):
         await test.Assist.room_options(self)
         self.assertNotIn("facts", await self.across("What is the kitchen condensation risk?"))
 
+    async def test_split_room_withholds_house_clearance_and_retains_verified_warning(self):
+        sensors = publish_badges(self, study=50, kitchen=99, split_kitchen=True)
+        await grant_rooms(self)
+        for kind in ("condensation", "mould"):
+            self.assertNotIn("facts", await self.across(f"Is there a {kind} risk now?"))
+            self.assertNotIn("facts", await self.across(f"What is the {kind} risk in the kitchen?"))
+            named = await self.across(f"What is the {kind} risk in the study?", exclude=("Kitchen",))
+            self.assertEqual(named["facts"]["risk"], "low")
+        eid = "sensor.example_study_humidity"
+        self.hass.states.async_set(eid, "94", dict(self.hass.states.get(eid).attributes))
+        refresh_badges(self, sensors)
+        for kind in ("condensation", "mould"):
+            answer = await self.across(f"Is there a {kind} risk now?", exclude=("Kitchen", "99"))
+            self.assertEqual(answer["facts"]["risk"], "danger")
+            self.assertTrue(answer["facts"]["incomplete"])
+
     async def test_intentional_single_channel_is_outside_risk_coverage(self):
         publish_badges(self, study=50, kitchen=85, kitchen_humidity_only=True)
         top = await self.across("How are the four top badges?")
@@ -333,6 +351,45 @@ class EnvironmentalAnswers(test.AssistFixture):
                     self.assertIn("stale", reply["answer"])
                 else:
                     self.assertEqual(reply["reason"], "stale_input")
+
+    async def test_misaligned_pair_can_only_be_skipped_for_another_rooms_warning(self):
+        for study, kitchen, room, valid in (
+            (94, 50, "kitchen", True), (94, 94, "study", False), (50, 50, "kitchen", False),
+        ):
+            sensors = publish_badges(self, study=study, kitchen=kitchen)
+            await grant_rooms(self)
+            eid = f"sensor.example_{room}_temperature"
+            self.hass.states.async_set(eid, "21", {
+                **self.hass.states.get(eid).attributes, "sampled_at": time.time() - 700,
+            })
+            refresh_badges(self, sensors)
+            for kind in ("mould", "condensation"):
+                named = await self.across(f"What is the {kind} risk in the {room}?")
+                self.assertNotIn("facts", named)
+                answer = await self.across(f"What is the {kind} risk now?")
+                if valid:
+                    self.assertEqual(answer["facts"]["risk"], "danger")
+                    self.assertTrue(answer["facts"]["incomplete"])
+                    self.assertNotIn("stale", answer["answer"])
+                else:
+                    self.assertNotIn("facts", answer)
+
+    async def test_humidity_band_waits_for_active_profile_and_bounds(self):
+        sensors = publish_badges(self, study=49, kitchen=50)
+        q = "What is the house humidity?"
+        self.assertEqual((await self.across(q))["facts"]["band"], "in_target")
+        for options, expected in (
+            ({"target_profile": "autumn"}, "below_target"),
+            ({"target_profile": "custom", "custom_target_low": 48, "custom_target_high": 60}, "in_target"),
+            ({"target_profile": "custom", "custom_target_low": 50, "custom_target_high": 60}, "below_target"),
+        ):
+            self.hass.config_entries.async_update_entry(self.entry, options={**self.entry.options, **options})
+            self.assertNotIn("facts", await self.across(q))
+            top = await self.across("How are the four top badges?")
+            self.assertNotIn("humidity", top["facts"]["badges"])
+            self.assertTrue(top["facts"]["incomplete"])
+            refresh_badges(self, sensors)
+            self.assertEqual((await self.across(q))["facts"]["band"], expected)
 
     async def test_aggregate_risk_rejects_a_changed_active_profile(self):
         publish_badges(self)
@@ -1107,6 +1164,33 @@ class EnvironmentalAnswers(test.AssistFixture):
         self.assertTrue(result["facts"]["incomplete"])
         self.assertIn("Kitchen", result["answer"])
         self.assertNotIn("Study", str(result))
+
+    async def test_attention_retains_a_verified_condition_without_a_partial_all_clear(self):
+        sensors = publish_badges(self, study=50, kitchen=96)
+        await grant_rooms(self)
+        q = "Which rooms need attention?"
+        self.hass.states.async_remove(sensors["worst_mould"].entity_id)
+        partial = await self.across(q, exclude=("Study", "96"))
+        self.assertEqual(partial["facts"]["groups"], [
+            {"condition": "condensation", "risk": "danger", "rooms": ["Kitchen"]},
+        ])
+        self.assertTrue(partial["facts"]["incomplete"])
+        refresh_badges(self, sensors)
+        self.registry.async_update_entity(
+            sensors["worst_condensation"].entity_id, disabled_by=home.publications.er.RegistryEntryDisabler.USER
+        )
+        for question in (q, "What are the risks in the kitchen?"):
+            reply = await self.across(question, exclude=("Study", "96"))
+            self.assertEqual(reply["facts"]["groups"], [
+                {"condition": "mould", "risk": "danger", "rooms": ["Kitchen"]},
+            ])
+            self.assertTrue(reply["facts"]["incomplete"])
+            self.assertIn("couldn’t be verified", reply["answer"])
+        self.assertNotIn("facts", await self.across("What are the risks in the study?"))
+        pending = self.host.begin(self.shared, question=q)
+        self.hass.states.async_set("sensor.example_kitchen_humidity", "50")
+        self.assertFalse(hasattr(self.host.deliver(self.shared, pending), "facts"))
+        self.assertNotIn("facts", await self.across(q))
 
     async def test_attention_ranks_authorised_peers_without_inventing_alerts(self):
         publish_badges(self, kitchen=96)

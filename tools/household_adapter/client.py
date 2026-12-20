@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import asyncio
 import json
+import math
 import ssl
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from hi_household_adapter.transport import DENIED, MAX_LINE, local, private_file
+from hi_household_adapter.transport import DENIED, MAX_LINE, local, private_file, unique_keys
 
 DISPLAY_SECONDS = 10.0
 
@@ -27,6 +28,43 @@ def _context(folder: Path):
 
 class DeviceBusy(RuntimeError):
     """Complete or cancel the current turn before starting another."""
+
+
+def _finite_number(token):
+    """Reject non-standard constants and exponents outside the client's range."""
+    value = float(token)
+    if not math.isfinite(value):
+        raise ValueError("Non-finite number")
+    return value
+
+
+def _reply(raw, request):
+    """Validate a single v1 reply before handing it to speech or a display."""
+    try:
+        data = json.loads(
+            raw.decode("utf-8"), object_pairs_hook=unique_keys,
+            parse_constant=_finite_number, parse_float=_finite_number,
+        )
+    except (ValueError, RecursionError):
+        raise ValueError("Malformed household reply") from None
+    if not isinstance(data, dict) or type(data.get("version")) is not int or data.pop("version") != 1:
+        raise ValueError("Incompatible household protocol")
+    if set(data) == {"tools"} and request.get("list") is True:
+        tools = data["tools"]
+        if isinstance(tools, list) and tools and all(isinstance(t, str) and t.strip() for t in tools):
+            return data
+    elif set(data) == {"clear"} and request.get("visible") is True and data["clear"] is True:
+        return data
+    elif (
+        data.get("status") in ("answered", "unavailable", "denied")
+        and all(isinstance(data.get(k), str) and data[k].strip() for k in ("reason", "answer"))
+        and not data.keys() - {"status", "reason", "answer", "facts"}
+        and isinstance(data.get("facts", {}), dict)
+        and (data["status"] != "denied" or "facts" not in data)
+        and (request.get("list") is not True or data["status"] == "denied")
+    ):
+        return data
+    raise ValueError("Unexpected household reply")
 
 
 class Device:
@@ -67,10 +105,9 @@ class Device:
                 raw = await self.reader.readline()
                 if not raw or self.reader.at_eof() or self.writer.is_closing():
                     raise ConnectionError("Device disconnected")
-                reply = json.loads(raw)
-                if reply.pop("version", None) != 1:
-                    raise ValueError("Incompatible household protocol")
-                return reply
+                if not raw.endswith(b"\n"):
+                    raise ValueError("Incomplete household reply")
+                return _reply(raw, request)
         except BaseException:
             # A late response must never become the next resident's reply.
             self.writer.close()

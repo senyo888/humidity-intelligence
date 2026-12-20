@@ -68,6 +68,8 @@ class _Route:
     pin: str | None = None
     choice: str | None = None
     approved: bool = False
+    offer_deadline: float = 0
+    timely_selection: list[str] | None = None
     session: object = None
     user: object = None
     session_id: str | None = None
@@ -139,8 +141,11 @@ def _with_hint(reply, hint):
     if not hint:
         return reply
     subject, colour, focus = hint
-    if subject in {"sample_collected", "sample_remaining"} and not colour:
-        return sample_progress(reply, collected=subject == "sample_collected")
+    if subject in {"sample_collected", "sample_remaining"}:
+        reply = sample_progress(reply, collected=subject == "sample_collected")
+        if not colour:
+            return reply
+        subject = "stability"
     if subject in PANEL_FOCUS or subject == "co_status":
         reply = panel_answer(reply, subject)
         if not colour or subject == "co_status":
@@ -174,6 +179,8 @@ def _with_hint(reply, hint):
 
 class HouseholdAnswers:
     """In-memory authority for exactly one HA installation and HI entry lifetime."""
+
+    offer_timeout = 300  # Seconds to approve a new device, never a session lifetime.
 
     def __init__(self, hass, entry):
         self.hass, self.entry = hass, entry
@@ -219,6 +226,16 @@ class HouseholdAnswers:
             and "unload_task" not in runtime
         )
 
+    def record_selection(self, choices: list[str]) -> bool:
+        """Check the whole selection before recording any pending approval."""
+        selected = [r for r in self.routes if r.writer is not None and r.choice in choices]
+        if len(selected) != len(choices) or not all(self._verified(r) for r in selected):
+            return False
+        for route in selected:
+            if not route.approved:
+                route.timely_selection = choices
+        return True
+
     def _verified(self, route):
         if type(route) is not _Route or route not in self.routes:
             return False
@@ -226,11 +243,19 @@ class HouseholdAnswers:
             if not self.current() or not self._loaded(route.adapter):
                 return False
             if route.writer is not None:
+                # HA installs the returned options before dispatching listeners.
+                # Only the very list it committed can attest to a timely save.
+                saved = route.timely_selection
+                if (saved is not None and saved is self.entry.options.get(CONF_CONNECTIONS)
+                        and route.choice in saved):
+                    route.approved = True
+                    route.timely_selection = None
                 return (
                     route.user is None
                     and route.session is None
                     and route.pin is not None
                     and route.pin == _pin(route.writer)
+                    and (route.approved or monotonic() < route.offer_deadline)
                 )
             # Only the adapter's direct, currently authenticated resident session.
             # Do not accept a bearer credential, service account or delegated user ID.
@@ -296,7 +321,9 @@ class HouseholdAnswers:
                 self.disconnect(prior)
         if len(self.routes) >= _MAX_CONNECTIONS:
             return None
-        route = _Route(adapter, writer, pin, secrets.token_hex(16))
+        route = _Route(
+            adapter, writer, pin, secrets.token_hex(16), offer_deadline=monotonic() + self.offer_timeout
+        )
         return route if self._track(route) else None
 
     def resident(self, adapter, session, *, local_only):
@@ -317,6 +344,7 @@ class HouseholdAnswers:
         if type(route) is _Route and route in self.routes:
             self.routes.remove(route)
             writer = route.writer
+            route.timely_selection = None
             route.pending = route.display = route.session = route.user = route.writer = None
             if route.owned:
                 _close(writer)
@@ -401,8 +429,17 @@ class HouseholdAnswers:
         if route:
             route.owned = True
         try:
-            while route and route in self.routes and (line := await reader.readline()):
-                if len(line) > 2048 or reader.at_eof() or not self._verified(route):
+            while route and route in self.routes:
+                remaining = None if route.approved else route.offer_deadline - monotonic()
+                try:
+                    async with asyncio.timeout(remaining):
+                        line = await reader.readline()
+                except TimeoutError:
+                    # An on-time approval can arrive during the idle read.
+                    if remaining is not None and self._authorised(route):
+                        continue
+                    break
+                if not line or len(line) > 2048 or reader.at_eof() or not self._verified(route):
                     break
                 request = json.loads(line.decode("utf-8"), object_pairs_hook=_unique_fields)
                 result = asdict(DENIED)

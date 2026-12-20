@@ -49,6 +49,11 @@ does not connect to an existing HA installation.
    python provision.py "$HOME/.hi-device-kit" --address 127.0.0.1 --devices 2
    ```
 
+   The generator stages files privately beside the requested directory and
+   publishes the kit after all files close successfully. It refuses to replace
+   an existing destination. After a write failure, correct the fault and retry
+   the same command.
+
    Retain the printed SHA-256 fingerprints in a trusted provisioning record.
    The new directory contains one `hi_household_adapter/` server bundle and
    one `device-N/` folder per device. Only the public CA certificate is shared.
@@ -64,13 +69,22 @@ does not connect to an existing HA installation.
    history. In HI options enable **Share household explanations** and save.
    Add **HI Household Adapter** through Devices & services. Select the exact
    address and an unused port from 1024 through 65535. The default is 18766.
+   Setup checks that the server certificate covers that IP address and that
+   the same HI entry still has sharing enabled. If the port is busy, free it
+   or recreate the adapter entry with an unused port.
    The adapter opens its own TLS listener. It does not modify HA's HTTP, Assist
    or MCP settings.
-5. Connect the device. Reopen HI's **Household explanations** within five
-   minutes and compare the adapter name and full device fingerprint against
-   the independent record. Select that connection and save. Retain only the
-   other devices you intend to authorise. Unapproved connections cannot list
-   tools or read definitions. After a disconnect or restart, verify and approve
+5. Connect the device. Reopen HI's **Household explanations** and compare the
+   adapter name and full device fingerprint against the independent record.
+   Select that connection and save within five minutes of connecting. HI
+   expires unapproved offers, including idle direct connections. A late
+   approval leaves the previous settings in place. Reconnect and check
+   the fingerprint again. Timely approval remains valid for that connection.
+   Save settings that reload HI before approving devices. If HI prompts
+   you, choose **Keep editing** or **Save without new device approvals**.
+   Reconnect and verify each intended device after the reload.
+   Unapproved connections cannot list tools or read definitions.
+   After a disconnect or restart, verify and approve
    the new connection again, even with the same certificate.
 
 ## Connect an assistant or display
@@ -122,6 +136,9 @@ Only loopback or explicit private IPv4 ranges are accepted. Both peers must
 be on loopback or both on the private network. The adapter accepts up to
 12 established clients. Use one UTF-8 JSON object per line with a maximum
 request size of 2,048 bytes including the newline. Wait for each response.
+The reference client closes the connection if a reply is malformed or
+does not match the request. This includes non-finite numbers inside
+nested facts. Discard the reply and clear any displayed answer.
 
 | Send | Expected behaviour |
 | --- | --- |

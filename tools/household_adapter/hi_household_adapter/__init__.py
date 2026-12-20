@@ -1,5 +1,6 @@
 """Optional, separately installed local household transport for HI."""
 
+from errno import EADDRINUSE
 from importlib import import_module
 from pathlib import Path
 
@@ -29,6 +30,10 @@ async def async_setup_entry(hass, entry):
     try:
         await listener.start()
     except (OSError, ValueError) as err:
+        if isinstance(err, OSError) and err.errno == EADDRINUSE:
+            raise ConfigEntryNotReady(
+                "Adapter port already in use. Free the port or recreate the entry with an unused port."
+            ) from err
         raise ConfigEntryNotReady("Check adapter certificates, device list and local address") from err
     entry.runtime_data = listener
 

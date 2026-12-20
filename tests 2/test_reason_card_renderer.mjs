@@ -142,6 +142,7 @@ test('CO stays prominent while secondary warnings and AQ flags preserve the sele
     ['disabled', alert, 'DISABLED', '#a5b4fc'],
     ['normal', aq, 'READY', '#e5e7eb'],
     ['danger', aq, 'DANGER', '#ef4444'],
+    ['air_quality', aq, 'AQ', '#c084fc'],
     ['air_quality', alert, 'AQ', '#c084fc'],
     ['cooking', alert, 'ZONE 1', '#38bdf8'],
     ['bathroom', alert, 'ZONE 2', '#4ade80'],
@@ -167,7 +168,9 @@ test('CO stays prominent while secondary warnings and AQ flags preserve the sele
     }
     else if (flags === alert) assert.doesNotMatch(output, /Warning|>ALERT</);
     if (flags === co) assert.match(output, /style="--cv:#ef4444;[^"]*">\s*<span class="t">CO EMERGENCY</);
-    if (flags === aq) assert.match(output, /style="--cv:#a855f7;[^"]*">\s*<span class="t">AQ Upstairs</);
+    if (flags === aq && mode === 'air_quality') {
+      assert.match(output, /style="--cv:#a855f7;[^"]*">\s*<span class="t">AQ Upstairs</);
+    } else assert.doesNotMatch(output, />AQ Upstairs</);
   }
 });
 

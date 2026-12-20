@@ -105,10 +105,10 @@ def test_rendered_stamp_matches_backend_target_and_is_entry_scoped(monkeypatch):
         stamp = json.loads(raw)
         assert stamp == {
             "schema": 1, "entry": metadata["entry"], "layout": layout,
-            "revision": 72, "generator": 1,
+            "revision": 74, "generator": 1,
         }
         assert metadata["layouts"][layout] == {
-            "revision": 72, "generator": 1, "supersedes": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71],
+            "revision": 74, "generator": 1, "supersedes": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73],
         }
         assert STAMP not in cards[layout]
     module = sys.modules[f"{PKG}.ui.revision"]
@@ -126,7 +126,7 @@ def test_optional_guidance_export_failure_keeps_binding_and_permanently_withhold
         stamp = json.loads(failed[layout].split("[[[ return ", 1)[1].split("; ]]]", 1)[0])
         assert stamp["entry"] == binding == recovered["ui_revision"]["entry"]
         assert stamp["revision"] is None
-        assert recovered["ui_revision"]["layouts"][layout]["revision"] == 72
+        assert recovered["ui_revision"]["layouts"][layout]["revision"] == 74
 
 
 def test_failed_layout_does_not_retain_old_target(monkeypatch):
@@ -261,7 +261,9 @@ def test_current_air_missing_context_does_not_advertise_a_complete_layout(monkey
 ])
 def test_required_alert_context_checks_final_registry_even_with_an_earlier_id(monkeypatch, condition):
     _, register = _load_target_modules()
-    entry = SimpleNamespace(entry_id=ENTRY_ID, data={}, options={})
+    entry = SimpleNamespace(entry_id=ENTRY_ID, options={}, data={
+        "telemetry": [{"room": "Test Area", "sensor_type": "humidity"}],
+    })
     hass = _FakeHass(entry, {})
     tablet_read = False
 
@@ -275,6 +277,8 @@ def test_required_alert_context_checks_final_registry_even_with_an_earlier_id(mo
 
     class Registry(_FakeRegistry):
         def async_get_entity_id(self, domain, integration, unique_id):
+            if unique_id.endswith("_humidity_delta"):
+                return "sensor.after_read" if tablet_read else "sensor.before_read"
             if (tablet_read and condition == "renamed_during_read"
                     and unique_id.endswith("_active_alert_context")):
                 return "sensor.renamed_context"
@@ -301,6 +305,8 @@ def test_required_alert_context_checks_final_registry_even_with_an_earlier_id(mo
     runtime = hass.data[register.DOMAIN][ENTRY_ID]
     for layout in ("v2_mobile", "v2_tablet"):
         assert "Current Air Control" in cards[layout]
+        inventory = re.search(r"const exported = (.+); // HI air inventory", cards[layout])
+        assert json.loads(inventory.group(1))["deltas"] == ["sensor.after_read"]
         assert (layout in runtime["ui_revision"]["layouts"]) == (condition == "owned")
         footer = next(node["variables"]["hi_ui_stamp"] for node in card_nodes(yaml.safe_load(cards[layout]))
                       if "hi_ui_stamp" in (node.get("variables") or {}))
@@ -343,11 +349,14 @@ def test_current_air_export_follows_its_own_sources_without_whole_state_reads(mo
     cards = asyncio.run(register.async_register_cards(hass, ENTRY_ID, mapping))
     inputs = []
     for layout in ("v2_mobile", "v2_tablet"):
-        panel = next(c for c in yaml.safe_load(cards[layout])["card"]["cards"]
-                     if c.get("name") == "Current Air Control")
+        stack = yaml.safe_load(cards[layout])["card"]["cards"]
+        panel = next(c for c in stack if c.get("name") == "Current Air Control")
+        outputs = next(c for c in stack if c.get("name") == "Outputs")
         inputs.append({
             "sources": panel["variables"]["hi_air_sources"],
             "co": panel["variables"]["hi_co_active"],
+            "outputCo": outputs["variables"]["hi_co_active"],
+            "outputLabel": outputs["label"],
             "mode": panel["variables"]["hi_mode"],
             "status": panel["custom_fields"]["status"],
             "humidity": panel["custom_fields"]["humidity"],
@@ -413,3 +422,31 @@ for (const panel of panels) {
   assert.match(render(panel.custom_fields.reason), /Air quality.*could not select a boost/s);
 }
 """], input=json.dumps({"panels": panels, "states": states}), text=True, check=True)
+
+
+@pytest.mark.parametrize("markers", [
+    ("P:START", "P:END", "D:START", "D:START", "D:END"),
+    ("D:START", "P:START", "P:END", "D:END"),
+    ("P:START", "D:START", "D:END", "P:END"),
+    ("P:START", "D:START", "P:END", "D:END"),
+], ids=["duplicate-start", "dialog-encloses", "presentation-encloses", "crossed"])
+def test_stability_sync_rejects_nested_markers_before_writing_any_target(tmp_path, markers):
+    root = Path(__file__).resolve().parents[1]
+    script = Path("scripts/sync_stability_presentation.py")
+    source = Path("custom_components/humidity_intelligence/ui")
+    cards = [source / "cards/v2_mobile.yaml", source / "cards/v2_tablet.yaml",
+             Path("ui-gallery/default-v2-mobile-aq/card.yaml"),
+             Path("ui-gallery/default-v2-tablet-zone-1-cooking/card.yaml")]
+    for path in [script, source / "stability_presentation.js", source / "stability_dialog.js", *cards]:
+        (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(root / path, tmp_path / path)
+    with (tmp_path / source / "stability_dialog.js").open("a") as dialog:
+        dialog.write("\n// Updated helper.\n")
+    last = tmp_path / cards[-1]
+    names = {"P": "PRESENTATION", "D": "DIALOG"}
+    last.write_text("".join(f"                // HI-STABILITY-{names[key[0]]}{key[1:]}\n" for key in markers))
+    before = [(tmp_path / card).read_bytes() for card in cards]
+    for args in (["--check"], []):
+        run = subprocess.run([sys.executable, str(tmp_path / script), *args], capture_output=True, text=True)
+        assert run.returncode and str(cards[-1]) in run.stderr and "HI-STABILITY-DIALOG" in run.stderr
+        assert before == [(tmp_path / card).read_bytes() for card in cards]
