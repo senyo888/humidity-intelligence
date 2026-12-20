@@ -66,8 +66,9 @@ def wire_card(source, entity):
     if len(matches) != 1:
         raise ValueError('Expected exactly one existing Outputs header/detail pair.')
     header, detail = matches[0]
-    # Safe-load the complete document and source-mark-selected snippets, never eval JS.
-    yaml.safe_load(source)
+    # Parse the full document once. Outputs can reference shared variables
+    # anchored above the replacement span, including the verified CO helper.
+    baseline = yaml.safe_load(source)
     lines = source.splitlines(keepends=True)
     first = header.start_mark.line
     last = detail.end_mark.line
@@ -81,9 +82,10 @@ def wire_card(source, entity):
     if not indent:
         raise ValueError('Outputs header must be a block sequence item.')
     width = len(indent.group(1))
-    original = yaml.safe_load(''.join(line[width:] if line.strip() else line for line in lines[first:last]))
-    if not isinstance(original, list) or len(original) != 2:
-        raise ValueError('Replacement span must contain only the output pair.')
+    # Compose resolves aliases in their document scope. The round-trip below
+    # still rejects any replacement that affects a third item.
+    pair = SequenceNode('tag:yaml.org,2002:seq', [header, detail])
+    original = yaml.safe_load(yaml.serialize(pair))
     old_header, old_detail = original
     conditions = old_detail.get('conditions')
     if conditions != [{'entity': old_header.get('entity'), 'state': 'on'}]:
@@ -95,7 +97,6 @@ def wire_card(source, entity):
     patched = prefix + rendered + suffix
     parsed = yaml.safe_load(patched)
     # Compare whole-document structures after restoring the one intended replacement.
-    baseline = yaml.safe_load(source)
     def restore(value):
         if isinstance(value, list):
             result=[]

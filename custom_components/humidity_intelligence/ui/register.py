@@ -20,6 +20,7 @@ from ..const import (
     CONF_SHOW_OUTPUT_ENTITY_DETAILS,
     DEFAULT_SHOW_OUTPUT_ENTITY_DETAILS,
     DOMAIN,
+    MAX_ALERTS,
 )
 from ..helpers.voc_index import configured_sources
 from ..helpers.level_labels import resolve_level_labels
@@ -65,6 +66,48 @@ _OPTIONAL_AQ_AGGREGATE_PLACEHOLDERS = {
     "sensor.air_control_downstairs_co_average",
     "sensor.air_control_upstairs_co_average",
 }
+
+
+def air_source_keys(entry: Any) -> dict[str, tuple[str, ...]]:
+    """Mirror the configured switch and room sensor keys for this loaded entry."""
+    from homeassistant.util import slugify
+
+    alerts = _entry_section(entry, "alerts", []) or []
+    rooms = dict.fromkeys(
+        slugify(item["room"]) for item in _entry_section(entry, "telemetry", []) or []
+        if item.get("sensor_type") == "humidity" and item.get("room")
+    )
+    return {
+        "alerts": tuple(f"input_air_alert_{i}_active" for i in range(1, min(len(alerts), MAX_ALERTS) + 1)),
+        "deltas": tuple(f"room_{slug}_humidity_delta" for slug in rooms),
+    }
+
+
+def _air_source(registry, entry_id: str, domain: str, key: str) -> str | None:
+    """Resolve one enabled, entry-owned binding without requiring a reading."""
+    unique_id = f"hi_{entry_id}_{key}"
+    entity_id = registry.async_get_entity_id(domain, DOMAIN, unique_id)
+    if not entity_id:
+        return None
+    record = registry.async_get(entity_id)
+    if (record is None or record.config_entry_id != entry_id
+            or record.disabled_by is not None):
+        return None
+    return entity_id
+
+
+def current_air_sources(registry, entry_id: str, keys: dict[str, tuple[str, ...]]) -> dict:
+    """Resolve active bindings without scanning the registry or reading values."""
+    def resolve(domain: str, key: str) -> str | None:
+        return _air_source(registry, entry_id, domain, key)
+
+    return {
+        "entry": revision_metadata(entry_id)["entry"],
+        "context": resolve("sensor", "active_alert_context"),
+        "co": resolve("switch", "input_air_co_emergency_active"),
+        "alerts": [eid for key in keys["alerts"] if (eid := resolve("switch", key))],
+        "deltas": [eid for key in keys["deltas"] if (eid := resolve("sensor", key))],
+    }
 
 
 async def async_build_entity_mapping(hass: HomeAssistant, entry_id: str) -> Dict[str, str]:
@@ -374,6 +417,7 @@ async def async_register_cards(hass: HomeAssistant, entry_id: str, mapping: Dict
         getattr(entry, "options", None) or {},
     )
     cards: Dict[str, str] = {}
+    pending_cards: dict[str, tuple[str, bool]] = {}
     # The caller may have resolved or overridden a binding after building the
     # mapping. Current mappings take precedence over the cached unresolved list.
     unresolved = [
@@ -385,12 +429,21 @@ async def async_register_cards(hass: HomeAssistant, entry_id: str, mapping: Dict
     guidance_enabled = entry and _entry_section(entry, "ventilation_guidance", {})
     guidance_feed = None
     alert_context = mapping.get("sensor.active_alert_context")
+    # Export a bounded fallback for installations without live Diagnostics.
+    # Bind after token substitution so a renamed ID is never remapped twice.
+    air_sources = {"entry": ui_revision["entry"], "alerts": [], "deltas": [], "context": alert_context}
+    registry = er.async_get(hass) if entry else None
+    if hasattr(registry, "async_get"):
+        air_sources = current_air_sources(registry, entry_id, air_source_keys(entry))
+        # The mapping may predate a registry change. Render the current binding.
+        alert_context = air_sources["context"]
+        if not alert_context and "sensor.active_alert_context" not in unresolved:
+            unresolved.append("sensor.active_alert_context")
     mini_card = None
     if guidance_enabled:
         try:
             from .ventilation_card import render, render_mini
 
-            registry = er.async_get(hass)
             guidance_feed = registry.async_get_entity_id("sensor", DOMAIN, f"hi_{entry_id}_ventilation_guidance")
             mode = registry.async_get_entity_id("sensor", DOMAIN, f"hi_{entry_id}_air_control_mode")
             if not guidance_feed:
@@ -476,12 +529,37 @@ async def async_register_cards(hass: HomeAssistant, entry_id: str, mapping: Dict
                     # Export remains usable with the canonical native presentation.
                     _LOGGER.warning("Adaptive output card unavailable; keeping native Outputs: %s", exc)
 
+        pending_cards[name] = (content, guidance_rendered)
+
+    # Both layouts embed the same binding. Finish every awaited render before
+    # validating it and stamping either card, then publish without yielding.
+    if hasattr(registry, "async_get"):
+        air_sources = current_air_sources(er.async_get(hass), entry_id, air_source_keys(entry))
+        if (alert_context and air_sources["context"] != alert_context
+                and "sensor.active_alert_context" not in unresolved):
+            unresolved.append("sensor.active_alert_context")
+
+    for name, (content, guidance_rendered) in pending_cards.items():
+        content = content.replace(
+            "const exported = {alerts: [], deltas: [], context: null}; // HI air inventory",
+            f"const exported = {json.dumps(air_sources)}; // HI air inventory",
+        )
+
+        co_binding = {"entry": ui_revision["entry"], "co": air_sources.get("co")}
+        content = content.replace(
+            "const fallback = {}; // HI CO binding",
+            f"const fallback = {json.dumps(co_binding)}; // HI CO binding",
+        )
+
         unresolved_in_card: List[str] = []
         for placeholder in unresolved:
             if _is_optional_placeholder(placeholder):
                 continue
             pattern = rf"(?<![A-Za-z0-9_]){re.escape(placeholder)}(?![A-Za-z0-9_])"
-            if re.search(pattern, content):
+            # Alert context used to appear in a direct JS lookup. It is still
+            # required for the panel even when its inventory binding is null.
+            air_context = placeholder == "sensor.active_alert_context" and name in {"v2_mobile", "v2_tablet"}
+            if air_context or re.search(pattern, content):
                 unresolved_in_card.append(placeholder)
         if unresolved_in_card:
             unresolved_by_card[name] = sorted(unresolved_in_card)

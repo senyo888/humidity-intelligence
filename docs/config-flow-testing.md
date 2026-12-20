@@ -1,8 +1,9 @@
 # Native configuration-flow testing
 
 Run native Home Assistant tests in a separate process from the stub-based suite.
-These tests use disposable configuration directories and do not set up HI, contact
-a running Home Assistant instance or call device services.
+The configuration-flow fixture uses disposable configuration directories and
+does not set up HI. The wider native suite also exercises isolated HI setup
+and unload. Neither requires a live Home Assistant instance or real devices.
 
 ## What the transaction tests cover
 
@@ -26,6 +27,20 @@ They verify legacy humidity keys, fixed seasons, dormant custom limits and
 independent temperature edits. A rejected edit leaves both groups unstaged.
 First-run coverage checks empty, Mobile and Tablet layout selections and the
 status shown when Home Assistant cannot inspect optional dashboard resources.
+
+Navigation checks use Home Assistant’s flow managers to follow the no-air-quality
+route back from Alerts to Sensors, add a sensor and finish with a single entry.
+The temperature route tests recovery from a rejected edit, retaining the
+confirmed trend choice and cancelling setup. A changed temperature source,
+room or level needs a fresh selection of provided trend sensors. An unchanged
+advanced override survives a return visit. If sensor edits leave draft air
+quality or humidifier settings without a matching level, the user must return
+to Sensors or explicitly discard those settings before saving. These checks
+apply to first setup. Both setup and Options ask for confirmation if editing
+an advanced source would move an existing trend sensor to a different source.
+Changing the proposed pair invalidates the prior confirmation. The Options walkthrough visits
+every top-level editor, returns without committing, cancels a draft, and checks
+that explicit MCP changes survive Save and reopen.
 
 The persistence case creates a custom monitoring meaning and detection rule,
 then uses HI's actual **Save changes** step and Home Assistant's unmodified
@@ -55,6 +70,38 @@ python -X faulthandler -m pytest -q "tests 2/test_config_flow_cancel_native.py"
 Each command must pass its assertions **and exit with status 0**. Repeat the full
 suite and the isolated persistence case when changing fixture lifecycle or native
 dependencies. An `OK` printed before a process crash is a failed run.
+
+## Native compatibility checks
+
+The [validation matrix](../.github/workflows/validate.yml) runs the native and
+Options suites with Python fault handling enabled. It also runs the full native
+flow module and the individual persistence case in separate processes. Each
+process must exit successfully. Keep Home Assistant's dependency pins intact.
+
+For the full native suite, also install the requirements from the pinned
+Home Assistant package's `components/conversation/manifest.json`, as in the
+workflow. The Assist tests import Conversation during collection. These
+dependencies belong to the test environment only.
+
+Run the adaptive fixture independently with the same environment:
+
+```sh
+python -X faulthandler "tests 2/test_adaptive_ha_native.py"
+```
+
+It compares HI diagnostics through Home Assistant's diagnostics encoder and
+JSON byte serializer, checks entry ID redaction and reloads output monitoring
+data through a fresh Store. Only the 2026.12.2 job also verifies that the
+`orjson` import resolves to `meteorjson` and round-trips a JSON fragment.
+The fixture stops observers before forcing shutdown of its unstarted Home
+Assistant instances. It checks for retained instances after registry cleanup.
+
+The rename tests use HI's actual Output Status sensor and Home Assistant's
+entity platform. Repeated registry ID changes must keep one subscription,
+publish fresh observations under the new ID and leave no old state. A rename
+during an evidence gap must preserve the unavailable state until monitoring
+recovers. Disabling or removing the sensor must still stop observation.
+The tests also check storage on removal and reject any device service call.
 
 ## Fixture cleanup and the shutdown failure
 

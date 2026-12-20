@@ -64,6 +64,39 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
         await dr.async_load(self.hass)
         await er.async_load(self.hass)
 
+    async def test_local_brand_images_are_served_without_cdn_or_cache(self):
+        """Exercise HA discovery and its authenticated integration image handler."""
+        from homeassistant.components import brands
+        from homeassistant import loader
+        from aiohttp import web
+        from unittest.mock import MagicMock, patch
+
+        domain = "humidity_intelligence"
+        root = ModuleType("custom_components")
+        root.__path__ = [str(ROOT / "custom_components")]
+        # The native loader temporarily prepends the test configuration directory.
+        with patch.object(sys, "path", sys.path.copy()):
+            loader.async_setup(self.hass)
+            integration = await self.hass.async_add_executor_job(
+                loader.Integration.resolve_from_root, self.hass, root, domain
+            )
+        self.assertIsNotNone(integration)
+        self.assertTrue(integration.has_branding)
+        self.hass.data[loader.DATA_CUSTOM_COMPONENTS] = {domain: integration}
+        self.hass.data[brands.DOMAIN] = ()
+        view = brands.BrandsIntegrationView(self.hass)
+        with patch.object(view, "_serve_from_cache_or_cdn", side_effect=AssertionError("local image missing")):
+            for image in ("icon.png", "logo.png"):
+                with self.subTest(image=image):
+                    request = MagicMock(spec=web.Request, query={})
+                    request.__getitem__.side_effect = {brands.KEY_AUTHENTICATED: True}.__getitem__
+                    response = await view.get(request, domain, image)
+                    self.assertEqual(response.status, 200)
+                    self.assertEqual(response.content_type, "image/png")
+                    expected = await self.hass.async_add_executor_job((ROOT / "brand" / image).read_bytes)
+                    self.assertTrue(expected.startswith(b"\x89PNG\r\n\x1a\n"))
+                    self.assertEqual(response.body, expected)
+
     async def stop(self):
         try:
             await self.hass.async_stop(force=True)
@@ -743,6 +776,128 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
         observe(1858, 63, "AB", pending=True, status="unknown")
         self.assertFalse(observer.stages)
 
+    async def test_air_sources_follow_registry_and_stay_out_of_history(self):
+        from types import MappingProxyType
+        from unittest.mock import patch
+        from homeassistant.components.recorder.db_schema import StateAttributes
+        from homeassistant.config_entries import ConfigEntry
+        from homeassistant.const import EVENT_STATE_CHANGED
+
+        module = importlib.import_module(PACKAGE + ".sensor")
+        reg = er.async_get(self.hass)
+        options = {
+            "alerts": [{"trigger_type": "humidity_danger"}],
+            "telemetry": [
+                {"room": "Front room", "sensor_type": "humidity", "entity_id": "sensor.example_rh"},
+                {"room": "Other", "sensor_type": "temperature", "entity_id": "sensor.example_temp"},
+            ],
+        }
+        entry = ConfigEntry(domain=module.DOMAIN, version=1, minor_version=1, title="Example",
+                            source="user", unique_id=None, discovery_keys=MappingProxyType({}),
+                            subentries_data=[], data={"alerts": [], "telemetry": []}, options=options)
+        self.hass.config_entries._entries[entry.entry_id] = entry
+        self.hass.data[module.DOMAIN] = {entry.entry_id: {"config": options}}
+        diag = module.HIDiagnosticsSensor(self.hass, entry.entry_id)
+        diag.entity_id = "sensor.example_diagnostics"
+        diag.platform = SimpleNamespace(platform_name=module.DOMAIN, config_entry=entry)
+        diag.update(publish=False)
+        await diag.add_to_platform_finish()
+
+        def inventory():
+            return diag.extra_state_attributes["current_air_sources"]
+
+        def add(domain, suffix):
+            return reg.async_get_or_create(domain, module.DOMAIN, f"hi_{entry.entry_id}_{suffix}",
+                                           config_entry=entry).entity_id
+
+        # Read markers emitted by the actual producers, including missing telemetry.
+        sensors, _, _ = importlib.import_module(PACKAGE + ".sensors.core").build_entities(self.hass, entry)
+        switches = []
+        await importlib.import_module(PACKAGE + ".switch").async_setup_entry(self.hass, entry, switches.extend)
+        expected = {"active_alert_context": "context", "room_front_room_humidity_delta": "delta",
+                    "input_air_alert_1_active": "alert", "input_air_co_emergency_active": "co"}
+        marked = {}
+        for entity in [*sensors, *switches]:
+            key = entity.unique_id.removeprefix(f"hi_{entry.entry_id}_")
+            if key in expected and entity in sensors:
+                entity.update_from_hass()
+            marker = (entity.extra_state_attributes or {}).get("hi_air_source")
+            if marker:
+                self.assertEqual(marker["entry"], inventory()["entry"])
+                self.assertIn("hi_air_source", entity._unrecorded_attributes)
+                marked[key] = marker["kind"]
+        self.assertEqual(marked, expected)
+        self.assertEqual(inventory()["alerts"], [])
+        self.assertEqual(inventory()["deltas"], [])
+        with patch.object(diag, "async_write_ha_state", wraps=diag.async_write_ha_state) as publish:
+            add("sensor", "room_other_humidity_delta")
+            add("switch", "input_air_alert_2_active")
+            await self.hass.async_block_till_done()
+            publish.assert_not_called()
+            co = add("switch", "input_air_co_emergency_active")
+            context = add("sensor", "active_alert_context")
+            delta = add("sensor", "room_front_room_humidity_delta")
+            switch = add("switch", "input_air_alert_1_active")
+            await self.hass.async_block_till_done()
+            self.assertEqual(inventory()["co"], co)
+            self.assertEqual(inventory()["context"], context)
+            self.assertEqual(inventory()["deltas"], [delta])
+            self.assertEqual(inventory()["alerts"], [switch])
+            self.assertTrue(publish.called)
+
+            async def published(key, expected):
+                await self.hass.async_block_till_done()
+                publish.assert_called()
+                state = self.hass.states.get(diag.entity_id)
+                self.assertEqual(state.attributes["current_air_sources"][key], expected)
+                publish.reset_mock()
+
+            publish.reset_mock()
+            reg.async_update_entity(delta, new_entity_id="sensor.renamed")
+            await published("deltas", ["sensor.renamed"])
+            reg.async_update_entity(switch, disabled_by=er.RegistryEntryDisabler.USER)
+            await published("alerts", [])
+            reg.async_remove(co)
+            await published("co", None)
+            reg.async_remove(context)
+            await published("context", None)
+            reg.async_update_entity(switch, disabled_by=None)
+            await published("alerts", [switch])
+            state = self.hass.states.get(diag.entity_id)
+            event = core.Event(EVENT_STATE_CHANGED, {"new_state": state})
+            recorded = json.loads(StateAttributes.shared_attrs_bytes_from_event(event, None))
+            self.assertNotIn("current_air_sources", recorded)
+
+            # Saved Options can differ from a still-running platform if reload
+            # failed. A rename reuses the object and must keep the loaded set.
+            self.hass.config_entries.async_update_entry(entry, options={"alerts": [], "telemetry": []})
+            await self.hass.async_block_till_done()
+
+            async def readd(entities, **kwargs):
+                for entity in entities:
+                    await entity.add_to_platform_finish()
+
+            diag.platform.async_add_entities = readd
+            for name in ("sensor.renamed_diagnostics", "sensor.example_diagnostics"):
+                await diag._async_readd_on_entity_id_change(
+                    diag.entity_id, SimpleNamespace(entity_id=name, config_subentry_id=None)
+                )
+                self.assertEqual(inventory()["alerts"], [switch])
+                self.assertEqual(inventory()["deltas"], ["sensor.renamed"])
+            await diag.async_remove(force_remove=True)
+            publish.reset_mock()
+            reg.async_remove(switch)
+            await self.hass.async_block_till_done()
+            publish.assert_not_called()
+
+        replacement = module.HIDiagnosticsSensor(self.hass, entry.entry_id)
+        replacement.entity_id = diag.entity_id
+        replacement.platform = diag.platform
+        await replacement.async_internal_added_to_hass()
+        await replacement.async_added_to_hass()
+        self.assertEqual(replacement.extra_state_attributes["current_air_sources"]["deltas"], [])
+        await replacement.async_remove(force_remove=True)
+
     async def test_recorder_keeps_diagnostics_history_with_large_live_mappings(self):
         from homeassistant.components.recorder.db_schema import MAX_STATE_ATTRS_BYTES, StateAttributes
         from homeassistant.const import EVENT_STATE_CHANGED
@@ -1352,8 +1507,10 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
         observer = module.VentilationGuidance(entry, "hi_example_guidance", settings)
         observer.hass, observer.entity_id = self.hass, "sensor.example_guidance"
         observer._active = True
-        with patch.object(observer, "async_write_ha_state"), patch.object(module, "async_track_point_in_utc_time",
-                return_value=Mock()) as schedule:
+        # Capturing a traceback in the runner retains this native HA instance.
+        with (patch.object(observer, "async_write_ha_state") as write,
+              patch.object(module._LOGGER, "exception") as notice,
+              patch.object(module, "async_track_point_in_utc_time", return_value=Mock()) as schedule):
             with patch.object(observer, "_observe", side_effect=ValueError("provider unavailable")):
                 observer._refresh()
             self.assertEqual(observer.native_value, "unknown")
@@ -1362,11 +1519,38 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(55 < delay.total_seconds() <= 60)
             retry()
             self.assertEqual(observer.extra_state_attributes["pm25"], {"configured":True, "value":None})
+            runtime = self.hass.data[module.DOMAIN][entry.entry_id]
+            self.assertIn("guidance_publication", runtime)
+            schedule.side_effect = [RuntimeError("timer unavailable"), Mock()]
+            observer._refresh()
+            self.assertEqual(observer.native_value, "unknown")
+            self.assertNotIn("guidance_publication", runtime)
+            self.assertNotIn("guidance_overshoot", runtime)
+            self.assertEqual(notice.call_count, 2)
+            schedule.side_effect = None
+            schedule.call_args.args[1]()
+            self.assertIn("guidance_publication", runtime)
+            self.assertIn("guidance_overshoot", runtime)
+            # Neither the expiry timer nor its retry can be installed. A later
+            # source update must still be able to restore the publication.
+            observer._attr_native_value = "conditional"
+            write.reset_mock()
+            schedule.reset_mock()
+            schedule.side_effect = RuntimeError("timer unavailable")
+            observer._refresh()
+            self.assertEqual(schedule.call_count, 2)
+            write.assert_called_once_with()
+            self.assertEqual(observer.native_value, "unknown")
+            self.assertEqual(runtime["ventilation_guidance_summary"], {"status": "unknown"})
+            self.assertNotIn("guidance_publication", runtime)
+            self.assertNotIn("guidance_overshoot", runtime)
+            schedule.side_effect = None
             rec = registry.async_get_or_create("sensor", "example", "first", suggested_object_id="example_particles",
                                               original_device_class="pm25")
             self.assertEqual(rec.entity_id, pm_id)
             self.hass.states.async_set(pm_id, "12", {"unit_of_measurement":"µg/m³", "device_class":"pm25"})
             observer._refresh()
+            self.assertIn("guidance_publication", runtime)
             self.assertEqual(observer.extra_state_attributes["pm25"]["value"], 12)
             registry.async_remove(pm_id)
             registry.async_get_or_create("sensor", "example", "other", suggested_object_id="example_particles",
@@ -1778,6 +1962,168 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
         data, _ = compare()
         self.assertEqual(data["qualified_rooms"], 0)
         self.assertEqual(model.logo_presentation(data)["logo_headline"], "Waiting for fresh readings")
+
+    async def test_presence_equipment_hold_permits_only_checked_window_guidance(self):
+        from datetime import datetime, timedelta
+        from zoneinfo import ZoneInfo
+        from types import MappingProxyType
+        from unittest.mock import AsyncMock, patch
+        from homeassistant.config_entries import ConfigEntry
+        from homeassistant.util import dt as dt_util
+
+        guidance = importlib.import_module(PACKAGE + ".outdoor.sensor")
+        engine_type = importlib.import_module(PACKAGE + ".automations.engine").HIAutomationEngine
+        registry = er.async_get(self.hass)
+        now = dt_util.utcnow().timestamp()
+        settings = {"representative": True, "indoor_registry_ids": {}}
+        telemetry = []
+        for place, humidity in (("inside", 62), ("outside", 42)):
+            for role, value, unit in (("temperature", 21, "°C"), ("humidity", humidity, "%")):
+                record = registry.async_get_or_create("sensor", "example", place + role, original_device_class=role)
+                self.hass.states.async_set(record.entity_id, str(value), {
+                    "device_class": role, "unit_of_measurement": unit, "sample_exposure": place, "sampled_at": now,
+                })
+                if place == "outside":
+                    settings[role] = record.id
+                else:
+                    telemetry.append({"room": "Example", "sensor_type": role, "entity_id": record.entity_id})
+                    settings["indoor_registry_ids"][record.entity_id] = record.id
+        source = "binary_sensor.example_presence"
+        self.hass.states.async_set(source, "off")
+        entry = ConfigEntry(
+            domain=guidance.DOMAIN, version=1, minor_version=1, title="Example", source="user", unique_id=None,
+            discovery_keys=MappingProxyType({}), subentries_data=[], options={},
+            data={"telemetry": telemetry, "target_profile": "winter", "ventilation_guidance": settings,
+                  "presence_gate": {"enabled": True, "entities": [source],
+                                    "present_states": ["on"], "away_states": ["off"]}},
+        )
+        self.hass.config_entries._entries[entry.entry_id] = entry
+        runtime = self.hass.data.setdefault(guidance.DOMAIN, {}).setdefault(entry.entry_id, {})
+        engine = runtime["automation_engine"] = engine_type(self.hass, entry)
+        engine.guidance_sources = tuple(engine._evaluation_sources())
+        native = {}
+        for key, (domain, suffix) in guidance.NATIVE.items():
+            native[key] = registry.async_get_or_create(
+                domain, guidance.DOMAIN, f"hi_{entry.entry_id}_{suffix}", config_entry=entry
+            ).entity_id
+        for key, value in dict(enabled="on", manual="off", pause="idle", co="off").items():
+            self.hass.states.async_set(native[key], value)
+        for key, value, unit in (("house_t", "21", "°C"), ("house_h", "62", "%")):
+            self.hass.states.async_set(native[key], value, {"unit_of_measurement": unit})
+        observer = guidance.VentilationGuidance(entry, "example_guidance", settings)
+        observer.hass, observer.entity_id = self.hass, "sensor.example_guidance"
+        self.addAsyncCleanup(observer.async_will_remove_from_hass)
+
+        async def evaluate():
+            await engine._evaluate()
+            self.assertEqual(runtime["runtime_mode"], "global_gate")
+            self.hass.states.async_set(native["mode"], runtime["runtime_mode"])
+            self.hass.states.async_set(native["reason"], "Held", {"display_reason": runtime["runtime_display_reason"]})
+            await self.hass.async_block_till_done()
+
+        with (patch.object(observer, "async_write_ha_state"),
+              patch.object(observer, "async_on_remove", side_effect=self.addCleanup),
+              patch.object(engine, "_handle_alerts", new_callable=AsyncMock) as lower_lane,
+              patch.object(engine, "_return_to_normal", wraps=engine._return_to_normal) as reset,
+              patch.object(type(self.hass.services), "async_call", new_callable=AsyncMock) as writes):
+            await evaluate()
+            self.assertEqual(runtime["runtime_display_reason"]["variant"], "presence_away")
+            reset.assert_awaited_once()
+            await observer.async_added_to_hass()
+            def room_status():
+                return observer.extra_state_attributes["rooms"][0]["status"]
+            self.assertEqual(room_status(), "conditional", observer.extra_state_attributes["rooms"][0]["reason"])
+            self.assertNotIn("presence", str(observer.extra_state_attributes).lower())
+            reset.reset_mock()
+            engine.time_gate = {"outside_action": "no_action"}
+            await evaluate()
+            reset.assert_not_awaited()
+            self.assertEqual(room_status(), "conditional")
+            self.assertIn("gate.no_output_change", str(runtime["runtime_display_reason"]))
+            # One healthy pair can keep the house averages available while a
+            # second configured pair cannot be checked for built-in risks.
+            extra = [{"room": "Other", "sensor_type": kind, "entity_id": f"sensor.other_{kind}"}
+                     for kind in ("temperature", "humidity")]
+            self.hass.states.async_set("sensor.other_temperature", "21", {"unit_of_measurement": "°C"})
+            with patch.object(engine, "telemetry", [*telemetry, *extra]):
+                self.hass.states.async_set("sensor.other_humidity", "unavailable")
+                await evaluate()
+                self.assertNotIn("window_comparison_until", runtime["completed_control"])
+                self.assertEqual(room_status(), "priority")
+                self.hass.states.async_set("sensor.other_humidity", "50", {"unit_of_measurement": "%"})
+                await evaluate()
+                self.assertEqual(room_status(), "conditional")
+            inside = telemetry[1]["entity_id"]
+            attrs = dict(self.hass.states.get(inside).attributes)
+            for unsafe in ("91", "unavailable"):
+                self.hass.states.async_set(inside, unsafe, attrs)
+                await evaluate()
+                self.assertEqual(room_status(), "priority")
+            for humidity in ("91", "62"):
+                self.hass.states.async_set(inside, humidity, attrs)
+                with patch.object(engine, "alert_handling_enabled", False):
+                    await evaluate()
+                    self.assertEqual(room_status(), "priority")
+            await evaluate()
+            self.assertEqual(room_status(), "conditional")
+            self.hass.states.async_set(source, "off", {"assumed_state": True})
+            await self.hass.async_block_till_done()
+            self.assertNotEqual(room_status(), "conditional")
+            await evaluate()
+            self.assertEqual(room_status(), "priority")
+            self.hass.states.async_set(source, "unavailable")
+            await evaluate()
+            self.assertEqual(runtime["runtime_display_reason"]["variant"], "presence_unavailable")
+            self.assertEqual(room_status(), "priority")
+            self.hass.states.async_set(source, "off")
+            for method in ("_configured_alert_details", "_inferred_alert_details"):
+                with patch.object(engine, method, return_value=[{"trigger_type": "humidity_danger"}]):
+                    await evaluate()
+                    self.assertEqual(room_status(), "priority")
+            with patch.object(engine, "_configured_alert_details", side_effect=RuntimeError):
+                await evaluate()
+                self.assertEqual(room_status(), "priority")
+            await evaluate()
+            self.assertEqual(room_status(), "conditional")
+            for key, blocked, clear in (("pause", "active", "idle"), ("enabled", "off", "on"),
+                                       ("manual", "on", "off"), ("co", "on", "off")):
+                self.hass.states.async_set(native[key], blocked)
+                await self.hass.async_block_till_done()
+                self.assertNotEqual(room_status(), "conditional")
+                self.hass.states.async_set(native[key], clear)
+                await self.hass.async_block_till_done()
+            self.assertEqual(room_status(), "conditional")
+            states = {key: self.hass.states.get(eid) for key, eid in native.items()}
+            for start, end in (("08:00", 17), ("22:00", 6), ("22:00", 0)):
+                engine.time_gate = {"enabled": True, "start": start, "end": f"{end:02d}:00",
+                                    "outside_action": "safe_state"}
+                boundary = dt_util.now().replace(hour=end, minute=0, second=0, microsecond=0)
+                with patch.object(dt_util, "now", return_value=boundary - timedelta(seconds=1)):
+                    deadline = engine._presence_window_deadline(engine._gate_evaluation(), 62)
+                    self.assertEqual(deadline, boundary.timestamp())
+                    cycle = {**runtime["completed_control"], "window_comparison_until": deadline}
+                    self.assertIsNone(guidance.current_gate(states, completed=cycle))
+                with patch.object(dt_util, "now", return_value=boundary + timedelta(seconds=1)):
+                    self.assertEqual(guidance.current_gate(states, completed=cycle), "priority")
+                    self.assertIsNone(engine._presence_window_deadline(engine._gate_evaluation(), 62))
+            london = ZoneInfo("Europe/London")
+            for local, start, end in (
+                (datetime(2027, 3, 28, 0, 59, 59, tzinfo=london), "22:00", "01:30"),
+                (datetime(2027, 10, 31, 1, 59, 59, tzinfo=london), "01:15", "03:00"),
+            ):
+                engine.time_gate.update(start=start, end=end)
+                with patch.object(dt_util, "now", return_value=local):
+                    hold = engine._gate_evaluation()
+                    self.assertEqual(hold.presentation_variant, "presence_away")
+                    self.assertIsNone(engine._presence_window_deadline(hold, 62))
+                later = datetime.fromtimestamp(local.timestamp() + 2, london)
+                with patch.object(dt_util, "now", return_value=later):
+                    self.assertEqual(engine._gate_evaluation().presentation_variant, "time_outside_window")
+            runtime["completed_control"]["expires"] = 0
+            observer._refresh()
+            self.assertEqual(room_status(), "priority")
+            lower_lane.assert_not_awaited()
+            writes.assert_not_awaited()
 
     async def test_window_advice_waits_for_the_engine_to_cover_each_changed_input(self):
         engine_type = importlib.import_module(PACKAGE + ".automations.engine").HIAutomationEngine

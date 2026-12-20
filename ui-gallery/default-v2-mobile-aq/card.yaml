@@ -1,5 +1,11 @@
 # Humidity Intelligence V2 Mobile Manual-card YAML
 #
+# Reuse the design on a fresh export for this layout and installation.
+# Run Refresh UI, then Dump cards in Home Assistant before copying the export.
+# Start with that entire exported YAML. Apply only the desired visual styling.
+# Keep its entry stamps, diagnostics inventory, role checks, entity IDs and
+# actions together. Editing example IDs alone cannot bind this Gallery copy.
+#
 # What this is:
 # - Example Lovelace card YAML for the V2 mobile dashboard.
 # - In a live installation, prefer the YAML exported by Humidity Intelligence.
@@ -2080,6 +2086,45 @@ card:
     - type: custom:button-card
       entity: sensor.air_control_mode
       variables:
+        hi_co_active: &hi_co_active |
+          [[[
+            // Always accept the published CO mode. Verify the separate helper
+            // even if its export-time ID has been reused by another device.
+            const fallback = {}; // HI CO binding
+            const diag = states['sensor.hi_diagnostics'];
+            const live = diag && !['unknown', 'unavailable'].includes(diag.state)
+              ? diag.attributes?.current_air_sources : null;
+            const id = live && live.entry === fallback.entry ? live.co : fallback.co;
+            if (!fallback.entry || typeof id !== 'string' || !id.startsWith('switch.')) return false;
+            const source = states[id];
+            const marker = source?.attributes?.hi_air_source;
+            return source?.state === 'on' && marker?.entry === fallback.entry && marker.kind === 'co';
+          ]]]
+        hi_air_sources: |
+          [[[
+            const exported = {alerts: [], deltas: [], context: null}; // HI air inventory
+            const diag = states['sensor.hi_diagnostics'];
+            const empty = {alerts: [], deltas: [], context: null};
+            const owner = diag?.attributes?.ui_revision?.entry;
+            if (!exported.entry || (owner && owner !== exported.entry)) return empty;
+            const live = diag && !['unknown', 'unavailable'].includes(diag.state)
+              ? diag.attributes?.current_air_sources : null;
+            const ids = live ?? exported;
+            if (ids.entry !== exported.entry || !Array.isArray(ids.alerts) || !Array.isArray(ids.deltas)) return empty;
+            // Bind each read, including the export fallback, to its entry and role.
+            // Touch missing IDs through button-card's proxy so a return triggers a render.
+            const matches = (id, kind) => {
+              if (typeof id !== 'string' || !id.startsWith(kind === 'alert' ? 'switch.' : 'sensor.')) return false;
+              const marker = states[id]?.attributes?.hi_air_source;
+              return marker?.entry === exported.entry && marker.kind === kind;
+            };
+            return {
+              diagnostics: !!live || (owner === exported.entry && !['unknown', 'unavailable'].includes(diag?.state)),
+              alerts: ids.alerts.filter(id => matches(id, 'alert')),
+              deltas: ids.deltas.filter(id => matches(id, 'delta')),
+              context: matches(ids.context, 'context') ? ids.context : null,
+            };
+          ]]]
         hi_mode: &hi_mode |
           [[[
             const rawMode = String(states['sensor.air_control_mode']?.state || '').trim();
@@ -2103,7 +2148,7 @@ card:
               !!mode &&
               mode !== 'unknown' &&
               mode !== 'unavailable' &&
-              (knownModes.has(mode) || mode.includes('alert'));
+              (knownModes.has(mode) || mode === 'alert');
             if (!modeKnown) return mode === 'unavailable' || !mode ? 'Unavailable' : 'Unknown';
             const display = states['sensor.air_control_mode']?.attributes?.display;
             if (typeof display === 'string' && display.trim()) return display.trim();
@@ -2365,10 +2410,10 @@ card:
             const modeColour = mode => Object.hasOwn(modeColours, mode) ? modeColours[mode] : '#64748b';
             // HI-LIVE-MODE-PALETTE:END
             const modeKnown =
-              Object.hasOwn(modeColours, rawMode) || rawMode.includes('alert');
+              Object.hasOwn(modeColours, rawMode);
             const mode = modeKnown ? rawMode : 'unknown';
 
-            const coE  = states['input_boolean.air_co_emergency_active']?.state === 'on';
+            const coE  = variables.hi_co_active === true;
             const aqU  = states['input_boolean.air_aq_upstairs_active']?.state === 'on';
             const aqD  = states['input_boolean.air_aq_downstairs_active']?.state === 'on';
             const dHumHelper = states['input_boolean.air_downstairs_humidifier_active']?.state === 'on';
@@ -2391,27 +2436,15 @@ card:
             const uHum = humidifierLane('level2', uHumHelper);
             const fanIso = states['input_boolean.air_isolate_fan_outputs']?.state === 'on';
             const humIso = states['input_boolean.air_isolate_humidifier_outputs']?.state === 'on';
-            const isAlertActiveEntity = (id) => {
-              const stateObj = states[id];
-              if (stateObj?.state !== 'on') return false;
-              const attrs = stateObj.attributes || {};
-              if (attrs.alert_index !== undefined && attrs.trigger_type) return true;
-              return /^(?:switch|input_boolean)\\.(?:hi_)?(?:air_)?alert_\\d+.*_active(?:_\\d+)?$/.test(id);
-            };
-            const activeAlertIds = Object.keys(states).filter(isAlertActiveEntity);
-            const activeAlertNames = activeAlertIds.map(
-              (id) => states[id]?.attributes?.friendly_name || id
-            );
             const zone1 = mode === 'cooking';
             const zone2 = (mode === 'bathroom' || mode === 'bath');
-            const aqActive = mode === 'air_quality' || aqU || aqD;
+            const aqActive = mode === 'air_quality';
             const gateActive = mode === 'global_gate' || mode === 'away';
-            const alertLaneActive =
-              mode.includes('alert') ||
-              mode === 'co_emergency' ||
-              coE ||
-              (!gateActive && activeAlertIds.length > 0);
-            const red = alertLaneActive;
+            // HI sets warning switches before selecting a response. Only the
+            // published mode or a CO emergency can raise the primary alert.
+            const alertLaneActive = mode === 'alert' || mode === 'danger';
+            const emergency = mode === 'co_emergency' || coE;
+            const red = alertLaneActive || emergency;
             const gateReason = String(states['sensor.air_control_reason']?.state || '').toLowerCase();
             const timeGateActive = gateActive && gateReason.includes('time gate');
             const presenceGateActive = gateActive && gateReason.includes('presence gate');
@@ -2467,14 +2500,11 @@ card:
               const colour = modeColour(mode);
               if (mode === 'telemetry_unavailable') return ['TELEMETRY UNAVAILABLE', colour];
               if (!modeKnown) return ['UNKNOWN', colour];
-              if (red) return ['ALERT', alertRed];
+              if (red) return [mode === 'danger' && !emergency ? 'DANGER' : 'ALERT', alertRed];
               if (gateActive) return ['GATE', colour];
               if (zone1) return ['ZONE 1', colour];
               if (zone2) return ['ZONE 2', colour];
-              if (aqActive) {
-                if (mode === 'air_quality') return ['AQ', colour];
-                return ['AQ', mode === 'danger' ? alertRed : '#a855f7'];
-              }
+              if (aqActive) return ['AQ', colour];
               if (ready) return ['READY', colour];
               return [mode.replace(/_/g,' ').toUpperCase(), colour];
             })();
@@ -2482,18 +2512,38 @@ card:
             const out = [];
             const CHIPSET_SCROLL_RESET_DELAY_MS = 15000;
             out.push(chip(modeBadgeLabel, cMode, true));
-            if (aqD) out.push(chip('AQ Downstairs', '#a855f7'));
-            if (aqU) out.push(chip('AQ Upstairs', '#a855f7'));
-            if (coE) out.push(chip('CO EMERGENCY', alertRed, true));
-            const alertContextId =
-              Object.keys(states).find((id) => id === 'sensor.active_alert_context') ||
-              Object.keys(states).find((id) => /^sensor\\..*active_alert_context$/.test(id));
-            const alertContext = String(states[alertContextId]?.state || '').trim();
-            if (alertLaneActive && alertContext && alertContext !== 'None' && alertContext !== 'unknown' && alertContext !== 'unavailable') {
-              const alertChipText = alertContext.startsWith('Humidity Danger · ')
-                ? (alertContext.replace(/\s*·\s*[^·]*\s>=\s.*$/, '').trim() || alertContext)
-                : alertContext;
+            if (emergency) out.push(chip('CO EMERGENCY', alertRed, true));
+            const alertContextId = variables.hi_air_sources.context;
+            const context = alertContextId ? states[alertContextId] : null;
+            const alertContext = String(context?.state || '').trim();
+            const hasContext = !['', 'none', 'unknown', 'unavailable'].includes(alertContext.toLowerCase());
+            const alertChipText = alertContext.startsWith('Humidity Danger · ')
+              ? (alertContext.replace(/\s*·\s*[^·]*\s>=\s.*$/, '').trim() || alertContext)
+              : alertContext;
+            const rows = context?.attributes?.alert_telemetry;
+            const first = Array.isArray(rows) ? rows[0] : null;
+            const sameSource = hasContext && first?.source_summary === alertContext;
+            if (alertLaneActive && sameSource && first.degraded === false && !emergency) {
               out.push(chip(alertChipText, alertRed, true));
+            } else if (!emergency && (ready || zone1 || zone2 || aqActive)) {
+              // The engine clears ordinary alert switches on stand-down. A delayed
+              // switch update must not carry a previous room into the next mode.
+              const active = variables.hi_air_sources.alerts.map(id => states[id]).filter(source =>
+                source?.state === 'on' && Number.isInteger(source.attributes?.alert_index) &&
+                source.attributes.alert_index > 0 && !!source.attributes.trigger_type);
+              if (active.length) {
+                // The engine indexes alert rows from zero and switches from one.
+                const matches = sameSource && first.source === 'configured_alert' &&
+                  first.degraded === true &&
+                  Number.isInteger(first.index) && active.some(({attributes}) =>
+                    attributes.alert_index === first.index + 1 &&
+                    attributes.trigger_type === first.trigger_type);
+                out.push(chip(matches ? `Warning · ${alertChipText}` : 'Warning', '#fbbf24'));
+              }
+            }
+            if (aqActive && !emergency) {
+              if (aqD) out.push(chip('AQ Downstairs', '#a855f7'));
+              if (aqU) out.push(chip('AQ Upstairs', '#a855f7'));
             }
             if (timeGateActive) out.push(chip('Time Gate', '#f59e0b'));
             if (presenceGateActive) out.push(chip('Presence Gate', '#f59e0b'));
@@ -2890,7 +2940,8 @@ card:
 
             const s1 = (v) => (v === null ? null : `${v > 0 ? '+' : ''}${v.toFixed(1)}`);
 
-            const diagAttrs = states['sensor.hi_diagnostics']?.attributes || {};
+            const diagAttrs = variables.hi_air_sources.diagnostics
+              ? states['sensor.hi_diagnostics']?.attributes || {} : {};
             const cfg = diagAttrs.config || {};
             const telemetry = Array.isArray(cfg.telemetry) ? cfg.telemetry : [];
             const zones = cfg.zones && typeof cfg.zones === 'object' ? cfg.zones : {};
@@ -2911,8 +2962,7 @@ card:
               })
               .filter(Boolean);
 
-            const roomDelta = Object.keys(states)
-              .filter((id) => id.startsWith('sensor.hi_') && id.includes('_humidity_delta'))
+            const roomDelta = variables.hi_air_sources.deltas
               .map((id) => {
                 const value = num(id);
                 if (value === null) return null;
@@ -2979,7 +3029,8 @@ card:
               const v = parseFloat(states[id]?.attributes?.[attr]);
               return isNaN(v) ? null : v;
             };
-            const diagAttrs = states['sensor.hi_diagnostics']?.attributes || {};
+            const diagAttrs = variables.hi_air_sources.diagnostics
+              ? states['sensor.hi_diagnostics']?.attributes || {} : {};
             const cfg = diagAttrs.config || {};
             const slopeCfg = cfg.slope || {};
             if (!slopeCfg.show_temperature_chips) return '';
@@ -3583,36 +3634,20 @@ card:
                   !!mode &&
                   mode !== 'unknown' &&
                   mode !== 'unavailable' &&
-                  (borderKnownModes.has(mode) || mode.includes('alert'));
-                const anyAlertActive = Object.keys(states).some((id) => {
-                  const stateObj = states[id];
-                  if (stateObj?.state !== 'on') return false;
-                  const attrs = stateObj.attributes || {};
-                  if (attrs.alert_index !== undefined && attrs.trigger_type) return true;
-                  return /^(?:switch|input_boolean)\\.(?:hi_)?(?:air_)?alert_\\d+.*_active(?:_\\d+)?$/.test(id);
-                });
+                  (borderKnownModes.has(mode) || mode === 'alert');
                 const zone1 = mode === 'cooking';
                 const zone2 = mode === 'bathroom' || mode === 'bath';
                 const gateActive = mode === 'global_gate' || mode === 'away';
-                const coE = states['input_boolean.air_co_emergency_active']?.state === 'on';
-                const red =
-                  mode.includes('alert') ||
-                  mode === 'co_emergency' ||
-                  coE ||
-                  (!gateActive && anyAlertActive);
+                const coE = variables.hi_co_active === true;
+                const red = mode === 'alert' || mode === 'danger' || mode === 'co_emergency' || coE;
+                if (red) return '1px solid rgba(239,68,68,0.85)';
                 if (mode === 'telemetry_unavailable') return '1px solid rgba(245,158,11,0.78)';
                 if (!borderModeKnown) return '1px solid rgba(148,163,184,0.55)';
-                if (red) return '1px solid rgba(239,68,68,0.85)';
                 if (gateActive) return '1px solid rgba(245,158,11,0.78)';
                 if (zone1) return '1px solid rgba(56,189,248,0.75)';
                 if (zone2) return '1px solid rgba(74,222,128,0.70)';
 
-                const aqActive =
-                  mode === 'air_quality' ||
-                  states['input_boolean.air_aq_upstairs_active']?.state === 'on' ||
-                  states['input_boolean.air_aq_downstairs_active']?.state === 'on';
-
-                if (aqActive) return '1px solid rgba(168,85,247,0.70)';
+                if (mode === 'air_quality') return '1px solid rgba(168,85,247,0.70)';
                 if (mode === 'normal') return '1px solid rgba(229,231,235,0.68)';
                 if (mode === 'paused') return '1px solid rgba(250,204,21,0.70)';
                 return '1px solid rgba(148,163,184,0.55)';
@@ -3624,7 +3659,7 @@ card:
         grid:
           - grid-template-areas: |
               [[[
-                const showTemp = !!states['sensor.hi_diagnostics']?.attributes?.config?.slope?.show_temperature_chips;
+                const showTemp = !!variables.hi_air_sources.diagnostics && !!states['sensor.hi_diagnostics']?.attributes?.config?.slope?.show_temperature_chips;
                 const rows = [
                   '"i i"',
                   '"n n"',
@@ -3690,7 +3725,7 @@ card:
             - justify-self: stretch
             - display: |
                 [[[
-                  return states['sensor.hi_diagnostics']?.attributes?.config?.slope?.show_temperature_chips
+                  return variables.hi_air_sources.diagnostics && states['sensor.hi_diagnostics']?.attributes?.config?.slope?.show_temperature_chips
                     ? 'block'
                     : 'none';
                 ]]]
@@ -3782,6 +3817,7 @@ card:
         - type: custom:button-card
           entity: sensor.air_control_mode
           variables:
+            hi_co_active: *hi_co_active
             hi_mode: *hi_mode
             hi_reason_html: *hi_reason_html
             hi_summary: |
@@ -4018,7 +4054,7 @@ card:
                     const red =
                       m === 'alert' ||
                       m === 'co_emergency' ||
-                      states['input_boolean.air_co_emergency_active']?.state === 'on';
+                      variables.hi_co_active === true;
 
                     if (red) return 'linear-gradient(145deg, rgba(239,68,68,0.16), rgba(239,68,68,0.05)), rgba(2,6,23,0.35)';
                     return (m === 'normal')
@@ -4031,7 +4067,7 @@ card:
                     const red =
                       m === 'alert' ||
                       m === 'co_emergency' ||
-                      states['input_boolean.air_co_emergency_active']?.state === 'on';
+                      variables.hi_co_active === true;
 
                     if (red) return '1px solid rgba(239,68,68,0.70)';
                     return (m === 'normal')
@@ -4044,7 +4080,7 @@ card:
                     const red =
                       m === 'alert' ||
                       m === 'co_emergency' ||
-                      states['input_boolean.air_co_emergency_active']?.state === 'on';
+                      variables.hi_co_active === true;
 
                     if (red) return '0 0 18px rgba(239,68,68,0.35)';
                     return (m === 'normal') ? '0 0 18px rgba(148,163,184,0.35)' : 'none';
@@ -4058,7 +4094,7 @@ card:
                     const red =
                       m === 'alert' ||
                       m === 'co_emergency' ||
-                      states['input_boolean.air_co_emergency_active']?.state === 'on';
+                      variables.hi_co_active === true;
                     if (red) return '#ef4444';
                     return (m === 'normal') ? '#e5e7eb' : '#94a3b8';
                   ]]]
@@ -4075,13 +4111,14 @@ card:
                     const red =
                       m === 'alert' ||
                       m === 'co_emergency' ||
-                      states['input_boolean.air_co_emergency_active']?.state === 'on';
+                      variables.hi_co_active === true;
                     if (red) return '#fee2e2';
                     return (m === 'normal') ? '#e5e7eb' : 'rgba(226,232,240,0.78)';
                   ]]]
         - type: custom:button-card
           entity: sensor.air_control_mode
           variables:
+            hi_co_active: *hi_co_active
             hi_mode: *hi_mode
             hi_reason_html: *hi_reason_html
             hi_summary: |
@@ -4318,7 +4355,7 @@ card:
                     const red =
                       m === 'alert' ||
                       m === 'co_emergency' ||
-                      states['input_boolean.air_co_emergency_active']?.state === 'on';
+                      variables.hi_co_active === true;
 
                     if (red) return 'linear-gradient(145deg, rgba(239,68,68,0.16), rgba(239,68,68,0.05)), rgba(2,6,23,0.35)';
                     return (m === 'cooking')
@@ -4331,7 +4368,7 @@ card:
                     const red =
                       m === 'alert' ||
                       m === 'co_emergency' ||
-                      states['input_boolean.air_co_emergency_active']?.state === 'on';
+                      variables.hi_co_active === true;
 
                     if (red) return '1px solid rgba(239,68,68,0.70)';
                     return (m === 'cooking')
@@ -4344,7 +4381,7 @@ card:
                     const red =
                       m === 'alert' ||
                       m === 'co_emergency' ||
-                      states['input_boolean.air_co_emergency_active']?.state === 'on';
+                      variables.hi_co_active === true;
 
                     if (red) return '0 0 18px rgba(239,68,68,0.35)';
                     return (m === 'cooking') ? '0 0 18px rgba(56,189,248,0.35)' : 'none';
@@ -4358,7 +4395,7 @@ card:
                     const red =
                       m === 'alert' ||
                       m === 'co_emergency' ||
-                      states['input_boolean.air_co_emergency_active']?.state === 'on';
+                      variables.hi_co_active === true;
                     if (red) return '#ef4444';
                     return (m === 'cooking') ? '#38bdf8' : '#94a3b8';
                   ]]]
@@ -4375,13 +4412,14 @@ card:
                     const red =
                       m === 'alert' ||
                       m === 'co_emergency' ||
-                      states['input_boolean.air_co_emergency_active']?.state === 'on';
+                      variables.hi_co_active === true;
                     if (red) return '#fee2e2';
                     return (m === 'cooking') ? '#bae6fd' : 'rgba(226,232,240,0.78)';
                   ]]]
         - type: custom:button-card
           entity: sensor.air_control_mode
           variables:
+            hi_co_active: *hi_co_active
             hi_mode: *hi_mode
             hi_reason_html: *hi_reason_html
             hi_summary: |
@@ -4619,7 +4657,7 @@ card:
                     const red =
                       m === 'alert' ||
                       m === 'co_emergency' ||
-                      states['input_boolean.air_co_emergency_active']?.state === 'on';
+                      variables.hi_co_active === true;
 
                     if (red) return 'linear-gradient(145deg, rgba(239,68,68,0.16), rgba(239,68,68,0.05)), rgba(2,6,23,0.35)';
                     return active
@@ -4633,7 +4671,7 @@ card:
                     const red =
                       m === 'alert' ||
                       m === 'co_emergency' ||
-                      states['input_boolean.air_co_emergency_active']?.state === 'on';
+                      variables.hi_co_active === true;
 
                     if (red) return '1px solid rgba(239,68,68,0.70)';
                     return active
@@ -4647,7 +4685,7 @@ card:
                     const red =
                       m === 'alert' ||
                       m === 'co_emergency' ||
-                      states['input_boolean.air_co_emergency_active']?.state === 'on';
+                      variables.hi_co_active === true;
 
                     if (red) return '0 0 18px rgba(239,68,68,0.35)';
                     return active ? '0 0 18px rgba(74,222,128,0.35)' : 'none';
@@ -4662,7 +4700,7 @@ card:
                     const red =
                       m === 'alert' ||
                       m === 'co_emergency' ||
-                      states['input_boolean.air_co_emergency_active']?.state === 'on';
+                      variables.hi_co_active === true;
 
                     if (red) return '#ef4444';
                     return active ? '#4ade80' : '#94a3b8';
@@ -4681,7 +4719,7 @@ card:
                     const red =
                       m === 'alert' ||
                       m === 'co_emergency' ||
-                      states['input_boolean.air_co_emergency_active']?.state === 'on';
+                      variables.hi_co_active === true;
 
                     if (red) return '#fee2e2';
                     return active ? '#dcfce7' : 'rgba(226,232,240,0.78)';
@@ -4689,6 +4727,7 @@ card:
         - type: custom:button-card
           entity: sensor.air_control_mode
           variables:
+            hi_co_active: *hi_co_active
             hi_mode: *hi_mode
             hi_reason_html: *hi_reason_html
             hi_summary: |
@@ -5514,14 +5553,12 @@ card:
               - background: |
                   [[[
                     const m = String(entity?.state || '').trim().toLowerCase();
-                    const active = (m === 'air_quality') ||
-                      (states['input_boolean.air_aq_upstairs_active']?.state === 'on') ||
-                      (states['input_boolean.air_aq_downstairs_active']?.state === 'on');
+                    const active = m === 'air_quality';
 
                     const red =
                       m === 'alert' ||
                       m === 'co_emergency' ||
-                      states['input_boolean.air_co_emergency_active']?.state === 'on';
+                      variables.hi_co_active === true;
 
                     if (red) return 'linear-gradient(145deg, rgba(239,68,68,0.16), rgba(239,68,68,0.05)), rgba(2,6,23,0.35)';
                     return active
@@ -5531,14 +5568,12 @@ card:
               - border: |
                   [[[
                     const m = String(entity?.state || '').trim().toLowerCase();
-                    const active = (m === 'air_quality') ||
-                      (states['input_boolean.air_aq_upstairs_active']?.state === 'on') ||
-                      (states['input_boolean.air_aq_downstairs_active']?.state === 'on');
+                    const active = m === 'air_quality';
 
                     const red =
                       m === 'alert' ||
                       m === 'co_emergency' ||
-                      states['input_boolean.air_co_emergency_active']?.state === 'on';
+                      variables.hi_co_active === true;
 
                     if (red) return '1px solid rgba(239,68,68,0.70)';
                     return active
@@ -5548,14 +5583,12 @@ card:
               - box-shadow: |
                   [[[
                     const m = String(entity?.state || '').trim().toLowerCase();
-                    const active = (m === 'air_quality') ||
-                      (states['input_boolean.air_aq_upstairs_active']?.state === 'on') ||
-                      (states['input_boolean.air_aq_downstairs_active']?.state === 'on');
+                    const active = m === 'air_quality';
 
                     const red =
                       m === 'alert' ||
                       m === 'co_emergency' ||
-                      states['input_boolean.air_co_emergency_active']?.state === 'on';
+                      variables.hi_co_active === true;
 
                     if (red) return '0 0 18px rgba(239,68,68,0.35)';
                     return active ? '0 0 18px rgba(168,85,247,0.38)' : 'none';
@@ -5566,14 +5599,12 @@ card:
               - color: |
                   [[[
                     const m = String(entity?.state || '').trim().toLowerCase();
-                    const active = (m === 'air_quality') ||
-                      (states['input_boolean.air_aq_upstairs_active']?.state === 'on') ||
-                      (states['input_boolean.air_aq_downstairs_active']?.state === 'on');
+                    const active = m === 'air_quality';
 
                     const red =
                       m === 'alert' ||
                       m === 'co_emergency' ||
-                      states['input_boolean.air_co_emergency_active']?.state === 'on';
+                      variables.hi_co_active === true;
 
                     if (red) return '#ef4444';
                     return active ? '#a855f7' : '#94a3b8';
@@ -5588,14 +5619,12 @@ card:
               - color: |
                   [[[
                     const m = String(entity?.state || '').trim().toLowerCase();
-                    const active = (m === 'air_quality') ||
-                      (states['input_boolean.air_aq_upstairs_active']?.state === 'on') ||
-                      (states['input_boolean.air_aq_downstairs_active']?.state === 'on');
+                    const active = m === 'air_quality';
 
                     const red =
                       m === 'alert' ||
                       m === 'co_emergency' ||
-                      states['input_boolean.air_co_emergency_active']?.state === 'on';
+                      variables.hi_co_active === true;
 
                     if (red) return '#fee2e2';
                     return active ? '#f5d0fe' : 'rgba(226,232,240,0.78)';
@@ -5706,6 +5735,7 @@ card:
                       : advertised ? metadata.entry : null;
                     let binding = owner[OWNER];
                     if (binding && (binding.connection !== connection || binding.entry !== entry || binding.user !== user)) {
+                      owner.dispatchEvent(new Event('hi-stability-owner-changed'));
                       binding.dispose(); binding = null;
                     }
                     if (binding) { binding.record.hass = hass; binding.paint(); return binding; }
@@ -6031,7 +6061,27 @@ card:
                   ? movementColors[movement.color_token] : '#94a3b8';
                 const movementStatus = String(movement.status || 'unavailable');
                 const recentMovement = movement.comparison_basis === 'recent_recorded_display_score_v1';
-                const knownMovement = movement.comparison_basis == null || recentMovement;
+                const reading = stability.reading;
+                const prepared = reading !== undefined;
+                const sameScore = hasValue && reading?.schema === 1 && reading.score === value
+                  && typeof reading.at === 'string' && reading.at === stability.published_at
+                  && typeof reading.warning === 'string' && typeof reading.headline === 'string' && reading.headline.trim()
+                  && typeof reading.applied === 'boolean' && reading.applied === stability.caps?.score_cap_applied
+                  && Array.isArray(reading.reasons) && JSON.stringify(reading.reasons) === JSON.stringify(stability.caps?.classification_cap_reasons)
+                  && reading.evidence === stability.environmental_evidence
+                  && (reading.reasons.length || reading.evidence === 'partial' ? reading.warning.trim() && reading.headline.includes(reading.warning) : !reading.warning);
+                const span = movement.observed_span_seconds;
+                const comparable = sameScore && reading.status === movementStatus
+                  && typeof reading.opened === 'string' && reading.opened.trim()
+                  && typeof reading.closed === 'string' && reading.closed.trim()
+                  && (movementStatus === 'baseline' || (movementStatus === 'available'
+                    && typeof span === 'number' && span > 0 && span <= 3600 && span === reading.span
+                    && reading.at === movement.current_bucket_start_utc && reading.reference === movement.reference_at
+                    && Math.abs(Date.parse(reading.at) - Date.parse(reading.reference) - span * 1000) < 1
+                    && reading.start === movement.reference_display_score && reading.previous === movement.previous_display_score
+                    && reading.advanced === movement.reference_advanced && value === movement.current_display_score
+                    && value - reading.start === movement.recent_delta_points && value - reading.previous === movement.delta_points));
+                const knownMovement = prepared ? comparable && recentMovement : movement.comparison_basis == null || recentMovement;
                 const validPosition = (value) => Number.isInteger(value) && Math.abs(value) <= 360;
                 const positionsAvailable = knownMovement && movementStatus === 'available'
                   && validPosition(movement.start_position_degrees)
@@ -6062,8 +6112,13 @@ card:
                   }).join('');
                   return `<div class="hi-stability-direction${pulse ? ' hi-stability-change-pulse' : ''} hi-stability-direction-${side === 1 ? 'higher' : 'lower'}" aria-hidden="true">${marks}</div>`;
                 }).join('');
-                const movementDetail = knownMovement ? String(movement.detail_text || '') : 'Recent score comparison unavailable.';
-                const fullDetailText = movementDetail ? `${detailText} ${movementDetail}` : detailText;
+                const headlineText = sameScore ? reading.headline : detailText;
+                const qualificationLink = sameScore && reading.warning
+                  ? ' aria-details="hi-stability-qualification"' : '';
+                const movementDetail = !knownMovement ? 'Recent score comparison unavailable.'
+                  : prepared ? reading.opened : String(movement.detail_text || '');
+                const closedMovement = prepared && knownMovement ? reading.closed : movementDetail;
+                const fullDetailText = [headlineText, closedMovement].filter(Boolean).join(' ');
                 const evidenceClass = indicatorMode === 'incomplete'
                   ? 'hi-stability-evidence active' : 'hi-stability-evidence';
                 const escapeHtml = (text) => String(text)
@@ -6088,10 +6143,10 @@ card:
                   catch (_) { return date.toLocaleString(); }
                 };
                 const updateTime = knownMovement ? localTime(movement.current_bucket_start_utc) : '';
-                const referenceTime = recentMovement ? localTime(movement.reference_at) : '';
+                const referenceTime = knownMovement && recentMovement ? localTime(movement.reference_at) : '';
                 const arcDetails = collecting
                   ? '<h3>Building your baseline</h3><p>Each illuminated mark represents a valid reading. Your score appears once there are enough readings for the required parts of the calculation.</p>'
-                  : `<h3>${recentMovement ? 'Recent score movement' : 'Score movement'}</h3><p>${escapeHtml(movementDetail || 'Movement unavailable.')}</p>${referenceTime ? `<p class="hi-stability-muted">Recorded reference: ${escapeHtml(referenceTime)}</p>` : ''}${updateTime ? `<p class="hi-stability-muted">Latest update: ${escapeHtml(updateTime)}</p>` : ''}<details class="hi-stability-help"><summary>How the LEDs work</summary><p>${!knownMovement ? 'Movement details are unavailable for this unsupported comparison format. The headline remains the backend Stability Score.' : recentMovement ? 'The arc compares your score with a recorded reference from the last 60 minutes. Its actual comparison time is shown above; a full hour is not assumed. Clockwise means a higher score than that reference and counterclockwise a lower score. LED colour shows the latest update: soft or bright green for a rise, orange or red for a fall, and neutral for unchanged. Five or more points uses the stronger colour. Old movement ages out on the next backend update, without implying a new score change. The headline and halo describe the 72-hour Stability Score. An improvement can coexist with poor current humidity; check the humidity and reason panels for current conditions.' : 'Arc position represents accumulated score movement. A rise moves clockwise and a fall moves counterclockwise. Soft green shows a small rise and brighter green a stronger rise; orange or red shows the latest fall, whichever side the arc is on. A change of five or more points uses the stronger colour. An unchanged score holds its position with neutral LEDs. At the arc limit, a brief pulse acknowledges a further change.'}</p></details>`;
+                  : `<h3${qualificationLink}>${recentMovement ? 'Recent score movement' : 'Score movement'}</h3><p>${escapeHtml(movementDetail || 'Movement unavailable.')}</p>${referenceTime ? `<p class="hi-stability-muted">Recorded reference: ${escapeHtml(referenceTime)}</p>` : ''}${updateTime ? `<p class="hi-stability-muted">Latest update: ${escapeHtml(updateTime)}</p>` : ''}<details class="hi-stability-help"><summary>How the LEDs work</summary><p>${!knownMovement ? 'Movement details are unavailable for this unsupported comparison format. The headline remains the backend Stability Score.' : recentMovement ? 'The arc compares your score with a recorded reference from the last 60 minutes. Its actual comparison time is shown above; a full hour is not assumed. Clockwise means a higher score than that reference and counterclockwise a lower score. LED colour shows the latest update: soft or bright green for a rise, orange or red for a fall, and neutral for unchanged. Five or more points uses the stronger colour. Old movement ages out on the next backend update, without implying a new score change. The headline and halo describe the 72-hour Stability Score. An improvement can coexist with poor current humidity; check the humidity and reason panels for current conditions.' : 'Arc position represents accumulated score movement. A rise moves clockwise and a fall moves counterclockwise. Soft green shows a small rise and brighter green a stronger rise; orange or red shows the latest fall, whichever side the arc is on. A change of five or more points uses the stronger colour. An unchanged score holds its position with neutral LEDs. At the arc limit, a brief pulse acknowledges a further change.'}</p></details>`;
                 const numericPoints = (value) => typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 100;
                 const pointsText = (value) => Number.isInteger(value) ? String(value) : value.toFixed(2);
                 const explanation = !invalidScore && hasValue ? stability.explanation : null;
@@ -6111,7 +6166,7 @@ card:
                   && (explanation.safety_ceiling === null || (Number.isInteger(explanation.safety_ceiling) && numericPoints(explanation.safety_ceiling)));
                 const contributionRows = items => items.map(item => `<tr><th scope="row">${escapeHtml(item.label)}</th><td>${item.points === 0 ? '0' : `−${pointsText(item.points)}`}</td></tr>`).join('');
                 const headlineHtml = `<div class="hi-stability-headline"><span>Displayed score</span><strong>${hasValue ? value : '—'}<span class="hi-stability-scale"> / 100</span></strong><span>${escapeHtml(hasValue ? (presentation.compact_text || score.display_classification || 'Available') : (presentation.compact_text || 'Unavailable'))}</span></div>`;
-                const equationHtml = equationValid ? `<section class="hi-stability-calculation"><table class="hi-stability-table"><caption>What contributes to the calculation</caption><tbody>${contributionRows(explanation.component_shortfalls)}${contributionRows(explanation.evidence_deductions)}<tr><th scope="row">Recent AQ adjustment</th><td>${explanation.aq_adjustment_points === 0 ? '0' : `−${pointsText(explanation.aq_adjustment_points)}`}</td></tr><tr class="hi-stability-total"><th scope="row">Total deductions</th><td>${pointsText(totalDeductions)}</td></tr></tbody></table><p class="hi-stability-equation"><span>Calculated score</span>${totalDeductions > 100 ? 'max(0, ' : ''}100 − ${pointsText(totalDeductions)}${totalDeductions > 100 ? ')' : ''} = <strong>${pointsText(explanation.pre_cap_score)}</strong></p>${totalDeductions > 100 ? '<p class="hi-stability-muted">Deductions exceed 100 points. The score stops at zero.</p>' : ''}<p class="hi-stability-final">Displayed score: <strong>${explanation.final_score}</strong>. The backend rounds the calculated score to a whole point${explanation.safety_ceiling === null ? '.' : `, then applies a safety ceiling of ${pointsText(explanation.safety_ceiling)}. The ceiling is an upper limit, not another deduction.`}</p></section>` : '<p class="hi-stability-muted">Calculation breakdown unavailable in this snapshot.</p>';
+                const equationHtml = equationValid ? `<section class="hi-stability-calculation"><table class="hi-stability-table"><caption>What contributes to the calculation</caption><thead><tr><th scope="col">Contribution</th><th scope="col">Points</th></tr></thead><tbody>${contributionRows(explanation.component_shortfalls)}${contributionRows(explanation.evidence_deductions)}<tr><th scope="row">Recent AQ adjustment</th><td>${explanation.aq_adjustment_points === 0 ? '0' : `−${pointsText(explanation.aq_adjustment_points)}`}</td></tr><tr class="hi-stability-total"><th scope="row">Total deductions</th><td>${pointsText(totalDeductions)}</td></tr></tbody></table><p class="hi-stability-equation"><span>Calculated score</span>${totalDeductions > 100 ? 'max(0, ' : ''}100 − ${pointsText(totalDeductions)}${totalDeductions > 100 ? ')' : ''} = <strong>${pointsText(explanation.pre_cap_score)}</strong></p>${totalDeductions > 100 ? '<p class="hi-stability-muted">Deductions exceed 100 points. The score stops at zero.</p>' : ''}<p class="hi-stability-final">Displayed score: <strong>${explanation.final_score}</strong>. The backend rounds the calculated score to a whole point${explanation.safety_ceiling === null ? '.' : `, then applies a safety ceiling of ${pointsText(explanation.safety_ceiling)}. The ceiling is an upper limit, not another deduction.`}</p></section>` : `<p class="hi-stability-muted">Calculation breakdown unavailable in this snapshot.</p>`;
                 const selection = stability.aq_selection;
                 const triggerLabels = {co2_high:'CO₂',pm25_high:'PM2.5',voc_bad:'VOC',iaq_bad:'IAQ'};
                 const selectionRows = selection?.policy === 'raw_first_per_level_v1' && Array.isArray(selection.levels) ? selection.levels.filter(item => item && ['raw','iaq_fallback','unconfigured'].includes(item.basis) && Array.isArray(item.selected_triggers)).map(item => {
@@ -6190,10 +6245,16 @@ card:
                 </div><div class="hi-stability-presentation-overlay" role="img" aria-label="Stability display preference loading"><span class="hi-stability-presentation-center">…</span><div class="hi-stability-disabled-leds" aria-hidden="true"></div></div><template class="hi-stability-details-template">
                   <style>dialog.hi-stability-details { box-sizing:border-box; width:min(520px,calc(100vw - 32px)); max-height:calc(100vh - 32px); max-height:calc(100dvh - 32px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px)); top:env(safe-area-inset-top,0px); bottom:env(safe-area-inset-bottom,0px); overflow:auto; padding:20px; border:1px solid #354762; border-radius:20px; background:#0d1522; color:#e2e8f0; text-align:left; white-space:normal; font:14px/1.6 system-ui,sans-serif; }
                   dialog.hi-stability-details::backdrop { background:rgba(0,0,0,.65); }
-                  dialog.hi-stability-details h2 { margin:0 0 16px; font-size:22px; }
+                  html:has(> body > dialog[data-hi-stability-dialog]:modal) { overflow-y:hidden; }
+                  dialog.hi-stability-details[open] { display:flex; flex-direction:column; height:100%; overflow:hidden; }
+                  dialog.hi-stability-details .hi-stability-header { flex:none; display:grid; grid-template-columns:minmax(0,1fr) 44px; align-items:center; gap:12px; margin-bottom:6px; touch-action:pinch-zoom; }
+                  dialog.hi-stability-details h2 { margin:0; font-size:22px; line-height:1.18; overflow-wrap:anywhere; }
+                  dialog.hi-stability-details .hi-stability-scroll { flex:1 1 auto; min-height:0; min-width:0; overflow:auto; overscroll-behavior:contain; margin:0 -8px -8px; padding:8px; scroll-padding:8px; overflow-wrap:anywhere; }
+                  dialog.hi-stability-details thead th { font-weight:700; }
+                  dialog.hi-stability-details thead th:last-child { text-align:right; padding-right:0; }
                   dialog.hi-stability-details h3 { font-size:15px; }
                   dialog.hi-stability-details p { overflow-wrap:anywhere; }
-                  dialog.hi-stability-details .hi-stability-close { display:grid; place-items:center; position:sticky; top:0; margin:0 0 12px auto; z-index:1; box-sizing:border-box; width:44px; height:44px; min-width:44px; min-height:44px; padding:0; border:0; border-radius:50%; background:transparent; color:#e2e8f0; cursor:pointer; } dialog.hi-stability-details .hi-stability-close::before { content:""; position:absolute; inset:6px; border:1px solid #64748b; border-radius:50%; background:#18253a; } dialog.hi-stability-details .hi-stability-close svg { position:relative; pointer-events:none; }
+                  dialog.hi-stability-details .hi-stability-close { display:grid; place-items:center; position:relative; align-self:start; margin:0; box-sizing:border-box; width:44px; height:44px; min-width:44px; min-height:44px; padding:0; border:0; border-radius:50%; background:transparent; color:#e2e8f0; cursor:pointer; } dialog.hi-stability-details .hi-stability-close::before { content:""; position:absolute; inset:6px; border:1px solid #64748b; border-radius:50%; background:#18253a; } dialog.hi-stability-details .hi-stability-close svg { position:relative; pointer-events:none; }
                   dialog.hi-stability-details .hi-stability-close:focus-visible, dialog.hi-stability-details summary:focus-visible { outline:2px solid #38bdf8; outline-offset:4px; }
                   dialog.hi-stability-details .hi-stability-muted, dialog.hi-stability-details .hi-stability-snapshot { color:#a8b6ca; font-size:12px; }
                   dialog.hi-stability-details .hi-stability-headline { display:grid; gap:2px; padding:16px 18px; margin:0 0 18px; border:1px solid #354762; border-radius:14px; background:#101e30; }
@@ -6238,20 +6299,25 @@ card:
                   dialog.hi-stability-details .hi-stability-live-score p { margin:4px 0 0; }
                   @media (min-width:600px) { dialog.hi-stability-details .hi-stability-history-grid text { font-size:14px; } }
                   @media (max-width:400px) { dialog.hi-stability-details { padding:14px; } dialog.hi-stability-details .hi-stability-history-grid text { font-size:18px; } dialog.hi-stability-details .hi-stability-history-metrics { gap:8px; } dialog.hi-stability-details .hi-stability-history-metrics strong { font-size:20px; } dialog.hi-stability-details .hi-stability-history-status { float:none; display:block; margin:2px 0 0 16px; } }</style>
-                  <button type="button" class="hi-stability-close" aria-label="Close" title="Close" autofocus><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18"><path d="m6 6 12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
-                  <h2>Stability Score</h2>
+                  <div class="hi-stability-header">
+                    <h2>Stability Score</h2>
+                    <button type="button" class="hi-stability-close" aria-label="Close" title="Close" tabindex="0" autofocus><svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18"><path d="m6 6 12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
+                  </div>
+                  <div class="hi-stability-scroll">
                   ${headlineHtml}
                   <p>Your score brings together the last three days of observations. Follow how it changes, and see what contributed to the latest result.</p>
+                  <p${qualificationLink ? ' id="hi-stability-qualification"' : ''}>${escapeHtml(headlineText)}</p>
+                  ${arcDetails}
+                  ${collecting ? '' : `<h3${qualificationLink}>How the score was calculated</h3>`}
                   ${equationHtml}
-                  <p>${escapeHtml(detailText)}</p>
                   <p>${escapeHtml(evidenceText)}</p>
                   <p>New readings enter the 72-hour window as older ones leave. Coverage describes how much evidence is available, not how healthy the air is.</p>
                   <p>${Number.isInteger(windowData.minimum_valid_samples) ? `At least ${windowData.minimum_valid_samples} valid readings are needed, alongside enough consecutive and room-balance readings.` : 'The score needs enough valid readings for each required part of its calculation.'}</p>
                   ${aqHtml}
-                  ${arcDetails}
                   ${showFailureHistory ? `<h3>Collection history</h3><p>${escapeHtml(failureHistoryValid && typeof failureHistory.detail_text === 'string' ? failureHistory.detail_text : 'Failed collection history unavailable.')}</p><p>Inner red marks retain failed or missed scheduled samples in the last 72 hours of this runtime. Blue baseline progress reflects valid samples; the score reflects scored evidence. Red marks occupy fixed sampling slots. History resets when the integration restarts.</p>` : ''}
                   <p class="hi-stability-snapshot">These details capture the moment you opened this panel. Reopen it to see the latest readings.</p>
                   ${historySection}
+                  </div>
                 </template></div>`;
               ]]]
           tap_action:
@@ -6313,62 +6379,208 @@ card:
                   return dispose;
                 }
                 // HI-INACTIVITY:END
+                // HI-STABILITY-DIALOG:START
+                // Runs in the badge action. Keep all references local to this opening.
                 const owner = this;
-                window.__hiBadgeDetailsDispose?.(false);
-                const fallback = () => {
-                  if (entity?.entity_id) owner.dispatchEvent(new CustomEvent('hass-more-info', {
-                    detail: { entityId: entity.entity_id }, bubbles: true, composed: true
-                  }));
-                };
+                const opener = owner.shadowRoot?.querySelector('#card');
                 const source = owner.shadowRoot?.querySelector('template.hi-stability-details-template');
-                if (!source || !owner.isConnected) { fallback(); return; }
-                const existing = document.querySelector('dialog[data-hi-stability-dialog]');
-                if (existing) existing.__hiStabilityDispose?.(false);
+                const connection = hass?.connection;
+                const originalUser = hass?.user?.id;
+                const id = entity?.entity_id;
+                const entry = entity?.attributes?.ui_revision?.entry;
+                const route = window.location?.href;
+                let dashboard, app;
+                for (let root = owner.getRootNode(); root; root = root.host?.getRootNode()) {
+                  if (root.host?.localName === 'hui-root') dashboard = root;
+                  if (root.host?.localName === 'home-assistant') app = root.host;
+                }
+                const pendingTab = Symbol.for('humidity_intelligence.stability.pending_tab');
+                const active = () => !document.hidden && document.hasFocus();
+                const visible = node => node?.isConnected && node.getClientRects().length > 0
+                  && getComputedStyle(node).visibility === 'visible' && !node.closest('[hidden],[inert]');
+                const sameSession = () => {
+                  const current = app ? app.hass : hass;
+                  return !!connection && !!originalUser && current?.connection === connection && connection.connected !== false
+                    && current?.connected !== false && current?.user?.id === originalUser;
+                };
+                const sameEntry = () => {
+                  const states = (app ? app.hass : hass)?.states;
+                  return !!id && !!states && Object.hasOwn(states, id) && !!states[id]
+                    && states[id].attributes?.ui_revision?.entry === entry;
+                };
+                const currentOwner = () => owner.isConnected && sameSession() && sameEntry() && window.location?.href === route;
+                // HA can move the same card into a slotted, inert edit wrapper.
+                const openerPath = () => {
+                  const path = [];
+                  for (let node = opener; node; node = node.assignedSlot || node.parentElement || node.getRootNode()?.host) {
+                    path.push(node);
+                  }
+                  return path;
+                };
+                const validOpener = (path = openerPath()) => currentOwner() && opener === owner.shadowRoot?.querySelector('#card')
+                  && visible(opener) && opener.tabIndex >= 0 && !opener.matches(':disabled,[disabled]')
+                  && !path.some(node => node.matches?.('[hidden],[inert],[aria-hidden="true"],[aria-disabled="true"]'));
+                // A fullscreen dashboard also matches :modal. Only a dialog owns this path.
+                // Some clients support showModal before they understand the selector.
+                const openModal = () => {
+                  try { return document.querySelector('dialog:modal'); }
+                  catch (_) { return document.querySelector('dialog[open]'); }
+                };
+                const fallback = () => {
+                  if (active() && validOpener() && !window.__hiBadgeDetailsDispose && !openModal()) {
+                    owner.dispatchEvent(new CustomEvent('hass-more-info', {
+                      detail: {entityId:id}, bubbles:true, composed:true,
+                    }));
+                  }
+                };
+                if (!active() || !currentOwner()) return;
+                dashboard?.[pendingTab]?.();
+                window.__hiBadgeDetailsDispose?.(false);
+                if (window.__hiBadgeDetailsDispose || openModal()) return;
                 const dialog = document.createElement('dialog');
-                if (typeof dialog.showModal !== 'function') { fallback(); return; }
+                if (!source || typeof dialog.showModal !== 'function') { fallback(); return; }
+                if (!validOpener()) return;
                 dialog.className = 'hi-stability-details';
                 dialog.setAttribute('data-hi-stability-dialog', '');
                 dialog.setAttribute('aria-label', 'Stability Score details');
                 dialog.innerHTML = source.innerHTML;
-                const previousFocus = owner.shadowRoot?.activeElement || document.activeElement;
-                let observer;
+                const button = dialog.querySelector('.hi-stability-close');
+                const header = dialog.querySelector('.hi-stability-header');
+                const details = dialog.querySelector('.hi-stability-scroll');
+                const selectedTab = () => dashboard?.querySelector('[role="tab"][aria-selected="true"]');
+                const oldTab = selectedTab();
+                const lifetime = new AbortController();
+                const {signal} = lifetime;
                 let idleDispose;
-                let cleaned = false;
-                const close = () => {
-                  if (dialog.open) dialog.close();
-                  cleanup();
+                const owns = () => !signal.aborted && window.__hiBadgeDetailsDispose === dispose;
+                const handover = navigating => {
+                  // The new selected tab can arrive after the first paint. Only hand
+                  // over while HA has left focus empty on this same, active dashboard.
+                  if (!dashboard || !active() || !sameSession()) return;
+                  const destination = window.location.href;
+                  const pending = new AbortController();
+                  const cancel = () => {
+                    pending.abort();
+                    if (dashboard[pendingTab] === cancel) delete dashboard[pendingTab];
+                  };
+                  dashboard[pendingTab]?.();
+                  dashboard[pendingTab] = cancel;
+                  for (const name of ['focusin','pointerdown','keydown','pagehide','blur','popstate','location-changed']) {
+                    window.addEventListener(name, cancel, {capture:true, signal:pending.signal});
+                  }
+                  document.addEventListener('visibilitychange', cancel, {signal:pending.signal});
+                  let remaining = 6;
+                  const transfer = () => {
+                    if (pending.signal.aborted) return;
+                    if (!active() || !sameSession() || window.location.href !== destination
+                        || window.__hiBadgeDetailsDispose || openModal()
+                        || document.activeElement !== document.body) { cancel(); return; }
+                    const tab = selectedTab();
+                    if ((!navigating || tab !== oldTab) && visible(tab) && tab.tabIndex >= 0) {
+                      cancel();
+                      tab.focus({preventScroll:true});
+                    } else if (--remaining) requestAnimationFrame(transfer);
+                    else cancel();
+                  };
+                  requestAnimationFrame(transfer);
                 };
-                let restoreFocus = true;
-                const cleanup = () => {
-                  if (cleaned) return;
-                  cleaned = true;
-                  idleDispose?.();
-                  observer?.disconnect();
-                  for (const name of ['location-changed', 'popstate', 'pagehide']) window.removeEventListener(name, close);
-                  if (window.__hiBadgeDetailsDispose === dialog.__hiStabilityDispose) delete window.__hiBadgeDetailsDispose;
-                  dialog.remove();
-                  if (restoreFocus && owner.isConnected && previousFocus?.isConnected) previousFocus.focus();
-                };
-                dialog.__hiStabilityDispose = (restore = true) => { restoreFocus = restore; close(); };
-                window.__hiBadgeDetailsDispose = dialog.__hiStabilityDispose;
-                dialog.addEventListener('close', cleanup, { once: true });
-                dialog.querySelector('.hi-stability-close').addEventListener('click', close);
-                dialog.addEventListener('click', (event) => {
-                  if (event.target !== dialog) return;
-                  const bounds = dialog.getBoundingClientRect();
-                  if (event.clientX < bounds.left || event.clientX > bounds.right
-                    || event.clientY < bounds.top || event.clientY > bounds.bottom) close();
+                let returnPath;
+                const observer = new MutationObserver(() => {
+                  if (!owns()) return;
+                  if (!sameSession() || !sameEntry()) interrupt();
+                  else if (window.location?.href !== route) navigate();
+                  else {
+                    const path = openerPath();
+                    if (!dialog.isConnected || !validOpener(path)) invalidate(true);
+                    else if (path.length !== returnPath.length || path.some((node, i) => node !== returnPath[i])) watchPath(path);
+                  }
                 });
-                for (const name of ['location-changed', 'popstate', 'pagehide']) window.addEventListener(name, close);
-                observer = new MutationObserver(() => { if (!owner.isConnected) close(); });
-                let root = owner.getRootNode();
-                while (root) {
-                  observer.observe(root, { childList: true, subtree: true });
-                  root = root.host ? root.host.getRootNode() : null;
+                function watchPath(path) {
+                  observer.disconnect();
+                  returnPath = path;
+                  for (const root of new Set(path.map(node => node.getRootNode()))) {
+                    observer.observe(root, {childList:true, subtree:true});
+                  }
+                  for (const node of path) observer.observe(node, {
+                    attributes:true, attributeFilter:['hidden','inert','aria-hidden','aria-disabled','disabled','tabindex','class','style'],
+                  });
                 }
+                function finish(ordinary, transfer = false, navigating = false) {
+                  if (signal.aborted) return;
+                  const returnFocus = ordinary && owns() && active() && validOpener() && dialog.isConnected;
+                  lifetime.abort();
+                  idleDispose?.();
+                  observer.disconnect();
+                  connection?.removeEventListener?.('disconnected', interrupt);
+                  if (window.__hiBadgeDetailsDispose === dispose) delete window.__hiBadgeDetailsDispose;
+                  // Native close can focus the saved target synchronously, even before
+                  // the close event. Detach first if that target is no longer appropriate.
+                  if (!returnFocus) dialog.remove();
+                  if (dialog.open) dialog.close();
+                  dialog.remove();
+                  if (returnFocus && active() && validOpener() && !window.__hiBadgeDetailsDispose
+                      && document.activeElement === document.body && !openModal()) {
+                    opener.focus({preventScroll:true});
+                  } else if (!returnFocus && transfer) handover(navigating);
+                }
+                function dispose(restore = true) { finish(restore); }
+                function invalidate(transfer = false) { finish(false, transfer); }
+                function interrupt() { invalidate(); }
+                function navigate() { finish(false, true, true); }
+                const dismiss = () => finish(true, true);
+                dialog.__hiStabilityDispose = dispose;
+                window.__hiBadgeDetailsDispose = dispose;
+                for (const name of ['location-changed','popstate']) {
+                  window.addEventListener(name, navigate, {capture:true, signal});
+                }
+                window.addEventListener('pagehide', interrupt, {capture:true, signal});
+                owner.addEventListener('hi-stability-owner-changed', interrupt, {signal});
+                connection?.addEventListener?.('disconnected', interrupt);
+                watchPath(openerPath());
+                dialog.addEventListener('close', dismiss, {signal});
+                dialog.addEventListener('cancel', event => {
+                  if (!event.defaultPrevented && event.cancelable) { event.preventDefault(); dismiss(); }
+                }, {signal});
+                button.addEventListener('click', dismiss, {signal});
+                dialog.addEventListener('click', event => {
+                  if (event.target !== dialog) return;
+                  const rect = dialog.getBoundingClientRect();
+                  if (event.clientX < rect.left || event.clientX > rect.right
+                      || event.clientY < rect.top || event.clientY > rect.bottom) dismiss();
+                }, {signal});
+                const modified = event => event.defaultPrevented || !event.cancelable
+                  || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey;
+                dialog.addEventListener('keydown', event => {
+                  if (modified(event) || event.isComposing || (event.target !== button && event.target !== dialog)) return;
+                  const page = Math.max(1, details.clientHeight - 44);
+                  const delta = {ArrowDown:40, ArrowUp:-40, PageDown:page, PageUp:-page,
+                    Home:-details.scrollHeight, End:details.scrollHeight}[event.key];
+                  if (typeof delta !== 'number') return;
+                  event.preventDefault();
+                  details.scrollTop += delta;
+                }, {signal});
+                header.addEventListener('wheel', event => {
+                  if (modified(event) || !event.deltaY || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
+                  const unit = event.deltaMode === 1 ? parseFloat(getComputedStyle(details).lineHeight)
+                    : event.deltaMode === 2 ? details.clientHeight : 1;
+                  event.preventDefault();
+                  details.scrollTop += event.deltaY * unit;
+                }, {passive:false, signal});
                 document.body.appendChild(dialog);
-                try { dialog.showModal(); idleDispose = hiDialogInactivity(dialog, owner, close, hass?.connection); }
-                catch (_) { cleanup(); fallback(); }
+                try {
+                  if (owner.shadowRoot.activeElement !== opener) opener.focus({preventScroll:true});
+                  if (!owns() || !active() || !validOpener() || owner.shadowRoot.activeElement !== opener) {
+                    invalidate(); return;
+                  }
+                  dialog.showModal();
+                  if (!owns() || !validOpener() || !dialog.isConnected) { invalidate(); return; }
+                  idleDispose = hiDialogInactivity(dialog, owner, dismiss, connection);
+                } catch (_) {
+                  const failed = owns() && !dialog.open;
+                  invalidate();
+                  if (failed) fallback();
+                }
+                // HI-STABILITY-DIALOG:END
               ]]]
           hold_action:
             action: javascript
@@ -6635,6 +6847,8 @@ card:
     - type: custom:button-card
       entity: input_boolean.air_control_output_expanded
       name: Outputs
+      variables:
+        hi_co_active: *hi_co_active
       icon: mdi:hvac
       show_state: false
       show_label: true
@@ -6666,8 +6880,8 @@ card:
             return 'ON';
           };
 
-          const coE = states['input_boolean.air_co_emergency_active']?.state === 'on';
-          const co = coE ? ' • CO EMERGENCY' : '';
+          const mode = String(states['sensor.air_control_mode']?.state || '').trim().toLowerCase();
+          const co = mode === 'co_emergency' || variables.hi_co_active === true ? ' • CO EMERGENCY' : '';
           const fanIso = states['input_boolean.air_isolate_fan_outputs']?.state === 'on';
           const humIso = states['input_boolean.air_isolate_humidifier_outputs']?.state === 'on';
           const iso = `${fanIso ? ' • FAN ISO' : ''}${humIso ? ' • HUM ISO' : ''}`;

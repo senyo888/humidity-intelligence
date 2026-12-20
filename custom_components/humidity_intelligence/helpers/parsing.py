@@ -97,6 +97,33 @@ def parse_temperature(
     return parsed, None
 
 
+HUMIDITY_UNITS = {"%", "%rh", "rh%", "percent", "percentage"}
+
+
+def risk_reading(state: Any, kind: str) -> Optional[float]:
+    """Validate a published risk input without guessing its unit or extracting text."""
+    if state is None:
+        return None
+    attrs = state.attributes
+    if (attrs.get("restored") or attrs.get("assumed_state")
+            or attrs.get("device_class") not in (None, kind)):
+        return None
+    raw = str(state.state).strip()
+    if not re.fullmatch(r"[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?", raw):
+        return None
+    value = float(raw)
+    if not math.isfinite(value):
+        return None
+    unit = attrs.get("unit_of_measurement")
+    if kind == "temperature":
+        # The controller supports C and F. Never treat an explicit K as the HA default.
+        celsius, _ = parse_temperature(value, unit)
+        return celsius if celsius is not None and celsius > -243.12 else None
+    if kind == "humidity" and str(unit).strip().lower().replace(" ", "") in HUMIDITY_UNITS:
+        return value if 0 < value <= 100 else None
+    return None
+
+
 def format_temperature(value_c: Optional[float], display_unit: Any) -> Optional[float]:
     """Format Celsius value into display unit for diagnostics/UI rendering."""
     if value_c is None:

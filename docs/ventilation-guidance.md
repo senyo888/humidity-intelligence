@@ -16,6 +16,18 @@ by mistake, **Back to Sensors without adding** keeps earlier edits in the
 session. The guidance form's Back action discards that form's edits. To turn
 guidance off, choose **Turn off ventilation guidance**, then **Save changes**.
 
+## Why can I see window advice while Air Control is on hold?
+
+**New in the unpublished v2.3.0-beta.13 candidate.**
+
+Air Control shows what HI has decided for the equipment. The window logo
+shows how airing could affect the rooms. If every configured presence
+source reports away, HI can still compare current conditions after checking
+for moisture risks. This requires alert handling to be enabled.
+The equipment hold stays in place. A time restriction,
+uncertain presence or a pause still blocks routine advice. Always check the
+room and current outdoor conditions before opening a window.
+
 ## The logo at a glance
 
 ![Eight illustrated examples of the logo, from window ventilation advised to a named door closure, an alert and paused advice.](../assets/ui/v2.2/logo-guide.png)

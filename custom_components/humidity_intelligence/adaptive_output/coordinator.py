@@ -37,6 +37,7 @@ class OutputObserver:
         self.payload = None
         self.failure = None
         self.active = True
+        self.status_sensor = None
         self._listeners = []
         self._unsub = []
         self._state_unsub = None

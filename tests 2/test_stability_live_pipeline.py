@@ -73,7 +73,7 @@ def test_real_builder_reaches_live_diagnostics_and_dump(sample_count, export_rep
     sensor.update()
     live = sensor._attr_extra_state_attributes["stability_score"]
     legacy = sensor._attr_extra_state_attributes["diagnostics_summary"]["stability_score"]
-    assert "stability_score" in sensor._unrecorded_attributes
+    assert {"stability_score", "Stability Score"} <= sensor._unrecorded_attributes
     assert "diagnostics_summary" not in sensor._unrecorded_attributes
     assert "score_history" in live
     assert not {"score_history", "published_at", "explanation", "aq_selection", "aq_adjustment"}.intersection(legacy)

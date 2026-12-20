@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from importlib import import_module
 import logging
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
@@ -13,6 +14,10 @@ from homeassistant.helpers.entity_platform import async_get_platforms
 from .const import (
     AIRING_ADVICE_PAUSED,
     CONF_AUTO_REFRESH_UI_ON_STARTUP,
+    CONF_MCP_READ_ONLY,
+    CONF_ASSIST_AGENTS,
+    CONF_HOUSEHOLD,
+    ANSWER_OPTION_KEYS,
     CONF_SHOW_OUTPUT_ENTITY_DETAILS,
     DEFAULT_AUTO_REFRESH_UI_ON_STARTUP,
     DEFAULT_SHOW_OUTPUT_ENTITY_DETAILS,
@@ -193,6 +198,9 @@ async def _async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     _async_register_startup_ui_refresh(hass, entry)
 
     await _async_install_selected_ui(hass, entry)
+    await _async_configure_mcp(hass, entry, hass.data[DOMAIN][entry.entry_id])
+    await _async_configure_household(hass, entry, hass.data[DOMAIN][entry.entry_id])
+    await _async_configure_assist(hass, entry, hass.data[DOMAIN][entry.entry_id])
     _LOGGER.info("Humidity Intelligence v2 entry %s set up", entry.entry_id)
     return True
 
@@ -295,6 +303,9 @@ async def async_unload_entry(
         _LOGGER.error("HI unload is already pending or failed; retained custody requires a restart")
         return False
     public_drain = lifecycle.begin_close(entry.entry_id)
+    _stop_assist(data)
+    _stop_household(data)
+    _stop_mcp(data)
 
     async def drain() -> bool:
         forwarding_cancelled = False
@@ -633,11 +644,99 @@ def _effective_entry_config(entry: ConfigEntry) -> dict:
     return config
 
 
+def _stop_assist(runtime: dict) -> None:
+    if api := runtime.pop("assist_api", None):
+        api.close()
+
+
+async def _async_configure_assist(hass, entry, runtime) -> None:
+    """Only load conversation dependencies for an explicit Assist grant."""
+    agents = entry.options.get(CONF_ASSIST_AGENTS)
+    if not isinstance(agents, list):
+        _stop_assist(runtime)
+        return
+    try:
+        if api := runtime.get("assist_api"):
+            api.refresh()
+            return
+        module = await hass.async_add_executor_job(import_module, ".assist", __package__)
+        if (entry.options.get(CONF_ASSIST_AGENTS) == agents
+                and hass.data.get(DOMAIN, {}).get(entry.entry_id) is runtime
+                and "assist_api" not in runtime and "unload_task" not in runtime):
+            runtime["assist_api"] = module.register(hass, entry)
+    except Exception:
+        _LOGGER.warning("HI signed-in Assist answers unavailable. Check the API selection.")
+
+
+def _stop_mcp(runtime: dict) -> None:
+    if close := runtime.pop("mcp_close", None):
+        close()
+
+
+def _stop_household(runtime: dict) -> None:
+    if host := runtime.pop("household", None):
+        host.close()
+
+
+async def _async_configure_household(hass, entry, runtime) -> None:
+    if entry.options.get(CONF_HOUSEHOLD) is not True:
+        _stop_household(runtime)
+        return
+    try:
+        if host := runtime.get("household"):
+            host.update()
+            return
+        module = await hass.async_add_executor_job(import_module, ".household", __package__)
+        if (entry.options.get(CONF_HOUSEHOLD) is True
+                and hass.data.get(DOMAIN, {}).get(entry.entry_id) is runtime
+                and "household" not in runtime and "unload_task" not in runtime):
+            runtime["household"] = module.HouseholdAnswers(hass, entry)
+    except Exception:
+        _stop_household(runtime)
+        _LOGGER.warning("HI household explanations unavailable")
+
+
+async def _async_configure_mcp(hass, entry, runtime) -> None:
+    """Keep optional explanation discovery independent of engine setup and reload."""
+    if entry.options.get(CONF_MCP_READ_ONLY) is not True:
+        _stop_mcp(runtime)
+        return
+    try:
+        module = await hass.async_add_executor_job(import_module, ".mcp", __package__)
+        if (entry.options.get(CONF_MCP_READ_ONLY) is True
+                and hass.data.get(DOMAIN, {}).get(entry.entry_id) is runtime
+                and "mcp_close" not in runtime and "unload_task" not in runtime):
+            runtime["mcp_close"] = module.register(hass, entry)
+    except Exception:
+        _LOGGER.warning("HI read-only explanations unavailable. Check API registration and Core compatibility.")
+
+
 async def _async_options_updated(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Reload entry when options change so runtime lanes immediately honor updates."""
     runtime = hass.data.get(DOMAIN, {}).get(entry.entry_id, {})
     previous_cfg = runtime.get("config", {}) or {}
     next_cfg = _effective_entry_config(entry)
+    if entry.options.get(CONF_MCP_READ_ONLY) is not True:
+        _stop_mcp(runtime)
+    if entry.options.get(CONF_HOUSEHOLD) is not True:
+        _stop_household(runtime)
+    # Two deferred listeners can both see the latest save. Its first listener
+    # records the options before yielding to route setup. A duplicate must
+    # neither reload control nor reconfigure an already claimed connection.
+    if (runtime.get("options") is entry.options and previous_cfg == next_cfg
+            and runtime.get("answer_update") is entry.options):
+        return
+    # Changing answer access must not restart the control engine or collection.
+    if (any(previous_cfg.get(key) is not next_cfg.get(key) for key in ANSWER_OPTION_KEYS)
+            and {k: v for k, v in previous_cfg.items() if k not in ANSWER_OPTION_KEYS}
+            == {k: v for k, v in next_cfg.items() if k not in ANSWER_OPTION_KEYS}):
+        runtime["config"] = next_cfg
+        runtime["options"] = entry.options
+        runtime["answer_update"] = entry.options
+        await _async_configure_household(hass, entry, runtime)
+        await _async_configure_mcp(hass, entry, runtime)
+        await _async_configure_assist(hass, entry, runtime)
+        return
     previous_section = previous_cfg.get("ventilation_guidance")
     next_section = next_cfg.get("ventilation_guidance")
     refresh_guidance = runtime.get("ventilation_guidance_evaluated")

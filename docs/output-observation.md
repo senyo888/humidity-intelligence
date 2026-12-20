@@ -4,7 +4,29 @@ This guide describes output monitoring in [published Stable v2.1.1](https://gith
 released on 24 October 2026. Monitoring is opt-in and defaults to disabled, with
 native Outputs presentation. Installing the complete package requires a full
 Home Assistant restart. After changing the dashboard view, refresh/export and
-replace saved cards as described in [current upgrade guidance](releases/v2.1.1.md#updating-and-rollback).
+replace saved cards as described in [the v2.1.1 upgrade guide](releases/v2.1.1.md#updating-and-rollback).
+
+## Reader recovery in v2.3.0-beta.22
+
+An existing Assist or household reader follows a renamed Output Status
+sensor only while the same live sensor, registry identity and observer
+remain bound. A pending answer expires on a row change. New reads require
+current access. Removal, replacement and ID reuse cannot transfer the binding.
+
+## Renaming Output Status in v2.3.0-beta.21
+
+In this unpublished candidate, changing the **entity ID** of HI's Output
+Status sensor keeps monitoring connected. An unavailable reading stays
+unavailable until the observer has evidence again. Disabling or removing
+a running sensor stops its current observer. Turn off output monitoring
+in HI to keep it off after a reload or restart.
+
+After changing its ID, refresh the exports and replace any saved dashboard
+card that still references the old ID. A display name change alone needs
+no replacement. This fix does not remap a fan, switch or diagnostic source.
+
+An assistant or shared client tied to the old registry entry can temporarily
+lose access to this answer. See the [Beta 21 upgrade and rollback guide](releases/v2.3.0-beta.21.md).
 
 ## What it observes
 

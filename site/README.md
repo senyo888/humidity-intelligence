@@ -1,8 +1,8 @@
 # Humidity Intelligence website
 
-The release presentation introduces v2.2 Ventilation Guidance, with a separate installation block for the published Stable version. Verify publication and card revisions when promoting the release.
+The product hero introduces HI. The approved HI MCP artwork and signed-in Assist example lead the v2.3.0 preview below it. Keep the candidate clearly separate from the published Stable installation, badges and release links. When promoting, check the actual GitHub Release, package and card revisions before changing those labels.
 
-The product hero introduces HI. The v2.2 projection artwork opens the Ventilation Guidance feature directly below it. Interface examples use the [v2.2 visual guide](../assets/ui/v2.2/README.md). The [Stability Score guide](guides/stability-score/index.html) preserves the v2.1 artwork, optional animation and historical dashboard capture.
+The Ventilation Guidance section preserves the v2.2 artwork and [dashboard examples](../assets/ui/v2.2/README.md). The [Stability Score guide](guides/stability-score/index.html) retains the v2.1 artwork, optional animation and historical dashboard capture.
 
 Build the static site using the Pages workflow. It also builds the browser-local Support Bundle Inspector and preserves earlier public image URLs. Pages publishes from `main`. A local preview lets you verify the release presentation before publication.
 

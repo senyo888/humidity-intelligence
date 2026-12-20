@@ -13,6 +13,7 @@ from typing import Callable
 from homeassistant.components.sensor import SensorEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import (
     async_track_point_in_utc_time,
     async_track_state_change_event,
@@ -23,6 +24,7 @@ from .const import DOMAIN
 from .helpers.drift_repairs import async_update_humidity_drift_repair_issue
 from .helpers.level_labels import resolve_level_label_details
 from .helpers.air_quality import capture_configured_aq_evidence
+from .helpers.score_reading import prepare_reading
 from .helpers.stability import (
     publish_stability_score,
     SNAPSHOT_LATE_GRACE_SECONDS,
@@ -282,8 +284,8 @@ def _refresh_stability_aq(hass, runtime_data: dict) -> None:
 
 # Reserve 2 KiB of Recorder's 16 KiB limit for HA's entity attributes.
 _DIAGNOSTICS_HISTORY_BUDGET = 14 * 1024
-_DIAGNOSTICS_LIVE_ONLY = frozenset({"config", "slope_map", "unresolved_placeholders",
-                                    "stability_score", "diagnostics_detail"})
+_DIAGNOSTICS_LIVE_ONLY = frozenset({"config", "current_air_sources", "slope_map", "unresolved_placeholders",
+                                    "stability_score", "Stability Score", "diagnostics_detail"})
 
 
 def _fit_diagnostics_history(attributes: dict) -> None:
@@ -328,10 +330,57 @@ class HIDiagnosticsSensor(SensorEntity):
     def __init__(self, hass: HomeAssistant, entry_id: str) -> None:
         self.hass = hass
         self.entry_id = entry_id
+        self._attr_extra_state_attributes = {}
+        self._air_keys: dict[str, tuple[str, ...]] | None = None
         self._attr_name = "HI Diagnostics"
         self._attr_unique_id = f"hi_{entry_id}_diagnostics"
         self._attr_icon = "mdi:clipboard-text"
         self._attr_native_value = "ok"
+
+    async def async_added_to_hass(self) -> None:
+        """Refresh display bindings on registry changes, independently of scoring."""
+        await super().async_added_to_hass()
+        # Renaming Diagnostics can re-add the same object. Only a new platform
+        # instance should adopt saved Options after a successful reload.
+        if self._air_keys is None:
+            from .ui.register import air_source_keys
+
+            entry = self.hass.config_entries.async_get_entry(self.entry_id)
+            if entry is None:
+                return
+            self._air_keys = air_source_keys(entry)
+        self.async_on_remove(self.hass.bus.async_listen(
+            er.EVENT_ENTITY_REGISTRY_UPDATED, self._air_registry_changed
+        ))
+        self._refresh_air_sources()
+
+    @callback
+    def _air_registry_changed(self, event) -> None:
+        entity_id = event.data.get("entity_id", "")
+        if not entity_id.startswith(("sensor.", "switch.")):
+            return
+        previous = (self._attr_extra_state_attributes or {}).get("current_air_sources", {})
+        old_id = event.data.get("old_entity_id", entity_id)
+        if (old_id not in (previous.get("context"), previous.get("co"))
+                and old_id not in previous.get("alerts", ())
+                and old_id not in previous.get("deltas", ())):
+            record = er.async_get(self.hass).async_get(entity_id)
+            if not record or record.config_entry_id != self.entry_id:
+                return
+        if self._refresh_air_sources():
+            self.async_write_ha_state()
+
+    def _refresh_air_sources(self) -> bool:
+        from .ui.register import current_air_sources
+
+        if self._air_keys is None:
+            return False
+        sources = current_air_sources(er.async_get(self.hass), self.entry_id, self._air_keys)
+        attrs = self._attr_extra_state_attributes or {}
+        if sources == attrs.get("current_air_sources"):
+            return False
+        self._attr_extra_state_attributes = {**attrs, "current_air_sources": sources}
+        return True
 
     async def async_update(self) -> None:
         """Keep polling publication on the loop with scheduled Stability updates."""
@@ -408,6 +457,8 @@ class HIDiagnosticsSensor(SensorEntity):
             },
             "full_diagnostics": "Use service humidity_intelligence.dump_diagnostics for full config, options, entity map, and state export.",
         }
+        if "current_air_sources" in previous_attributes:
+            self._attr_extra_state_attributes["current_air_sources"] = previous_attributes["current_air_sources"]
         _fit_diagnostics_history(self._attr_extra_state_attributes)
 
 
@@ -416,7 +467,19 @@ def _readable_stability_score(score) -> str:
     score = score if isinstance(score, dict) else {}
     presentation = score.get("presentation")
     presentation = presentation if isinstance(presentation, dict) else {}
-    detail = presentation.get("detail_text") or score.get("message")
+    reading = score.get("reading")
+    if isinstance(reading, dict):
+        try:
+            expected = prepare_reading(score)
+            headline = reading["headline"]
+            if (not expected or any(reading.get(k) != v for k, v in expected.items())
+                    or not isinstance(headline, str) or expected["warning"] not in headline):
+                reading = {}
+        except (KeyError, ValueError, TypeError, AttributeError):
+            reading = {}
+    else:
+        reading = {}
+    detail = reading.get("headline") or presentation.get("detail_text") or score.get("message")
     lines = [detail if isinstance(detail, str) and detail.strip() else "Stability Score unavailable."]
     window = score.get("window")
     window = window if isinstance(window, dict) else {}
@@ -444,7 +507,8 @@ def _readable_stability_score(score) -> str:
         lines.append("Collection failure history unavailable.")
     movement = score.get("movement")
     movement = movement if isinstance(movement, dict) else {}
-    movement_detail = movement.get("detail_text")
+    movement_detail = (reading.get("opened", "Comparison unavailable.") if "reading" in score
+                       else movement.get("detail_text"))
     if isinstance(movement_detail, str) and movement_detail.strip():
         lines.append(movement_detail)
     return "\n\n".join(lines)

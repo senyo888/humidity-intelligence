@@ -24,6 +24,27 @@ SOURCE_PREFIX = "custom_components/humidity_intelligence"
 CONTRACT_ID = "hi-package-public-v20-conventional-1"
 V21_CONTRACT_ID = "hi-package-public-v21-conventional-1"
 V22_CONTRACT_ID = "hi-package-public-v22-conventional-1"
+V23_CONTRACT_ID = "hi-package-public-v23-conventional-1"
+V23_ANSWER_FILES = {
+    "mcp.py", "helpers/answers.py", "helpers/output_binding.py",
+    "helpers/score_reading.py", "ui/stability_dialog.js",
+}
+V23_ASSIST_FILES = {"assist.py", "helpers/assist_agents.py"}
+V23_ENVIRONMENT_FILE = "helpers/environment.py"
+V23_CONVERSATION_FILE = "helpers/conversation.py"
+V23_ROOM_FILES = {"helpers/attention.py", "helpers/equipment.py"}
+V23_ROOM_VERSIONS = {"2.3.0-beta.18", "2.3.0-beta.19", "2.3.0-beta.20", "2.3.0-beta.21", "2.3.0-beta.22", "2.3.0-beta.23", "2.3.0-rc.1", "2.3.0-rc.2", "2.3.0"}
+V23_ENVIRONMENT_VERSIONS = {*V23_ROOM_VERSIONS, "2.3.0-beta.14", "2.3.0-beta.15", "2.3.0-beta.16", "2.3.0-beta.17"}
+V23_CONVERSATION_VERSIONS = {"2.3.0-beta.7", "2.3.0-beta.8", "2.3.0-beta.9", "2.3.0-beta.10", "2.3.0-beta.11", "2.3.0-beta.12", "2.3.0-beta.13", *V23_ENVIRONMENT_VERSIONS}
+V23_ASSIST_VERSIONS = {"2.3.0-beta.5", "2.3.0-beta.6", *V23_CONVERSATION_VERSIONS}
+V23_HOUSEHOLD_VERSIONS = {"2.3.0-beta.3", "2.3.0-beta.4", *V23_ASSIST_VERSIONS}
+V23_HOUSEHOLD_FILES = {
+    "household.py", "household_publications.py",
+    "helpers/household_answers.py", "helpers/household_guidance.py",
+}
+V23_DASHBOARD_HELP = {
+    "helpers/dashboard_help.py", "helpers/dashboard_topics.py", "helpers/dashboard_live.py",
+}
 V22_OUTDOOR_FILES = {
     "outdoor/__init__.py", "outdoor/comfort.py", "outdoor/config.py", "outdoor/effort.py",
     "outdoor/membership.py", "outdoor/model.py", "outdoor/physics.py", "outdoor/sensor.py",
@@ -43,12 +64,16 @@ MAX_PACKAGE_BYTES = 16_777_216
 SAFE_FILE_MODES = {"100644", "100755"}
 INCLUDE_FILES = {
     "__init__.py",
+    "assist.py",
     "binary_sensor.py",
     "config_flow.py",
     "const.py",
     "diagnostics.py",
     "manifest.json",
     "migration.py",
+    "household.py",
+    "household_publications.py",
+    "mcp.py",
     "sensor.py",
     "services.py",
     "services.yaml",
@@ -92,6 +117,7 @@ ALLOWED_NON_RUNTIME_DIRECTORIES = {
     "scripts",
     "site",
     "tests 2",
+    "tools/household_adapter",
     "tools/stability-scenario",
     "ui-gallery",
 }
@@ -217,6 +243,8 @@ def _write_new_file(path: Path, content: bytes) -> None:
 
 def _contract_for_version(version: str) -> str:
     """Select the public package contract for an admitted manifest version."""
+    if version in {"2.3.0-beta.1", "2.3.0-beta.2", *V23_HOUSEHOLD_VERSIONS}:
+        return V23_CONTRACT_ID
     if version in {"2.2.0-beta.1", "2.2.0-beta.2", "2.2.0-beta.3", "2.2.0-beta.4", "2.2.0-beta.5", "2.2.0-beta.6", "2.2.0-rc.1", "2.2.0"}:
         return V22_CONTRACT_ID
     if SEMANTIC_VERSION.fullmatch(version) and version.startswith("2.0."):
@@ -281,9 +309,15 @@ def build_package(repository: Path, commitish: str, output: Path) -> dict[str, o
     package_files: list[PackageFile] = []
     total_bytes = 0
     manifest_document: object | None = None
+    dashboard_help = bool(V23_DASHBOARD_HELP & selected_paths)
+    assist = bool(V23_ASSIST_FILES & selected_paths)
     try:
         for object_id, _source_path, package_path in sorted(selected, key=lambda item: item[2]):
             content = _read_blob(repository, object_id)
+            if package_path == "__init__.py" and b"_async_configure_assist(" in content:
+                assist = True
+            if package_path == "mcp.py" and b".helpers.dashboard_help import" in content:
+                dashboard_help = True
             if any(marker in content for marker in HIGH_CONFIDENCE_SECRET_MARKERS):
                 raise PackageBuildError("The package contains a private-key marker")
             total_bytes += len(content)
@@ -312,7 +346,39 @@ def build_package(repository: Path, commitish: str, output: Path) -> dict[str, o
         manifest_version = str(manifest_document.get("version") or "")
         contract_id = _contract_for_version(manifest_version)
 
-        if contract_id == V22_CONTRACT_ID:
+        if V23_ROOM_FILES & selected_paths and manifest_version not in V23_ROOM_VERSIONS:
+            raise PackageBuildError("Room and equipment explanations require a supported room answer package")
+        if V23_ENVIRONMENT_FILE in selected_paths and manifest_version not in V23_ENVIRONMENT_VERSIONS:
+            raise PackageBuildError("Badge evidence requires a supported environmental answer package")
+        if V23_CONVERSATION_FILE in selected_paths and manifest_version not in V23_CONVERSATION_VERSIONS:
+            raise PackageBuildError("Conversational evidence requires a supported conversation package")
+        if assist and manifest_version not in V23_HOUSEHOLD_VERSIONS:
+            raise PackageBuildError("Assist answer files require a supported household package")
+        if manifest_version not in V23_HOUSEHOLD_VERSIONS and V23_HOUSEHOLD_FILES & selected_paths:
+            raise PackageBuildError("Household answer files require a supported household package")
+        if contract_id != V23_CONTRACT_ID and (V23_ANSWER_FILES | V23_DASHBOARD_HELP) & selected_paths:
+            raise PackageBuildError("Native answer files require the V2.3 package contract")
+        if contract_id == V23_CONTRACT_ID:
+            required = V22_BETA2_GUIDANCE_FILES | OUTDOOR_PACKAGE_FILES | V23_ANSWER_FILES
+            # Historical Beta 1 and Beta 2 trees predate dashboard explanations.
+            if manifest_version in V23_HOUSEHOLD_VERSIONS:
+                required |= V23_HOUSEHOLD_FILES | V23_DASHBOARD_HELP
+                if assist or manifest_version in V23_ASSIST_VERSIONS:
+                    required |= V23_ASSIST_FILES
+            elif dashboard_help:
+                required |= V23_DASHBOARD_HELP
+            if manifest_version in V23_CONVERSATION_VERSIONS:
+                required.add(V23_CONVERSATION_FILE)
+            if manifest_version in V23_ENVIRONMENT_VERSIONS:
+                required.add(V23_ENVIRONMENT_FILE)
+            if manifest_version in V23_ROOM_VERSIONS:
+                required |= V23_ROOM_FILES
+            missing = sorted(required - selected_paths)
+            if missing:
+                raise PackageBuildError(f"Required V2.3 file is missing: {missing[0]}")
+            if assist and manifest_version not in V23_ASSIST_VERSIONS:
+                raise PackageBuildError("Signed-in Assist postdates this candidate. Use a new version contract.")
+        elif contract_id == V22_CONTRACT_ID:
             required = V22_BETA2_GUIDANCE_FILES if manifest_version != "2.2.0-beta.1" else V22_GUIDANCE_FILES
             # Earlier Beta 2 commits predate the optional report-time receiver.
             observer = package_root / "outdoor/sensor.py"

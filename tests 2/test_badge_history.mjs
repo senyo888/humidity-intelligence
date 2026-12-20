@@ -194,9 +194,9 @@ test('live chips, mode ribbons and legend agree across both layouts and Zone 2 a
    const card = fs.readFileSync(path.join(ROOT, file), 'utf8');
    const body = card.match(/^        status: \|\n          \[\[\[\n(.*?)^          \]\]\]/ms);
    assert.ok(body, file);
-   const render = new Function('states', body[1]);
+   const render = new Function('states', 'variables', body[1]);
    for (const [index, mode] of modes.entries()) {
-     const live = render({'sensor.air_control_mode': {state: mode}});
+     const live = render({'sensor.air_control_mode': {state: mode}}, {hi_air_sources:{context:null, alerts:[]}});
      assert.equal(live.match(/style="--cv:(#[a-f0-9]{6});/)[1], fills[index], file + ': ' + mode);
    }
  }

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Mapping, Optional
@@ -175,6 +176,24 @@ def humidity_state(humidity: Optional[float], profile: TargetProfile) -> str:
     if humidity <= profile.high:
         return "in_target"
     return "above_target"
+
+
+def dew_point(temp_c: float, rh: float) -> Optional[float]:
+    """Magnus dew point in °C. Compare the full spread before display rounding."""
+    if not (math.isfinite(temp_c) and math.isfinite(rh)) or rh <= 0:
+        return None
+    a = 17.62
+    b = 243.12
+    if temp_c == -b:
+        return None
+    # Keep ordinary threshold comparisons unchanged when the ratio is representable.
+    ratio = rh / 100.0
+    log_ratio = math.log(ratio) if ratio else math.log(rh) - math.log(100.0)
+    gamma = (a * temp_c / (b + temp_c)) + log_ratio
+    if not math.isfinite(gamma) or gamma == a:
+        return None
+    result = (b * gamma) / (a - gamma)
+    return result if math.isfinite(result) else None
 
 
 def condensation_risk(spread: Optional[float], profile: TargetProfile) -> str:

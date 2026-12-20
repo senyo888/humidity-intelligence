@@ -79,3 +79,12 @@ assert.ok(scored > 1000);
     subprocess.run(['node', '-e', check], input=json.dumps(
         {'renderer': js, 'payloads': payloads}, allow_nan=False), text=True,
         check=True, capture_output=True)
+
+
+def test_generated_page_compiles_as_one_script(tmp_path):
+    """A trailing line comment must not consume a renderer wrapper."""
+    output = tmp_path / "replay.html"
+    scenario.render(output)
+    script = output.read_text().split("<script>", 1)[1].split("</script>", 1)[0]
+    subprocess.run(["node", "--check", "-"], input=script, text=True,
+                   check=True, capture_output=True)

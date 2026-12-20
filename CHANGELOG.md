@@ -6,6 +6,193 @@ All notable changes to Humidity Intelligence will be documented in this file.
 
 This project follows a practical changelog format for Home Assistant and HACS users. Add new entries under a fresh `Unreleased` section before publishing a future release.
 
+## Unreleased — v2.3.0
+
+### HI MCP
+
+- Ask about Stability Score, air control, ventilation, humidification, output monitoring and the dashboard. Signed-in Assist, authenticated MCP and approved household clients each have their own opt-in. Read-only explanations leave equipment control with HI.
+- In the same Assist conversation, ask “Please explain” to revisit a result. HI rechecks the evidence and your access. MCP and household clients send the complete question each time.
+- Room names start private. The settings screen explains that window advice and mould and condensation risk summaries can name several rooms shared with that route.
+- Keep recorded CO warnings and maintenance notices in answers. Flag incomplete coverage without losing verified room warnings. Repeated follow-ups keep the same room within a turn.
+- The humidification tool now reports demand as `not_established` when an enabled lane has no mapped outputs. Clients should show that HI could not assess demand. An assessed lane with no demand still reports `inactive`.
+- HI asks for clarification when a warning’s timing is unclear. It cannot verify an earlier warning from a screenshot.
+- Protect existing trend sensor pairings during room edits. Saving answer settings alone leaves environmental control running.
+- Preserve independent CO indications and show the selected AQ mode on both layouts. The Stability Score dialog states its warning once before the movement and calculation.
+- The release check and controller package builder now accept 2.3.0. Control priorities and answer permissions remain unchanged from RC.2.
+- Requires Home Assistant 2026.12.2 or newer. Run `humidity_intelligence.refresh_ui` before exporting. Replace Mobile and Tablet layouts through revision 73, including RC.2, with full revision 74 exports. [Upgrade and rollback](docs/releases/v2.3.0.md)
+
+## v2.3.0-rc.2 (earlier unpublished candidate)
+
+- In signed-in Assist, “Please explain” and “Please explain your reason” now refer to the preceding HI answer. HI rechecks the current evidence and access for the same subject, including a named room or zone. [Follow-up examples](docs/assist-answers.md#asking-for-an-explanation)
+- Asking for current window advice returns guidance. Follow up with “What is the explanation?” for the reason. HI distinguishes its air quality decision from help with the measurement row.
+- Output advice and maintenance questions use the monitoring report. With permission to read Output Status, signed-in Assist can distinguish filter, refill, cleaning and battery notices and explain the suggested checks. Card update questions explain the revision indicator.
+- First setup now offers a way back from Air Quality when no level has a suitable sensor. You can also return to Sensors from Temperature change settings without losing your last confirmed trend choice. HI asks you to reselect provided trend sensors after a temperature sensor change. Setup and Options require confirmation before moving a trend sensor to another source. First setup also flags settings left without a matching level. Existing installations need no migration.
+- Mobile and Tablet retain revision 71. [Upgrade and rollback](docs/releases/v2.3.0-rc.2.md)
+
+## v2.3.0-rc.1 (earlier unpublished candidate)
+
+### HI MCP
+
+Six optional read-only tools explain Stability Score, air control, ventilation, humidification, output monitoring and the dashboard. Connect [Assist](docs/assist-answers.md), an [authenticated MCP client](docs/mcp-answers.md) or an [approved household device](docs/household-answers.md) separately. Access is off by default. The candidate requires Home Assistant 2026.12.2 or newer.
+
+### Changes since Beta 23
+
+- Keep signed-in Assist follow-ups about a single room scoped to that room. Clarify ambiguous group references and recheck access, warnings and freshness before answering.
+- Report partial coverage with the affected airing advice. Include unnamed rooms in list totals without revealing their identities.
+- Retain Mobile and Tablet revision 71. [Upgrade and rollback](docs/releases/v2.3.0-rc.1.md)
+
+### Testing and documentation
+
+- Restore the offline Stability Score demo, including playback, calculation access and focus after dismissal.
+- Verify that Home Assistant can serve both packaged brand images locally. The integration images and equipment behaviour are unchanged.
+
+## v2.3.0-beta.23 (unpublished)
+
+- Check fresh guidance and access when a resident names a room after asking which rooms could benefit from airing. Keep a filtered list scoped and surface intervening holds or warnings.
+- Answer direct fan counts from permitted reports. Explain tap and hold follow-ups on the ventilation logo without reading room data.
+- Keep Mobile and Tablet revision 71. [Upgrade and rollback](docs/releases/v2.3.0-beta.23.md)
+
+## v2.3.0-beta.22 (unpublished)
+
+- Answer more everyday questions about humidification, reporting counts, fan reports and control. Explain chip rows, HI’s purpose and what a second gesture on the same logo does.
+- Follow the same registered Output Status sensor across an ID or label edit. Recheck access on each read and discard answers queued before the edit.
+- Keep Mobile and Tablet revision 71. [Upgrade and rollback](docs/releases/v2.3.0-beta.22.md)
+
+## v2.3.0-beta.21 (unpublished)
+
+- Keep Output Status subscribed when its entity ID changes. Preserve unavailable readings and normal cleanup on disable or removal. Equipment control and monitoring permissions are unchanged.
+- Cover repeated ID changes with the production sensor, native storage and a Home Assistant entity platform. Check diagnostic serialization, configuration saves and clean interpreter shutdown in CI.
+- Keep Mobile and Tablet revision 71. Replace any saved card that still uses an old entity ID. [Upgrade and rollback](docs/releases/v2.3.0-beta.21.md).
+
+## v2.3.0-beta.20 (unpublished)
+
+- Use entry-specific sources for Current Air Control alert state, context and humidity differences. Read current values directly and ignore identifiers reused by unrelated entities.
+- Keep the selected response first in Current Air Control. Show a separate amber warning when a configured alert coexists with another response. Keep CO emergency and selected alert emphasis.
+- Advance Mobile and Tablet to revision 71. Refresh and replace saved cards to use the change. Dashboard help covers revisions 68 through 71. The standalone ventilation card is unchanged.
+- Check the final alert context binding before advertising a layout. Show unknown control status while waiting for an automatic decision, reject unsupported modes and guard CO indication against a reused switch ID.
+- Recognise warning labels that contain a room. Route current warning questions through the existing control explanation.
+- Keep the six read-only answers, access rules, thresholds and control priorities. [Upgrade and rollback](docs/releases/v2.3.0-beta.20.md).
+
+## v2.3.0-beta.19 (unpublished)
+
+- Distinguish a house check-in, readiness, alert verification and demand during an automatic hold. Include permitted house readings when available.
+- Let Assist rephrase an unassessed zone or air quality check while keeping the hold notice. Explain why air movement alone cannot confirm drying.
+- Keep six read-only tools, evidence permissions, control priorities and revision 68 cards.
+
+## v2.3.0-beta.18 (unpublished)
+
+- Group current mould and condensation findings across shared rooms. Ask for more detail or check what selected equipment can do. Preserve warnings, holds and limits on available evidence.
+- Use the controller’s full-precision risk assessment for verified input pairs. Near a threshold this can change risk labels and future Stability Score inputs. Check external automations that use these readings.
+- Keep six read-only tools, existing access rules, control priorities and revision 68 cards.
+
+## v2.3.0-beta.17 (unpublished)
+
+- Answer the specific control question when HI selected ventilation but could not match a moisture alert to equipment. Describe the missing boost once.
+- Keep every recorded moisture warning on consecutive Assist turns. Restore the full explanation when the evidence changes.
+- Retain all six read-only tools, access rules, control behaviour and revision 68 cards.
+
+## v2.3.0-beta.16 (unpublished)
+
+- Answer more ways of asking how many valid samples the Stability Score still needs. Check the published counts each time.
+- Lead with the requested zone, Ready, notification, air quality or alert result. Distinguish a skipped demand check from a decision to leave a zone unselected.
+- Let a compatible conversation agent phrase a focused answer around the current moisture warning. Keep the full response for CO, control faults and holds.
+- Keep all six tools, existing permissions and revision 68 cards.
+
+## v2.3.0-beta.15 (unpublished)
+
+- Let a resident correct the room in a mould or condensation question in Assist. After a failed room match, retain only the risk topic and require a fresh room check.
+- Use the completed control decision when asked whether HI is Ready or showing an alert. Keep any gaps in alert evidence explicit.
+- Use the published window comparison for direct questions about what would need to change before airing a room. Retain warnings and holds.
+- Keep the six tools, sharing options and revision 68 layouts unchanged.
+
+## v2.3.0-beta.14 (unpublished)
+
+- Report house humidity, target position, mould and condensation risk and signed seven-day drift through the existing read-only tools. A normal check-in can include these readings.
+- Explain individual risk in approved rooms using the controller’s room measurements and risk assessment. Check the current room grant, source identities and reading age on each question.
+- Retain zone numbers, alert types, evaluated responses and visual alert requests. State when demand, notification delivery or physical operation is unconfirmed.
+- Add the environmental reader to the package. Mobile and Tablet remain at revision 68.
+
+## v2.3.0-beta.13 (unpublished)
+
+- Allow window comparisons during a verified away hold after checking for moisture risks. Keep the automatic equipment decision, pauses, CO priority and sharing choices intact.
+- Recheck the completed decision and its expiry when showing or sharing advice. Missing or uncertain presence evidence keeps the hold.
+- Accept the new package version. Mobile and Tablet retain revision 68.
+
+## v2.3.0-beta.12 (unpublished)
+
+- Assist can lead with the requested number when all mapped outputs have reported. Setup and maintenance notices stay visible. Incomplete readings, faults, safety issues and pending checks keep the full protected answer.
+- A follow-up on unavailable window advice explains what evidence is needed. Whole-house limitations remain explicit.
+- The package builder and admin release check accept the new candidate. Mobile and Tablet remain at revision 68.
+
+## v2.3.0-beta.11 (unpublished)
+
+- Ask about a shared room’s humidity relative to target or whether airing could help. Room questions and selected card requests use the same current HI comparison. Spelling corrections retain room numbers and qualifiers.
+- Assist recognises more ways to ask for score progress and output counts. Reporting counts stay distinct from setup notices and equipment operation. A follow-up about the other room needs a verified pair and a prior choice.
+- The additional exact candidate version is accepted by the package builder and admin release check. Keep revision 68 cards. Existing room-sharing choices remain in effect.
+
+## v2.3.0-beta.10 (unpublished)
+
+- Short topic replies and common spelling slips can start a new HI question. A general check-in asks about the latest control decision. Signed-in Assist can give the verified displayed score or sample progress and allow natural wording for routine check-ins, progress and first baselines.
+- Signed-in Assist keeps room-choice replies on window advice while a moisture alert takes priority. Fan follow-ups distinguish the meaning of an alert from the conditions for reassessment.
+- Monitoring notices, missing context, pending reports and coverage gaps require exact delivery, including on the first question.
+- All six signed-in tools set a delivery mode even when no facts can be shared. Compatible clients can bypass generation on protected replies with an optional helper. [Client integration and rollback](docs/releases/v2.3.0-beta.10.md)
+
+## v2.3.0-beta.9 (unpublished)
+
+- Signed-in Assist can clarify two separate single-room recommendations by reason, answer for either or both and recheck them across routine updates. Permission checks, alert priority and room sharing still apply.
+- Moisture alert follow-ups explain the next check. Conditions answers ask clients to retain the need for a fresh comparison. [Upgrade and rollback](docs/releases/v2.3.0-beta.9.md)
+
+## v2.3.0-beta.8 (unpublished)
+
+- Signed-in Assist can recheck a topic after temporary missing evidence or score collection. All live reads still require current permission and a fresh result.
+- Counted groups can survive routine updates when the same rooms, sharing choices, advice and cautions still match. Mixed window summaries distinguish the affected rooms by reason.
+- Follow-ups explain control decisions, humidification demand and reporting limits. The six read-only tools, saved cards, configuration and control behaviour stay compatible. [Upgrade and rollback](docs/releases/v2.3.0-beta.8.md)
+
+## v2.3.0-beta.7 (unpublished)
+
+- All six signed-in Assist tools can return structured evidence and a fallback. Ordinary explanations can vary with the question. Preserve mandatory cautions, holds, alerts, uncertainties and refusals.
+- Window advice distinguishes the reasons for different room results. Assist can follow a short conversation and checks the evidence and permissions again each time. MCP and local clients can request a room comparison. Room names require a separate choice per route.
+- No control, sensor, equipment, saved card or minimum Core change. The package builder and admin release check recognise this candidate. [Compatibility and rollback](docs/releases/v2.3.0-beta.7.md)
+
+## v2.3.0-beta.6 (unpublished)
+
+- Window answers explain when outdoor readings lack whole-house confirmation. Missing, stale and other reading limitations remain visible alongside that gap. Alerts, holds and access checks retain priority.
+- Assist, the household interface and dashboard explanations use the same published evidence. The native MCP result can include the optional outdoor confirmation gap. No change to control, configuration, permissions or saved cards.
+- The admin release check and package builder recognise Beta 6. [Upgrade and rollback](docs/releases/v2.3.0-beta.6.md)
+
+## v2.3.0-beta.5 (unpublished)
+
+- Added [signed-in Assist answers](docs/assist-answers.md) for six read-only HI questions. Choose an agent in HI and add the provider to its tools. Agents can process and retain answers in the cloud. This opt-in is independent of MCP and shared devices.
+- Each request checks the active login, conversation and agent. Live answers also check source permissions. A stale settings form cannot restore withdrawn access. The last withdrawal leaves an empty provider so other selected tools remain available.
+- More ways to ask about window advice, extractor fans, Stability, humidification and equipment reporting reach the recorded evidence. Asking about a control cannot operate it.
+- The admin release check recognises Beta 5. The controller package requires both Assist modules. Saved revision 68 cards remain compatible. [Upgrade and rollback](docs/releases/v2.3.0-beta.5.md)
+
+## v2.3.0-beta.4 (unpublished)
+
+- Questions such as “Should we open the windows?”, “Did the score drop?” and “Are my devices reporting?” now request HI’s published result. Current answers retain warnings, missing evidence and permission checks. Card definitions remain available separately.
+- The optional Python client can discard one interrupted display response within its original deadline. A lost connection still requires approval. The companion is distributed separately from HI.
+- The admin release check and package builder accept Beta 4. Saved revision 68 cards remain compatible. [Upgrade and rollback](docs/releases/v2.3.0-beta.4.md)
+
+## v2.3.0-beta.3 (unpublished)
+
+- Added [local household answers](docs/household-answers.md) for an enrolled device without a personal login or a direct resident session with permission checks. Access starts off and requires a compatible local adapter. Sharing an explanation grants no access to underlying entities or equipment controls.
+- Window advice distinguishes temperature holds, moisture direction and uncertainty. Queued answers expire and are checked again before delivery.
+- The package builder requires all six tools. The admin release check recognises Beta 3. Home Assistant 2026.12.2 and revision 68 remain the compatibility baseline. [Upgrade and rollback](docs/releases/v2.3.0-beta.3.md)
+
+- Added [Explain the HI dashboard](docs/mcp-answers.md#explain-the-hi-dashboard) for revision 68 Mobile and Tablet and the standalone ventilation card. A selected conversation agent can provide general help. Live follow-ups use the corresponding household or authenticated MCP evidence checks. No card export or control behaviour changed.
+
+## v2.3.0-beta.2 (Earlier unpublished candidate)
+
+- A second opt-in lets the five read-only HI answers share Home Assistant’s MCP Server. The server’s API selection, administrator requirement and other tools stay under Home Assistant control. Both options default to off. Beta 1 settings retain their original scope.
+- HI checks the server selection and user at discovery and call time. A local discovery error withdraws the HI tools. An edit limited to these permissions leaves control and score collection running.
+- Core 2026.12.2 remains the minimum. The package builder and admin release check recognise Beta 2. Mobile and Tablet revision 68 remain compatible. [Update and rollback](docs/releases/v2.3.0-beta.2.md)
+
+## Earlier unpublished candidate — v2.3.0-beta.1
+
+- Mobile and Tablet revision 68 add clearer score warnings, recorded durations, a calculation heading, a fixed Close control, a separately scrolling details area and focus recovery. The scoring formula is unchanged.
+- Five opt-in read-only answers use Home Assistant’s MCP Server. They cover the Stability Score, Air Control, humidification, output monitoring and Ventilation Guidance. Missing evidence and access limitations remain explicit.
+- Core 2026.12.2 is the minimum for this candidate. The admin release check and package builder recognise this exact beta. [Update and rollback](docs/releases/v2.3.0-beta.1.md)
+
 ## v2.2.0 — Published Stable (2026-12-06)
 
 - Optional room and whole-house guidance compares indoor and outdoor air for window and exterior-door advice, alongside HI’s automated equipment response. The indoor target graph, guidance history and standalone card use the same room evidence.

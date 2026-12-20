@@ -345,7 +345,7 @@ test('badge provides an inert dialog snapshot with backend explanation evidence 
   assert.match(output, /<h3>Score movement<\/h3>/);
   assert.match(output, /Arc position represents accumulated score movement\./);
   assert.match(output, /<p>Backend movement explanation\.<\/p>/);
-  assert.match(output, /<button type="button" class="hi-stability-close" aria-label="Close" title="Close" autofocus><svg aria-hidden="true"/);
+  assert.match(output, /<button type="button" class="hi-stability-close" aria-label="Close" title="Close" tabindex="0" autofocus><svg aria-hidden="true"/);
   assert.doesNotMatch(output, /browser_mod|call-service/);
 });
 
@@ -755,7 +755,7 @@ test('zero, exact zero and fractional totals do not invent deductions or a clamp
   contract.score.display_score = 0; contract.presentation.primary_text = '0';
   const output = renderContract(contract);
   assert.match(output, /100 − 100 = <strong>0<\/strong>/);
-  assert.doesNotMatch(output, /max\(0|Deductions exceed/);
+  assert.doesNotMatch(output, /\bmax\(0|Deductions exceed/);
 });
 
 const historyPoint = (index, score) => ({at: new Date(Date.UTC(2026,0,1,0,index*10)).toISOString(), score});
@@ -912,4 +912,62 @@ test('saturated changes pulse once per publication and never for steady or unava
 test('card label stays concise even when backend movement summary is available', () => {
   assert.equal(renderLabel({availability:'available', score:{display_score:80}, presentation:{compact_text:'GOOD'}, movement:{status:'available', summary_text:'— Holding steady'}}), 'GOOD');
   assert.equal(renderLabel({availability:'available', score:{display_score:80}, presentation:{compact_text:'GOOD'}, movement:{status:'available', summary_text:'↑ 2 · Improving'}}), 'GOOD');
+});
+
+test('qualifications and movement precede one named calculation table, with no invented collection breakdown', () => {
+  for (const source of SURFACES) {
+    const render = new Function('entity', gaugeBody(source));
+    const details = contract => render.call({}, {attributes:{stability_score:contract}}).split('<template class="hi-stability-details-template">')[1];
+    const contract = refinedContract();
+    contract.presentation.detail_text = 'Recorded qualification';
+    const html = details(contract);
+    assert.match(html, /Recorded qualification[\s\S]*?movement<\/h3>[\s\S]*?How the LEDs work[\s\S]*?How the score was calculated<\/h3>[\s\S]*?<caption>What contributes to the calculation<\/caption><thead><tr><th scope="col">Contribution<\/th><th scope="col">Points<\/th><\/tr><\/thead><tbody><tr><th scope="row">/);
+    assert.equal(html.match(/<table/g)?.length, 1);
+    const collecting = details({ ...collectingContract(151, 0.4983), score:{} });
+    assert.match(collecting, /Building your baseline/);
+    assert.doesNotMatch(collecting, /How the score was calculated|<table/);
+    delete contract.explanation;
+    assert.match(details(contract), /How the score was calculated<\/h3>\s*<p[^>]*>Calculation breakdown unavailable/);
+    assert.doesNotMatch(details(contract), /<table/);
+  }
+});
+
+test('all V2 surfaces separate approximate badge timing from qualified, precise details', () => {
+  for (const source of SURFACES) {
+    const at = '2026-01-01T00:01:23+00:00', reference = '2026-01-01T00:00:00+00:00';
+    const warning = 'At the recorded update, air quality evidence was incomplete.';
+    const reading = { schema:1, at, reference, start:81, previous:86, score:84, span:83, advanced:false,
+      status:'available', warning, applied:false, reasons:['air_quality_evidence_incomplete'],
+      headline:'Stability Score 84. ' + warning, closed:'In about a minute and a half, the score rose 3 points.',
+      opened:'In 1 minute and 23 seconds, the score rose 3 points. It fell 2 points on the last update.' };
+    const movement = {comparison_basis:'recent_recorded_display_score_v1', status:'available',
+      current_bucket_start_utc:at, reference_at:reference, observed_span_seconds:83, reference_advanced:false,
+      reference_display_score:81, previous_display_score:86, current_display_score:84, recent_delta_points:3, delta_points:-2};
+    const contract = refinedContract({reading, movement, published_at:at,
+      caps:{classification_cap_reasons:reading.reasons,score_cap_applied:false}});
+    const render = new Function('entity', gaugeBody(source));
+    const show = () => render.call({}, {attributes:{stability_score:contract}});
+    const [closed, opened] = show().split('<template class="hi-stability-details-template">');
+    assert.ok(closed.includes(reading.closed) && closed.includes(warning) && !closed.includes(reading.opened));
+    assert.equal(opened.split(warning).length - 1, 1);
+    assert.ok(opened.includes(reading.opened) && opened.indexOf(warning) < opened.indexOf(reading.opened));
+    const calculation = 'How the score was calculated</h3>';
+    assert.equal(opened.split('aria-details="hi-stability-qualification"').length - 1, 2);
+    assert.ok(opened.includes('id="hi-stability-qualification"'));
+    assert.ok(opened.split(calculation)[1].includes('<p class="hi-stability-equation">'));
+    const noTable = structuredClone(contract);
+    delete noTable.explanation;
+    noTable.reading.warning = 'HI recorded a carbon monoxide warning. This does not confirm the current alarm state.';
+    noTable.reading.headline = noTable.reading.warning;
+    noTable.reading.reasons = noTable.caps.classification_cap_reasons = ['current_co_warning'];
+    const fallback = render.call({}, {attributes:{stability_score:noTable}})
+      .split('<template class="hi-stability-details-template">')[1];
+    assert.equal(fallback.split(noTable.reading.warning).length - 1, 1);
+    assert.ok(fallback.indexOf(noTable.reading.warning) < fallback.indexOf(calculation));
+    assert.ok(!fallback.includes('<table'));
+    movement.delta_points = 2;
+    const invalid = show();
+    assert.ok(!invalid.includes(reading.opened) && !invalid.includes(reading.closed));
+    assert.match(invalid, /Recent score comparison unavailable/);
+  }
 });

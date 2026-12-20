@@ -4,6 +4,7 @@ import fs from 'node:fs';import path from 'node:path';import http from 'node:htt
 import assert from 'node:assert/strict';import {fileURLToPath} from 'node:url';import {createRequire} from 'node:module';
 import {checkVentilationSafeArea} from './ventilation_safe_area.mjs';
 import {checkVentilationMini} from './ventilation_mini.mjs';
+import {checkStabilityDialog} from './stability_dialog.mjs';
 import {checkOutdoorMarker} from './outdoor_marker.mjs';
 const require=createRequire(import.meta.url);const pw=require(process.env.PLAYWRIGHT_MODULE||'playwright');
 const here=path.dirname(fileURLToPath(import.meta.url)),root=path.resolve(here,'../..');
@@ -708,6 +709,72 @@ for(const engine of (process.env.BROWSERS||'chromium,webkit').split(',')){
    },page);
   }
   await check(prefix+'/all-custom-dialogs-touch-close',async()=>{await open(page,layout);for(const name of ['Humidity','Condensation','Mould','7 Day Drift','Current Air Control','Ready','Zone 1','Zone 2','AQ','Stability Score']){const card=page.locator(`button-card[data-hi-name="${name}"]`);await card.locator('#card').tap();await opened(page);assert.equal(await page.locator('dialog[open]').count(),1,name);await close(page);assert.equal(await page.locator('dialog[open]').count(),0,name);}assert.equal(await page.evaluate(()=>fixture.events.services.length),0);},page);
+  await check(prefix+'/stability-attribute-only-invalidation', async()=>{
+   for(const [where,attribute] of [['owner','hidden'],['owner','inert'],['opener','disabled'],['opener','tabindex']]){
+    await open(page,layout);
+    const owner=page.locator('button-card[data-hi-name="Stability Score"]');
+    const opener=owner.locator('#card');
+    await opener.tap();
+    const dialog=page.locator('dialog[data-hi-stability-dialog]');
+    await page.locator('dialog[data-hi-stability-dialog][open]').waitFor();
+    await (where==='owner'?owner:opener).evaluate((node,key)=>{
+     node.setAttribute(key,key==='tabindex'?'-1':'');
+    },attribute);
+    await dialog.waitFor({state:'detached',timeout:2000});
+    assert.equal(await opener.evaluate(node=>node.getRootNode().activeElement===node),false);
+    assert.equal(await page.evaluate(()=>fixture.events.services.length),0);
+   }
+  },page);
+  await check(prefix+'/stability-reparent-to-edit-wrapper', async()=>{
+   await open(page,layout);
+   const opener=page.locator('button-card[data-hi-name="Stability Score"] #card');
+   await opener.tap();
+   await page.locator('dialog[data-hi-stability-dialog][open]').waitFor();
+   // HA's Sections editor moves the existing card into a slotted inert wrapper.
+   await page.evaluate(()=>{
+    const host=document.querySelector('#fixture');
+    const card=host.firstElementChild;
+    const editor=document.createElement('hui-card-edit-mode');
+    editor.attachShadow({mode:'open'}).innerHTML='<div inert><slot></slot></div>';
+    editor.append(card);
+    host.append(editor);
+   });
+   await page.locator('dialog[data-hi-stability-dialog]').waitFor({state:'detached',timeout:2000});
+   assert.equal(await opener.evaluate(node=>node.getRootNode().activeElement===node),false);
+   assert.equal(await page.evaluate(()=>fixture.events.services.length),0);
+  },page);
+  await check(prefix+'/stability-navigation-selected-tab', async()=>{
+   await open(page,layout);
+   // The HA tab hosts are in hui-root's shadow tree, slotted into the tab group.
+   await page.evaluate(()=>{
+    const dashboard=document.createElement('hui-root');
+    const root=dashboard.attachShadow({mode:'open'});
+    const group=document.createElement('ha-tab-group');
+    group.attachShadow({mode:'open'}).innerHTML='<slot name="nav"></slot>';
+    for(const label of ['Before','After']){
+     const tab=document.createElement('ha-tab-group-tab');
+     tab.slot='nav';tab.tabIndex=0;tab.textContent=label;
+     tab.setAttribute('role','tab');tab.setAttribute('aria-selected',String(label==='Before'));
+     group.append(tab);
+    }
+    root.append(group,document.querySelector('#fixture'));
+    document.body.append(dashboard);
+   });
+   await page.locator('button-card[data-hi-name="Stability Score"] #card').tap();
+   await page.locator('dialog[data-hi-stability-dialog][open]').waitFor();
+   await page.evaluate(()=>{
+    const root=document.querySelector('hui-root').shadowRoot;
+    const [before,after]=root.querySelectorAll('ha-tab-group-tab');
+    window.dispatchEvent(new Event('location-changed'));
+    requestAnimationFrame(()=>{
+     before.setAttribute('aria-selected','false');
+     after.setAttribute('aria-selected','true');
+    });
+   });
+   await page.locator('dialog[data-hi-stability-dialog]').waitFor({state:'detached',timeout:2000});
+   await page.waitForFunction(()=>document.querySelector('hui-root').shadowRoot.activeElement?.textContent==='After');
+   assert.equal(await page.evaluate(()=>fixture.events.services.length),0);
+  },page);
   await check(prefix+'/queued-summary-attribute-only-retarget', async()=>{
    await open(page,layout);
    const owner=page.locator('button-card[data-hi-name="Humidity"]');
@@ -805,6 +872,10 @@ for(const engine of (process.env.BROWSERS||'chromium,webkit').split(',')){
   await check(prefix+'/native-Outputs-single-action',async()=>{await open(page,layout);await page.locator('button-card[data-hi-name="Outputs"] #card').tap();await page.waitForTimeout(100);const calls=await page.evaluate(()=>fixture.events.services);assert.equal(calls.length,1);assert.equal(calls[0].domain,'switch');assert.equal(calls[0].service,'toggle');assert.equal(calls[0].data.entity_id,await page.evaluate(()=>fixture.mapping['input_boolean.air_control_output_expanded']));},page);
   await check(prefix+'/adaptive-backdrop-Escape-evidence-source',async()=>{await open(page,layout+'_adaptive');const a=page.locator('hi-adaptive-output-card');await a.locator('.header').tap();await a.locator('.reason').tap();await opened(page);assert.match(await a.locator('dialog').textContent(),/Inspect the intake/);const box=await a.locator('dialog').boundingBox();await page.touchscreen.tap(Math.max(1,box.x-5),box.y+box.height/2);assert.equal(await a.locator('dialog[open]').count(),0);await a.locator('.footer').tap();await opened(page);await page.keyboard.press('Escape');assert.equal(await a.locator('dialog[open]').count(),0);await a.locator('.reason').tap();await opened(page);await a.getByRole('button',{name:/Why Example output is shown/}).first().tap();await page.locator('dialog[data-native-stub=true]').waitFor();await close(page);await a.locator('.footer').tap();await opened(page);await a.getByRole('button',{name:'Open Example diagnostic details',exact:true}).tap();await page.locator('dialog[data-native-stub=true]').waitFor();assert.equal(await page.evaluate(()=>fixture.events.moreInfo.at(-1).entityId),'binary_sensor.fixture_source');await close(page);assert.equal(await page.evaluate(()=>fixture.events.services.length),0);},page);
   await check(prefix+'/adaptive-child-idle-reset-reopen-stale',async()=>{await open(page,layout+'_adaptive');const a=page.locator('hi-adaptive-output-card');await a.locator('.header').tap();await a.locator('.footer').tap();await opened(page);await page.clock.fastForward(110000);await a.locator('dialog h3').first().tap();await page.clock.fastForward(110000);assert.equal(await a.locator('dialog[open]').count(),1);assert.equal(await a.locator('.header').getAttribute('aria-expanded'),'true');await page.evaluate(()=>fixture.publish());await page.clock.fastForward(10001);assert.equal(await a.locator('dialog[open]').count(),0);assert.equal(await a.locator('.header').getAttribute('aria-expanded'),'false');await a.locator('.header').tap();await a.locator('.footer').tap();await opened(page);await page.clock.fastForward(60000);await close(page);await a.locator('.footer').tap();await opened(page);await page.clock.fastForward(60001);assert.equal(await a.locator('dialog[open]').count(),1);await close(page);},page);
+  await check(prefix+'/Stability-dialog-focus-and-scrolling', async () => {
+   await page.request.post(origin+'/fixture-preference',{data:{reset:true}});
+   await checkStabilityDialog(page,layout,open);
+  },page);
   for(const failure of ['reject','timeout'])await check(prefix+'/Stability-preference-score-fallback-'+failure,async()=>{
    await page.request.post(origin+'/fixture-preference',{data:{reset:true}});
    const pending=[];
@@ -941,7 +1012,7 @@ for(const engine of (process.env.BROWSERS||'chromium,webkit').split(',')){
       await badge.locator('#card').tap();await opened(page);
       const detail=page.locator('dialog[open]');
       assert.match(await detail.textContent(),/Recent score movement/);
-      assert.match(await detail.textContent(),state==='recent_poor'?/Recent score change: \+3 points/:/Recent score change: 0 points/);
+      assert.match(await detail.textContent(),state==='recent_poor'?/rose 3 points overall.*fell 2 points on the last update/:/starting point moved forward.*was unchanged overall/);
       assert.equal(await detail.evaluate(el=>el.scrollWidth>el.clientWidth),false);
       await detail.screenshot({path:path.join(output,`${layout}-${state}-details-${viewportWidth}-offline-fixture.png`)});
       await detail.locator('.hi-stability-help summary').click();

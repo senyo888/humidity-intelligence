@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from test_stability_score import _load_stability_module
+from test_stability_score import _load_stability_module, _sample
 
 
 @pytest.fixture
@@ -155,3 +155,58 @@ def test_reset_runtime_establishes_baseline(publisher):
     publish(1, 45)
     runtime.clear()
     assert publish(2, 46)["movement"]["status"] == "baseline"
+
+
+@pytest.mark.parametrize("reason,condition", [
+    ("co_warning_duration_24h", {"co_warning_active": True}),
+    ("mould_risk_duration_24h", {"worst_mould_state": "Risk"}),
+    ("condensation_risk_duration_24h", {"worst_condensation_state": "Risk"}),
+])
+def test_duration_warning_describes_the_sample_share_not_continuous_exposure(publisher, reason, condition):
+    mod, _, _, publish = publisher
+    # Put the observations outside the recent 12-hour window. The 24-hour
+    # window contains 144 expected samples, so 14 falls short and 15 qualifies.
+    samples = [_sample(mod, i, **(condition if 300 <= i < 314 else {})) for i in range(432)]
+    assert reason not in mod.evaluate_stability_window(samples)["caps"]["classification_cap_reasons"]
+    samples[314] = _sample(mod, 314, **condition)
+    result = mod.evaluate_stability_window(samples)
+    caps = result["caps"]
+    assert caps["classification_cap_reasons"] == [reason]
+    reading = mod.prepare_reading(dict(publish(0, result["score"]["display_score"]),
+                                       availability="available", caps=caps))
+    for text in (result["message"], reading["warning"]):
+        assert "10%" in text and "expected samples" in text and "24-hour window" in text
+    assert ("current alarm state" in reading["warning"]) == reason.startswith("co_")
+    assert ("lowered the displayed score" in reading["warning"]) == caps["score_cap_applied"]
+
+
+def test_publication_reading_ties_warnings_and_two_movements_to_exact_interval(publisher):
+    mod, _, _, publish = publisher
+    caps = {"classification_cap_reasons": ["current_co_warning", "recent_co_emergency_12h"],
+            "score_cap_applied": False}
+    publish(0, 40)
+    publish(42, 45)
+    payload = dict(publish(83, 43), availability="available", caps=caps)
+    reading = mod.prepare_reading(payload)
+    assert "about a minute and a half" in reading["closed"]
+    assert "1 minute and 23 seconds" in reading["opened"]
+    assert "rose 3 points overall" in reading["opened"]
+    assert "fell 2 points on the last update" in reading["opened"]
+    assert "within the 12 hours" in reading["warning"]
+    assert "warning threshold crossing at that update" in reading["warning"]
+    assert "does not confirm the current alarm state" in reading["warning"]
+    assert "did not lower" in reading["warning"]
+    payload["movement"]["reference_display_score"] = 39
+    assert mod.prepare_reading(payload)["status"] == "unavailable"
+
+
+@pytest.mark.parametrize("seconds, phrase", [
+    (0.5, "less than 1 second"), (1, "1 second"), (59, "59 seconds"), (60, "1 minute"),
+    (61, "1 minute and 1 second"), (121.2, "2 minutes and 1 second plus a fraction of a second"),
+])
+def test_precise_recorded_interval(publisher, seconds, phrase):
+    mod, _, _, publish = publisher
+    publish(0, 40)
+    payload = dict(publish(seconds, 45), availability="available",
+                   caps={"classification_cap_reasons": [], "score_cap_applied": False})
+    assert mod.prepare_reading(payload)["opened"].startswith(f"In {phrase},")
