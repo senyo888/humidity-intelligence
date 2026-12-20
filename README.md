@@ -20,6 +20,8 @@
 
 Ask which rooms need attention, what triggered an alert or whether opening a window would help. Your assistant can explain HI’s decisions in everyday language.
 
+**[Join the HI MCP discussion](https://github.com/senyo888/humidity-intelligence/discussions/181)** · What did you ask? Share a helpful answer, a follow-up HI misunderstood or a question you wish it could answer.
+
 *An example in signed-in Assist with a shared room name*
 
 > **You** — Would opening the window in the study help?
@@ -37,8 +39,6 @@ In [signed-in Assist](docs/assist-answers.md), follow up in the same conversatio
 HI flags incomplete readings and counts rooms even when their names stay private.
 
 [When HI cannot advise on windows](docs/assist-answers.md#when-hi-cannot-advise-on-windows) · [Ask what a dashboard item means](docs/mcp-answers.md#explain-the-hi-dashboard)
-
-*HI MCP is part of the unpublished v2.3.0 build. [v2.2.0 remains the current Stable release](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.2.0).*
 
 ## Contents
 
@@ -76,14 +76,11 @@ HI flags incomplete readings and counts rooms even when their names stay private
 
 Humidity Intelligence coordinates humidity and air quality in Home Assistant. It selects one ventilation response per cycle and evaluates humidification separately. With an outdoor sensor, HI can also tell you when opening a window could help.
 
-**Coming in [HI MCP](#hi-mcp) · v2.3.0, unpublished.** In signed-in Assist, you can ask about a shared room and follow up for clarification. HI explains its recommendation and flags any gaps in the readings. The six read-only tools are off by default. This candidate requires Home Assistant 2026.12.2 or newer.
+**Current Stable · [v2.3.0 — HI MCP](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.3.0)** requires Home Assistant **2026.12.2 or newer**. Its six read-only tools are off by default. In signed-in Assist, ask about a shared room and follow up for clarification.
 
-**Current Stable · v2.2.0** — Back up your package, settings and saved cards. Install the complete update and restart Home Assistant. Refresh the HI mappings, then re-export each older layout you use. Mobile and Tablet use **revision 66**. At **revision 65 or earlier**, replace the entire Manual-card YAML with the new export. Replace older standalone cards too. You can keep all three final v2.2.0-rc.1 exports. [Updating and rollback](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.2.0#updating-and-rollback)
+**Upgrading?** Back up Home Assistant, your package, settings and saved cards. Install the complete update and restart Home Assistant. Refresh the HI mappings, then re-export each Mobile and Tablet layout you use. For **revision 73 or earlier**, replace the entire Manual-card YAML with **revision 74**. Keep the v2.2.0 standalone Ventilation Guidance card.
 
-Check [GitHub Releases](https://github.com/senyo888/humidity-intelligence/releases/latest)
-for publication status and confirm the version offered by Marketplace or HACS
-separately from the loaded package. Optional Lab evidence is advisory; canonical
-tests, review, CI, version governance and maintainer decisions govern release.
+[Upgrade and verification](docs/releases/v2.3.0.md#upgrade-and-verification) · [Rollback](docs/releases/v2.3.0.md#rollback)
 
 ---
 
@@ -110,7 +107,7 @@ feature guarantees, release commitments, and Home Assistant / HACS behavior.
 
 Humidity Intelligence uses room sensors and seasonal targets to coordinate your home’s fans, purifiers and humidity equipment. It tracks temperature drift, air quality, condensation and mould risk, then shows which condition took priority and why.
 
-In the 2.3 candidate, [HI MCP](#hi-mcp) makes these explanations available to compatible clients. Your assistant can put routine answers into its own words. HI supplies the evidence and retains control.
+[HI MCP](#hi-mcp) makes these explanations available to compatible clients. Your assistant can put routine answers into its own words. HI supplies the evidence and retains control.
 
 Optional Ventilation Guidance adds the decision you make yourself. Using temperature and relative humidity from the same outside instrument, HI shows whether opening a window or exterior door could move a particular room closer to target. A mapped contact lets it follow the room while the opening is in use.
 
@@ -485,28 +482,26 @@ must be reviewable from tracked repository files.
 
 ## Current Release Highlights
 
-**[HI MCP](#hi-mcp) · v2.3.0 (unpublished)** adds six read-only tools and follow-up questions in Assist. Mobile and Tablet use revision 74. [What changed since v2.2.0](docs/releases/v2.3.0.md)
-
-**Ventilation Guidance · v2.2.0 Stable** adds window advice and optional opening contacts. Mobile and Tablet use revision 66, superseding 1–65. Run `refresh_ui`, export each layout with `view_cards` or `dump_cards`, and replace older saved cards in full. [Card compatibility and rollback](docs/releases/v2.2.0.md#updating-and-rollback)
+**[v2.3.0 — HI MCP](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.3.0)** · Published 20 December 2026. Ask about a window recommendation, a warning or an output that needs attention. In Assist, follow up with “Please explain” to check the readings again. [What changed since v2.2.0](docs/releases/v2.3.0.md)
 
 ---
 
 ## Installation
 
-**Stable v2.2.0** uses Mobile and Tablet revision 66. Refresh the HI mappings with `refresh_ui`, then use `view_cards` or `dump_cards` for the [layouts you need to replace](docs/releases/v2.2.0.md#updating-and-rollback).
+**Stable v2.3.0** requires Home Assistant **2026.12.2** or newer. Back up before upgrading Core. Confirm the version offered by your package manager and the version running after restart. Restarting resets Stability Score sampling.
 
-**Preview v2.3.0** requires Home Assistant **2026.12.2** or newer. Back up Home Assistant, the package, settings and saved cards before upgrading Core. Install the complete package and restart Home Assistant. Sampling starts over. Run `humidity_intelligence.refresh_ui` before exporting. Replace saved Mobile and Tablet layouts through revision 73, including RC.2, with complete revision 74 exports. Refresh any saved reference to a renamed Output Status entity. [Upgrade and rollback](docs/releases/v2.3.0.md)
+Run `humidity_intelligence.refresh_ui`, then export with `view_cards` or `dump_cards`. Replace saved Mobile and Tablet layouts through revision 73, including RC.2, with complete revision 74 exports. Refresh any saved reference to a renamed Output Status entity. [Upgrade and rollback](docs/releases/v2.3.0.md)
 
 Choose which of the [three access routes](#hi-mcp) to enable. Approve Assist in both HI and the agent. Cloud providers may retain answers. Shared devices require a trusted local adapter and explicit HI approval. The [example adapter](tools/household_adapter/README.md) is a separate development tool. Review existing grants before upgrading. Reapprove shared connections after restart. All three [room-name lists](docs/assist-answers.md#room-names-in-explanations) start empty.
 
 ### Option A - Marketplace or HACS (Recommended)
 
-Select **[v2.2.0](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.2.0)** when your package manager offers it.
+Select **[v2.3.0](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.3.0)** when your package manager offers it.
 For earlier download limitations, see
 [exact-tag recovery](docs/release-packaging.md#earlier-versions-and-current-evidence-limits)
 if you need an older package.
 
-On **2026.11+**, open **Settings → Marketplace**, find **Humidity Intelligence**,
+On **2026.12.2 or newer**, open **Settings → Marketplace**, find **Humidity Intelligence**,
 select the intended available version, then **Install**. A fresh installation can
 open its setup flow directly. For historical releases on earlier Core versions, open **HACS →
 Integrations**, select the intended version, download HI, restart, and add it through
@@ -813,7 +808,9 @@ CO emergency pressure. Details are in
 
 ## Release Notes
 
-### v2.3.0 — HI MCP (Unpublished)
+### v2.3.0 — HI MCP (Current Stable)
+
+Published 20 December 2026. [Release and downloads](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.3.0) · [Join the HI MCP discussion](https://github.com/senyo888/humidity-intelligence/discussions/181)
 
 ![Humidity Intelligence v2.3 · HI MCP · Ask HI about your home](assets/release_banner/v2.3_hi-mcp.png)
 
@@ -830,14 +827,6 @@ Choose room names separately for each route. An answer can name several shared r
 Requires Home Assistant 2026.12.2 or newer. Refresh the mappings and replace both full cards with revision 74 exports, including when upgrading from RC.2. The admin-only `v205_release_check` accepts 2.3.0.
 
 [Upgrade and rollback](docs/releases/v2.3.0.md) · [Remove HI selections before downgrading](docs/mcp-answers.md#stop-access-or-roll-back)
-
-### v2.2.0 — Ventilation Guidance (Current Stable)
-
-Published 6 December 2026. [Release and downloads](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.2.0).
-
-![Humidity Intelligence v2.2 Ventilation Guidance release illustration](assets/release_banner/v2.2_ventilation-guidance.jpg)
-
-The optional **HI Ventilation Guidance** card shows room and outdoor conditions at a glance. Tap its logo for the humidity target graph or its body for room details and history. Mapped windows and exterior doors help HI explain when to keep venting or consider closing. Final RC1 cards remain compatible with v2.2.0. Upgrading from v2.1.3? Refresh the HI mappings and re-export each layout you use. Replace the complete saved card at revision 65 or earlier. [What’s new, card upgrades and rollback](docs/releases/v2.2.0.md)
 
 <!-- Current Stable is expanded. Earlier releases and candidates remain
 under Previous Releases; CHANGELOG.md retains the complete detailed history. -->
@@ -873,6 +862,14 @@ The [changelog](CHANGELOG.md) retains the full development history. Each entry b
 - [v2.3.0-beta.3 — Shared devices](docs/releases/v2.3.0-beta.3.md)
 - [v2.3.0-beta.2 — Alongside other MCP tools](docs/releases/v2.3.0-beta.2.md)
 - [v2.3.0-beta.1 — Five read-only explanations](docs/releases/v2.3.0-beta.1.md)
+
+### v2.2.0 — Ventilation Guidance (Previous Stable)
+
+Published 6 December 2026. [Release and downloads](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.2.0).
+
+![Humidity Intelligence v2.2 Ventilation Guidance release illustration](assets/release_banner/v2.2_ventilation-guidance.jpg)
+
+The optional **HI Ventilation Guidance** card shows room and outdoor conditions at a glance. Tap its logo for the humidity target graph or its body for room details and history. Mapped windows and exterior doors help HI explain when to keep venting or consider closing. For v2.2.0, the final RC1 cards remained compatible. Upgrades from v2.1.3 required new exports for revision 65 or earlier. [What’s new, card upgrades and rollback](docs/releases/v2.2.0.md)
 
 ### v2.2.0-rc.1 (Earlier unpublished candidate)
 
@@ -1105,7 +1102,7 @@ This candidate was not published as a beta or made available through HACS.
 
 Earlier candidate entries retain their original preparation and validation scope.
 References to the published Stable at those checkpoints are historical; see
-[v2.2.0](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.2.0) for the current Stable release.
+[v2.3.0](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.3.0) for the current Stable release.
 
 <a id="v2012-maintenance-candidate-not-published"></a>
 

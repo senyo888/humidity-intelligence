@@ -60,7 +60,7 @@ While HI refreshes the preference, the chips keep the last verified filter for t
 
 ## Stability Score details
 
-These instructions cover the unpublished [v2.3.0 Mobile and Tablet
+These instructions cover the [v2.3.0 Mobile and Tablet
 cards](releases/v2.3.0.md#upgrade-and-verification) at revision 74.
 [Beta 1](releases/v2.3.0-beta.1.md) introduced the fixed header with the
 title and Close button above separately scrolling details at revision 68.
