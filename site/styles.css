@@ -1462,6 +1462,7 @@ a:focus-visible,summary:focus-visible {
 .release-lede h2 { font-size:clamp(28px,3.6vw,48px); margin:.25em 0; }
 .release-lede .eyebrow { color:#9fe6ef; }
 .release-lede p { max-width:62ch; }
+.release-lede .button { margin-top:1rem; }
 .hi-conversation { margin:0; display:grid; gap:.6rem; }
 .hi-conversation figcaption { color:#9fe6ef; font-weight:600; }
 .hi-conversation p { margin:0; padding:.7rem 1rem; max-width:90%; justify-self:start;

@@ -15,9 +15,10 @@ placement retains the HI logo/name hero over `assets/first-interaction-welcome.p
 the same image used by the issue welcome message.
 
 Keep **Get started** and **Read the support manual** in the website’s product
-hero. Feature the HI MCP artwork first below the hero. Label the preview
-separately from the published Stable download. Keep the v2.2 artwork in the
-**Ventilation Guidance** section below the HI MCP preview. The homepage links
+hero alongside the published Stable release. Feature the HI MCP artwork first
+below the hero, with the [HI MCP community discussion](https://github.com/senyo888/humidity-intelligence/discussions/181)
+beside the conversation example. Preserve the v2.2 artwork in the
+**Ventilation Guidance** section below HI MCP. The homepage links
 to the Stability Score guide, which preserves the v2.1 artwork, LEDs and pause
 control.
 
@@ -40,13 +41,13 @@ House review must assess these authority boundaries as well as internal consiste
 
 ## Canonical Version Model
 
-- `2.3.0` is prepared for release and unpublished. **UI revision advanced** against `2.3.0-rc.2`. Mobile and Tablet advance from 71 to 74, superseding the unpublished revisions 72 and 73. The Stability dialog rechecks its return target when a dashboard moves the card. Refresh the mappings and replace both full layouts. Stamp schema 1 and generator contract 1 remain compatible because the stamp format and interpretation are unchanged. The standalone card is unchanged. [Upgrade and rollback](releases/v2.3.0.md).
+- `2.3.0` was published on 20 December 2026. **UI revision advanced** against `2.3.0-rc.2`. Mobile and Tablet advance from 71 to 74, superseding the unpublished revisions 72 and 73. The Stability dialog rechecks its return target when a dashboard moves the card. Refresh the mappings and replace both full layouts. Stamp schema 1 and generator contract 1 remain compatible because the stamp format and interpretation are unchanged. The standalone card is unchanged. [Upgrade and rollback](releases/v2.3.0.md).
 
 ### Previous UI decisions
 
 The first entry below records the superseded revision 72 build. Revision 73 added return-target checks on the original card path. Use revision 74 for new v2.3.0 exports.
 
-- `2.3.0` is prepared for release and unpublished. **UI revision advanced** against `2.3.0-rc.2`. Mobile and Tablet advance from 71 to 72. Refresh the mappings and replace both full layouts. Stamp schema 1 and generator contract 1 are unchanged because the stamp format and interpretation are unchanged. Standalone unchanged. [Upgrade and rollback](releases/v2.3.0.md).
+- `2.3.0` superseded draft (revision 72). **UI revision advanced** against `2.3.0-rc.2`. Mobile and Tablet advance from 71 to 72. Refresh the mappings and replace both full layouts. Stamp schema 1 and generator contract 1 are unchanged because the stamp format and interpretation are unchanged. Standalone unchanged. [Upgrade and rollback](releases/v2.3.0.md).
 - `2.3.0-rc.2` is an unpublished candidate. **UI unchanged and compatible** against `2.3.0-rc.1`. Mobile and Tablet retain revision 71, stamp schema 1 and generator contract 1. Standalone unchanged. [Upgrade and rollback](releases/v2.3.0-rc.2.md).
 - `2.3.0-rc.1` is an unpublished candidate. **UI unchanged and compatible** against `2.3.0-beta.23`. Mobile and Tablet retain revision 71, stamp schema 1 and generator contract 1. Standalone unchanged. [Upgrade and rollback](releases/v2.3.0-rc.1.md).
 - `2.3.0-beta.23` is an unpublished candidate. **UI unchanged and compatible** against `2.3.0-beta.22`. Mobile and Tablet retain revision 71, stamp schema 1 and generator contract 1. Standalone unchanged. [Upgrade and rollback](releases/v2.3.0-beta.23.md).
@@ -133,7 +134,9 @@ must remain aligned with the
 `custom_components/humidity_intelligence/manifest.json` version contained in the
 published GitHub Release/tag.
 
-Current Stable is **[v2.2.0](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.2.0)**, published on 6 December 2026. See the [card upgrade and rollback instructions](releases/v2.2.0.md#updating-and-rollback).
+Current Stable is **[v2.3.0](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.3.0)**, published on 20 December 2026. See [upgrade and verification](releases/v2.3.0.md#upgrade-and-verification) and [rollback](releases/v2.3.0.md#rollback).
+
+Previous Stable **[v2.2.0](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.2.0)**, published on 6 December 2026. See the [card upgrade and rollback instructions](releases/v2.2.0.md#updating-and-rollback).
 
 Earlier Stable **[v2.1.3](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.1.3)**, published on 24 November 2026. See the [card upgrade and rollback instructions](releases/v2.1.3.md#updating-and-rollback).
 

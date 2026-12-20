@@ -1,6 +1,6 @@
 # Humidity Intelligence website
 
-The product hero introduces HI. The approved HI MCP artwork and signed-in Assist example lead the v2.3.0 preview below it. Keep the candidate clearly separate from the published Stable installation, badges and release links. When promoting, check the actual GitHub Release, package and card revisions before changing those labels.
+The HI logo and product name lead the homepage. Keep the v2.3.0 HI MCP artwork and signed-in Assist example directly below the hero. The [community invitation](https://github.com/senyo888/humidity-intelligence/discussions/181) stays visible without expanding setup instructions. Verify the [published release](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.3.0), package, installation link, badge and card revisions together.
 
 The Ventilation Guidance section preserves the v2.2 artwork and [dashboard examples](../assets/ui/v2.2/README.md). The [Stability Score guide](guides/stability-score/index.html) retains the v2.1 artwork, optional animation and historical dashboard capture.
 

@@ -1,6 +1,6 @@
 # Ask Humidity Intelligence in Assist
 
-The unpublished v2.3.0 build offers six read-only tools to a
+HI v2.3.0 offers six read-only tools to a
 compatible Home Assistant conversation
 agent. Access starts off. It works independently of the [MCP Server](mcp-answers.md) and
 [local household devices](household-answers.md). No personal MCP setup is needed.
@@ -13,6 +13,8 @@ agent. Access starts off. It works independently of the [MCP Server](mcp-answers
 | Is more humidity needed? | Humidification demand, command attempts and reported operation. |
 | Are the outputs reporting? | Monitoring coverage, pending reports and faults. Reporting alone cannot establish equipment health. |
 | What happens when I hold the logo? | What the gesture does. Asking leaves the control untouched. |
+
+**[Join the HI MCP discussion](https://github.com/senyo888/humidity-intelligence/discussions/181)** · Share a question and the answer you hoped for. Please leave out personal details.
 
 ## Asking for an explanation
 

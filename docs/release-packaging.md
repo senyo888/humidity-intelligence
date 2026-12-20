@@ -1,6 +1,6 @@
 # Release ZIP packaging
 
-For the current package and card upgrade instructions, see the [latest Stable release](https://github.com/senyo888/humidity-intelligence/releases/latest).
+**[Stable v2.3.0 — HI MCP](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.3.0)** requires Home Assistant 2026.12.2 or newer. Use the attached `humidity_intelligence.zip` for a manual update. See [upgrade and verification](releases/v2.3.0.md#upgrade-and-verification) and [rollback](releases/v2.3.0.md#rollback).
 
 [V2.1.2](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.1.2) was released on 8 November 2026. It retained the named `humidity_intelligence.zip`
 delivery introduced in beta.1. The attached asset was downloaded and verified

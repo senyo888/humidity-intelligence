@@ -194,11 +194,11 @@ class PagesSiteTests(unittest.TestCase):
         self.assertIn("assets/release_banner/v2.3_hi-mcp.png", parser.images)
         self.assertEqual(parser.images.count("assets/release_banner/v2.3_hi-mcp.png"), 1)
         self.assertIn("Home Assistant 2026.11 Harmonization", html)
-        self.assertIn("v2.2.0 · Current Stable", html)
-        # Publication updates the release labels while preserving product identity.
-        self.assertIn("V2.2.0 · Stable", normalized_html)
-        self.assertIn("Published 6 December 2026", normalized_html)
-        self.assertIn("Stable version</span><span class=\"badge-value\">v2.2.0", html)
+        self.assertIn("v2.3.0 · Current Stable", html)
+        self.assertIn("V2.3.0 · Stable", normalized_html)
+        self.assertIn("Published 20 December 2026", normalized_html)
+        self.assertIn("Stable version</span><span class=\"badge-value\">v2.3.0", html)
+        self.assertIn("redirect/marketplace_repository/", html)
         self.assertIn("releases/tag/v2.1.2", html)
         self.assertIn("releases/tag/v2.1.1", html)
         self.assertIn("release-packaging.md#earlier-versions-and-current-evidence-limits", html)
@@ -211,6 +211,19 @@ class PagesSiteTests(unittest.TestCase):
                 self.assertTrue(source_asset.exists(), f"{source_asset} is missing")
                 self.assertIn(f"cp {asset}", workflow)
 
+    def test_current_release_and_discussion_are_visible_before_archived_material(self) -> None:
+        discussion = "https://github.com/senyo888/humidity-intelligence/discussions/181"
+        html, _ = parse_index()
+        feature = html.split('id="hi-mcp"', 1)[1].split("</section>", 1)[0]
+        self.assertIn(f'href="{discussion}"', feature.split("<details", 1)[0])
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn(f"]({discussion})", readme.split("## Contents", 1)[0])
+        notes = readme.split("## Release Notes", 1)[1]
+        current, previous = notes.split("<summary>Previous Releases</summary>", 1)
+        self.assertIn("### v2.3.0 ", current)
+        self.assertNotIn("### v2.2.0 ", current)
+        self.assertIn("### v2.2.0 ", previous)
+
     def test_stable_card_upgrade_covers_the_last_superseded_revision(self) -> None:
         # The public upgrade path applies to saved cards, including final RC exports.
         # Check each front door separately so historical release text cannot satisfy it.
@@ -219,7 +232,8 @@ class PagesSiteTests(unittest.TestCase):
         self.assertIsNotNone(published, "Expected a dated Stable release in the changelog")
         version = published[1]
         guide = (ROOT / "docs" / "releases" / f"{version}.md").read_text(encoding="utf-8")
-        updating = guide.split("## Updating and rollback", 1)[1].split("\n## ", 1)[0].lower()
+        self.assertIn("\n## Rollback\n", guide)
+        updating = guide.split("## Upgrade and verification", 1)[1].split("\n## ", 1)[0].lower()
         cutoff = re.search(r"revision (\d+) or earlier", updating)
         current = re.search(r"layouts are \*{0,2}revision (\d+)", updating)
         self.assertIsNotNone(cutoff, "The upgrade guide should identify the affected saved revisions")
@@ -236,7 +250,11 @@ class PagesSiteTests(unittest.TestCase):
                 self.assertIn(f"revision {cutoff[1]} or earlier", text)
                 for step in ("restart home assistant", "refresh the hi mappings", "re-export", "entire manual-card yaml"):
                     self.assertIn(step, text)
-                self.assertIn(f"releases/tag/{version}#updating-and-rollback", content)
+                path = f"docs/releases/{version}.md"
+                if name == "homepage":
+                    path = f"https://github.com/senyo888/humidity-intelligence/blob/main/{path}"
+                for section in ("upgrade-and-verification", "rollback"):
+                    self.assertIn(f"{path}#{section}", content)
 
     def test_pages_workflow_builds_validated_inspector_at_public_route(self) -> None:
         workflow = (ROOT / ".github/workflows/pages.yml").read_text(encoding="utf-8")
