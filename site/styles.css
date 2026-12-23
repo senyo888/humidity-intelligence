@@ -980,8 +980,18 @@ a:focus-visible,summary:focus-visible {
 
 .companion-project {
   width:18rem;
-  font-size:.95rem;
+  gap:12px;
+  padding:14px 16px;
+  font-size:.9rem;
   line-height:1.45;
+}
+
+.companion-project strong {
+  display:flex;
+  flex:1;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
 }
 
 @media(min-width:1600px) {
