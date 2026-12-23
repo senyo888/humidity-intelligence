@@ -42,6 +42,12 @@ Source verified 10 October 2026. The prepared website footer links both the
 source and licence. These terms apply to the logo asset, not HI's own artwork or
 runtime package.
 
+## Taplin companion logo
+
+[`taplin.svg`](taplin.svg) is the original [At Home artwork](https://github.com/senyo888/taplin/blob/ccc57015b565969fe1728b383a7a4a7ed38db839/docs/assets/taplin.svg).
+The project footers display the full square at 48 × 48 pixels, including its
+transparent margin. See [Taplin’s artwork guide](https://github.com/senyo888/taplin/blob/ccc57015b565969fe1728b383a7a4a7ed38db839/docs/brand.md).
+
 ## v2.2 release artwork
 
 The [Ventilation Guidance cover](../release_banner/v2.2_ventilation-guidance.jpg) is a release illustration. The [dashboard examples](../ui/v2.2/README.md) show the actual RC1 interface.
