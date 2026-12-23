@@ -1489,13 +1489,7 @@ Release details for v2.0.1 through v2.0.8, including legacy migration notes, are
 ---
 
 <p align="center">
-  <sub>Explore our other projects</sub><br>
-  <a href="https://senyo888.github.io/thermal-intelligence/">
-    <img src="assets/site/thermal-intelligence-logo-96.png" alt="" width="48" height="48"><br>
-    <strong>Thermal Intelligence →</strong>
-  </a><br><br>
-  <a href="https://senyo888.github.io/codex-pets/taplin/">
-    <img src="assets/site/taplin.svg" alt="" width="48" height="48"><br>
-    <strong>Taplin →</strong>
-  </a>
+  Explore our other projects<br>
+  <a href="https://senyo888.github.io/thermal-intelligence/"><img src="assets/site/project-thermal-intelligence.svg" alt="Thermal Intelligence →" width="268"></a>
+  <a href="https://senyo888.github.io/codex-pets/taplin/"><img src="assets/site/project-taplin.svg" alt="Taplin →" width="268"></a>
 </p>
