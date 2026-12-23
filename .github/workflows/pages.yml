@@ -65,6 +65,7 @@ jobs:
           cp assets/site/home-assistant-logo.svg _site/assets/site/home-assistant-logo.svg
           cp assets/site/thermal-intelligence-logo.png _site/assets/site/thermal-intelligence-logo.png
           cp assets/site/thermal-intelligence-logo-96.png _site/assets/site/thermal-intelligence-logo-96.png
+          cp assets/site/taplin.svg _site/assets/site/taplin.svg
           mkdir -p _site/assets/ui/v2.2
           cp assets/ui/v2.2/mobile-dashboard.jpg _site/assets/ui/v2.2/mobile-dashboard.jpg
           cp assets/ui/v2.2/tablet-dashboard.png _site/assets/ui/v2.2/tablet-dashboard.png

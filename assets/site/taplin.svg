@@ -1,0 +1,26 @@
+<svg width="256" height="256" viewBox="0 0 256 256" xmlns="http://www.w3.org/2000/svg">
+ <defs>
+  <linearGradient id="a" x1=".18" y1=".05" x2=".7" y2="1">
+   <stop stop-color="#97ffed"/><stop offset=".28" stop-color="#33e1e4"/><stop offset=".55" stop-color="#23afff"/><stop offset="1" stop-color="#3361f6"/>
+  </linearGradient>
+  <linearGradient id="b" x2=".25" y2="1">
+   <stop stop-color="#defff8"/><stop offset=".39" stop-color="#94eeff"/><stop offset=".89" stop-color="#5584ff"/><stop offset="1" stop-color="#7ca8ff"/>
+  </linearGradient>
+  <linearGradient id="c" x2=".5" y2=".9"><stop stop-color="#127cc8"/><stop offset="1" stop-color="#1d39af"/></linearGradient>
+  <linearGradient id="d" x2=".36" y2="1"><stop stop-color="white"/><stop offset=".78" stop-color="#f8feff"/><stop offset="1" stop-color="#cfefff"/></linearGradient>
+  <path id="house" d="M20 126Q20 102 38 87L102 29Q128 6 154 29L218 87Q236 102 236 126V192Q236 233 194 233H62Q20 233 20 192Z"/>
+  <g id="paw">
+   <g transform="translate(0 -6)"><ellipse cx="77" cy="128" rx="13.5" ry="18.7" transform="rotate(-29 77 128)"/>
+   <ellipse cx="108.5" cy="99" rx="14.8" ry="20" transform="rotate(-13 108.5 99)"/>
+   <ellipse cx="147.5" cy="99" rx="14.8" ry="20" transform="rotate(13 147.5 99)"/>
+   <ellipse cx="179" cy="128" rx="13.5" ry="18.7" transform="rotate(29 179 128)"/>
+   </g>
+   <path d="M128 128C104 128 80 149 80 167C80 178 87 186 98 191C96 198 91 204 85 209C82 212 84 215 88 215C103 214 119 207 129 196C157 196 176 184 176 167C176 149 152 128 128 128Z"/>
+  </g>
+ </defs>
+ <use href="#house" fill="url(#c)" y="8"/>
+ <use href="#house" fill="url(#a)" stroke="url(#b)" stroke-width="4"/>
+ <path d="M24 161V124Q25 106 41 91L104 34Q127 12 151 33L197 74C132 73 104 151 24 161Z" fill="#fff" opacity=".095"/>
+ <use href="#paw" fill="#1048ab" opacity=".38" y="5"/>
+ <use href="#paw" fill="url(#d)"/>
+</svg>
