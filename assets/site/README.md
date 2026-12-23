@@ -48,6 +48,10 @@ runtime package.
 The project footers display the full square at 48 × 48 pixels, including its
 transparent margin. See [Taplin’s artwork guide](https://github.com/senyo888/taplin/blob/ccc57015b565969fe1728b383a7a4a7ed38db839/docs/brand.md).
 
+## Project cards
+
+The [Thermal Intelligence card](project-thermal-intelligence.svg) and [Taplin card](project-taplin.svg) link to each project from the README and Wiki. They use the same 48 px logos as the website. The [card layout](https://github.com/senyo888/thermal-intelligence/blob/41e3e144cec8540ff21b5fa7921837ea1b114f6d/assets/presentation/project-taplin.svg) follows Thermal Intelligence.
+
 ## v2.2 release artwork
 
 The [Ventilation Guidance cover](../release_banner/v2.2_ventilation-guidance.jpg) is a release illustration. The [dashboard examples](../ui/v2.2/README.md) show the actual RC1 interface.
