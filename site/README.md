@@ -10,14 +10,21 @@ Check phone, tablet and desktop layouts, image links and keyboard disclosures. I
 
 ## Discovery guides
 
-The homepage uses the positioning “Humidity and Air Quality Control for Home
-Assistant”. Page titles, descriptions and social previews describe the same scope;
-the homepage links the current Stable release to its installation and card upgrade instructions.
+The homepage introduces humidity and air quality control in Home Assistant before
+the optional, read-only Assist and MCP explanations. HI retains equipment control.
+Keep each page’s title and description consistent across HTML, Open Graph, Twitter
+and JSON-LD. Use the homepage title as the WebSite headline and retain Humidity
+Intelligence as the site name. Link the current Stable release to its installation
+and card upgrade instructions.
 
-Three static guides under `site/guides/` explain coordinated control, condensation
-and mould-risk context, and Stability Score. They are introductory explanations
-of tracked product behaviour, with descriptive links to the detailed Wiki and
-repository contracts. Keep those sources authoritative when updating a guide.
+Five static guides cover coordinated control, condensation and mould risk,
+Stability Score, [Ventilation Guidance](guides/ventilation-guidance/index.html)
+and [HI MCP](guides/hi-mcp/index.html). Keep the room comparisons in line with
+[ventilation guidance](../docs/ventilation-guidance.md#reading-the-dashboard).
+Warming and cooling estimates assume unchanged water vapour. Keep follow-up
+examples specific to [signed-in Assist](../docs/assist-answers.md#asking-for-an-explanation)
+or [MCP clients](../docs/mcp-answers.md#keeping-a-follow-up-in-context).
+
 Each guide has its own canonical URL and metadata, shares the site's navigation,
 styles and footer, and appears in `sitemap.xml`. The existing Pages workflow copies
 that directory without a new build dependency. Inspector remains excluded from
