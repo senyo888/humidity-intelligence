@@ -19,6 +19,13 @@ SITE = ROOT / "site"
 PAGES_URL = "https://senyo888.github.io/humidity-intelligence/"
 INSPECTOR_URL = f"{PAGES_URL}inspector/"
 INSPECTOR_SOURCE = SITE / "inspector"
+GUIDE_ROUTES = {
+    "guides/humidity-air-quality-control/",
+    "guides/condensation-mould-risk/",
+    "guides/stability-score/",
+    "guides/ventilation-guidance/",
+    "guides/hi-mcp/",
+}
 
 
 class PageParser(HTMLParser):
@@ -104,13 +111,17 @@ class PagesSiteTests(unittest.TestCase):
 
         self.assertEqual(
             parser.title,
-            "Humidity Intelligence | Humidity and Air Quality Control for Home Assistant",
+            "Humidity Intelligence | Home Assistant Humidity & Air Quality Control",
         )
         self.assertEqual(parser.canonical, PAGES_URL)
         self.assertEqual(parser.meta.get("robots"), "index,follow")
         self.assertNotIn("noindex", " ".join(parser.meta.values()).lower())
-        self.assertIn("Humidity Intelligence", parser.meta.get("description", ""))
-        self.assertIn("Home Assistant", parser.meta.get("description", ""))
+        self.assertIn("humidity and air quality", parser.meta["description"].lower())
+        self.assertIn("Home Assistant", parser.meta["description"])
+        self.assertEqual(parser.meta["og:url"], parser.canonical)
+        for channel in ("og", "twitter"):
+            self.assertEqual(parser.meta[f"{channel}:title"], parser.title)
+            self.assertEqual(parser.meta[f"{channel}:description"], parser.meta["description"])
 
     def test_release_copy_preserves_established_product_hero(self) -> None:
         html, _parser = parse_index()
@@ -145,11 +156,15 @@ class PagesSiteTests(unittest.TestCase):
         self.assertEqual(payload.get("@context"), "https://schema.org")
         self.assertIn("WebSite", graph_types)
         self.assertIn("SoftwareSourceCode", graph_types)
+        website = next(entry for entry in graph if entry["@type"] == "WebSite")
+        self.assertEqual(website["name"], parser.meta["og:site_name"])
+        self.assertEqual(website["headline"], parser.title)
+        self.assertEqual(website["description"], parser.meta["description"])
+        self.assertEqual(website["url"], parser.canonical)
         self.assertIn(
             "https://github.com/senyo888/Humidity-Intelligence",
             json.dumps(payload),
         )
-        self.assertIn(PAGES_URL, json.dumps(payload))
 
     def test_gallery_displays_full_mobile_and_tablet_cards(self) -> None:
         html, _ = parse_index()
@@ -374,13 +389,16 @@ class PagesSiteTests(unittest.TestCase):
             urljoin(PAGES_URL, path.parent.relative_to(SITE).as_posix() + "/")
             for path in (SITE / "guides").glob("*/index.html")
         }
-        self.assertEqual(len(guide_urls), 3)
+        self.assertEqual(guide_urls, {urljoin(PAGES_URL, route) for route in GUIDE_ROUTES})
         self.assertEqual(set(locs), {PAGES_URL} | guide_urls)
         self.assertEqual(len(locs), len(set(locs)))
         self.assertNotIn(INSPECTOR_URL, locs)
 
     def test_guides_have_unique_metadata_and_crawlable_home_links(self) -> None:
-        _html, home = parse_index()
+        html, home = parse_index()
+        directory = PageParser()
+        directory.feed(html.split('id="guides"', 1)[1].split("</section>", 1)[0])
+        self.assertCountEqual(directory.links, GUIDE_ROUTES)
         titles = {home.title}
         descriptions = {home.meta["description"]}
         for path in sorted((SITE / "guides").glob("*/index.html")):
@@ -398,12 +416,15 @@ class PagesSiteTests(unittest.TestCase):
                 self.assertEqual(parser.meta["twitter:title"], parser.title)
                 self.assertEqual(parser.meta["og:description"], parser.meta["description"])
                 self.assertEqual(parser.meta["twitter:description"], parser.meta["description"])
+                self.assertEqual(parser.meta["twitter:image"], parser.meta["og:image"])
                 self.assertNotIn(parser.title, titles)
                 self.assertNotIn(parser.meta["description"], descriptions)
                 titles.add(parser.title)
                 descriptions.add(parser.meta["description"])
                 data = json.loads("".join(parser.structured_data))
                 self.assertEqual(data["@type"], "WebPage")
+                self.assertEqual(data["name"], parser.title)
+                self.assertEqual(data["description"], parser.meta["description"])
                 self.assertEqual(data["url"], canonical)
                 self.assertEqual(data["isPartOf"]["url"], PAGES_URL)
                 self.assertEqual(len(re.findall(r"<h1(?:\s|>)", html)), 1)
@@ -430,10 +451,16 @@ class PagesSiteTests(unittest.TestCase):
                 args[-1] = str(destination) + ("/" if command.endswith("/") else "")
                 subprocess.run(args, cwd=ROOT, check=True, capture_output=True)
             pages = sorted((artifact / "guides").glob("*/index.html"))
-            self.assertEqual(len(pages), 3)
+            self.assertEqual(
+                {path.parent.relative_to(artifact).as_posix() + "/" for path in pages},
+                GUIDE_ROUTES,
+            )
             for path in pages:
                 parser = PageParser()
                 parser.feed(path.read_text(encoding="utf-8"))
+                preview = parser.meta["og:image"]
+                self.assertTrue(preview.startswith(PAGES_URL))
+                self.assertTrue((artifact / preview.removeprefix(PAGES_URL)).is_file())
                 for target in parser.links + parser.images + parser.resources:
                     url = urlsplit(target)
                     if url.scheme or url.netloc:

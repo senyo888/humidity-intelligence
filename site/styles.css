@@ -1438,6 +1438,11 @@ a:focus-visible,summary:focus-visible {
 .guide-copy section+section { margin-top:42px; }
 .guide-copy h2 { margin-bottom:20px; font-size:clamp(1.6rem,2.2vw,2.1rem); }
 .guide-copy p { max-width:72ch; }
+.guide-copy section > figure { margin-bottom:1.25rem; }
+.guide-copy section > figure figcaption { margin-top:.75rem; font-size:.9rem; color:var(--muted); }
+.guide-copy section > ul { padding-left:1.25rem; max-width:72ch; }
+.guide-copy section > ul li+li { margin-top:.75rem; }
+.guide-copy .technical-note[open] .detail-body { padding-top:.75rem; }
 .guide-aside { padding:28px; border:1px solid var(--line); border-radius:var(--radius); background:var(--white); }
 .guide-aside h2 { font-size:1.3rem; }
 .guide-aside ul { padding-left:20px; margin:20px 0 26px; }
