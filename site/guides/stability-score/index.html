@@ -3,23 +3,23 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Understanding Stability Score in Home Assistant | Humidity Intelligence</title>
-    <meta name="description" content="Read HI Stability Score alongside current humidity, air quality and device status. Understand its 72-hour window, baseline collection and missing evidence.">
+    <title>HI Stability Score Explained | Home Assistant</title>
+    <meta name="description" content="Understand HI’s 72-hour Stability Score, including humidity, air quality, room balance, moisture risk, recovery and missing sensor evidence.">
     <meta name="robots" content="index,follow">
     <link rel="canonical" href="https://senyo888.github.io/humidity-intelligence/guides/stability-score/">
     <meta property="og:site_name" content="Humidity Intelligence">
     <meta property="og:type" content="website">
-    <meta property="og:title" content="Understanding Stability Score in Home Assistant | Humidity Intelligence">
-    <meta property="og:description" content="Read HI Stability Score alongside current humidity, air quality and device status. Understand its 72-hour window, baseline collection and missing evidence.">
+    <meta property="og:title" content="HI Stability Score Explained | Home Assistant">
+    <meta property="og:description" content="Understand HI’s 72-hour Stability Score, including humidity, air quality, room balance, moisture risk, recovery and missing sensor evidence.">
     <meta property="og:url" content="https://senyo888.github.io/humidity-intelligence/guides/stability-score/">
     <meta property="og:image" content="https://senyo888.github.io/humidity-intelligence/assets/header.png">
     <meta name="twitter:card" content="summary_large_image">
-    <meta name="twitter:title" content="Understanding Stability Score in Home Assistant | Humidity Intelligence">
-    <meta name="twitter:description" content="Read HI Stability Score alongside current humidity, air quality and device status. Understand its 72-hour window, baseline collection and missing evidence.">
+    <meta name="twitter:title" content="HI Stability Score Explained | Home Assistant">
+    <meta name="twitter:description" content="Understand HI’s 72-hour Stability Score, including humidity, air quality, room balance, moisture risk, recovery and missing sensor evidence.">
     <meta name="twitter:image" content="https://senyo888.github.io/humidity-intelligence/assets/header.png">
     <link rel="icon" href="../../assets/logo.png" type="image/png">
     <link rel="stylesheet" href="../../styles.css">
-    <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "Understanding Stability Score in Home Assistant", "description": "Read HI Stability Score alongside current humidity, air quality and device status. Understand its 72-hour window, baseline collection and missing evidence.", "url": "https://senyo888.github.io/humidity-intelligence/guides/stability-score/", "isPartOf": {"@type": "WebSite", "name": "Humidity Intelligence", "url": "https://senyo888.github.io/humidity-intelligence/"}}</script>
+    <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebPage", "name": "HI Stability Score Explained | Home Assistant", "description": "Understand HI’s 72-hour Stability Score, including humidity, air quality, room balance, moisture risk, recovery and missing sensor evidence.", "url": "https://senyo888.github.io/humidity-intelligence/guides/stability-score/", "isPartOf": {"@type": "WebSite", "name": "Humidity Intelligence", "url": "https://senyo888.github.io/humidity-intelligence/"}}</script>
   </head>
   <body>
     <a class="skip-link" href="#main">Skip to content</a>
@@ -60,22 +60,26 @@
           <p>The badge’s recent-change arc describes score movement within the past 60 minutes, separately from the 72-hour composite. A dashboard showing a high score can still show an Outputs monitoring warning. Inspect both before drawing a conclusion.</p>
           <p>For the full explanation of states, evidence and interactions, read the <a href="https://github.com/senyo888/humidity-intelligence/wiki/Stability-Score">Stability Score manual</a>. The repository also maintains the <a href="https://github.com/senyo888/humidity-intelligence/blob/main/docs/stability-score-accepted-baseline.md">calculation and evidence contract</a>.</p>
         </section>
-        <details class="technical-note"><summary>The v2.1 release artwork and dashboard</summary>          <figure class="release-art">
-            <div class="art-stage"><a href="../../assets/release_banner/v2.1_release.png" aria-label="View the full V2.1 Stability Score release artwork">
-              <img src="../../assets/release_banner/v2.1_release.png" width="1672" height="941" loading="lazy" alt="Humidity Intelligence V2.1 Stability Score release artwork: a dimensional black-glass dial showing an illustrative score of 92, cyan light and a gold accent.">
-            </a>
-              <svg class="led-layer" viewBox="0 0 1672 941" aria-hidden="true" focusable="false">
-                <defs><radialGradient id="led-socket"><stop offset="0" stop-color="#07111b"/><stop offset=".6" stop-color="#101c29"/><stop offset="1" stop-color="#183445" stop-opacity="0"/></radialGradient></defs>
-                <circle class="led-cover" cx="1135" cy="202" r="18"/><circle class="led-cover" cx="1265" cy="550" r="21"/><circle class="led-cover" cx="920" cy="550" r="21"/>
-                <circle class="led led-top" cx="1135" cy="202" r="8"/>
-                <circle class="led led-right" cx="1265" cy="550" r="8"/>
-                <circle class="led led-left" cx="920" cy="550" r="8"/>
-              </svg>
-            </div>
-            <figcaption><span>V2.1 · Stability Score</span><span>Release artwork · illustration with a clockwise light sequence.</span></figcaption>
+        <details class="technical-note"><summary>The v2.1 release artwork and dashboard</summary>
+          <div class="release-art">
+            <figure>
+              <div class="art-stage"><a href="../../assets/release_banner/v2.1_release.png" aria-label="View the full V2.1 Stability Score release artwork">
+                <img src="../../assets/release_banner/v2.1_release.png" width="1672" height="941" loading="lazy" alt="Humidity Intelligence V2.1 Stability Score release artwork: a dimensional black-glass dial showing an illustrative score of 92, cyan light and a gold accent.">
+              </a>
+                <svg class="led-layer" viewBox="0 0 1672 941" aria-hidden="true" focusable="false">
+                  <defs><radialGradient id="led-socket"><stop offset="0" stop-color="#07111b"/><stop offset=".6" stop-color="#101c29"/><stop offset="1" stop-color="#183445" stop-opacity="0"/></radialGradient></defs>
+                  <circle class="led-cover" cx="1135" cy="202" r="18"/><circle class="led-cover" cx="1265" cy="550" r="21"/><circle class="led-cover" cx="920" cy="550" r="21"/>
+                  <circle class="led led-top" cx="1135" cy="202" r="8"/>
+                  <circle class="led led-right" cx="1265" cy="550" r="8"/>
+                  <circle class="led led-left" cx="920" cy="550" r="8"/>
+                </svg>
+              </div>
+              <figcaption><span>V2.1 · Stability Score</span><span>Release artwork · illustration with a clockwise light sequence.</span></figcaption>
+            </figure>
             <label class="motion-control"><input type="checkbox" class="pause-motion"> Pause artwork animation</label>
-          </figure>
-<img src="../../assets/ui/v2.1/stability-score-92.png" loading="lazy" alt="Historical v2.1 dashboard showing a Stability Score of 92 and incomplete output monitoring."></details>
+          </div>
+          <img src="../../assets/ui/v2.1/stability-score-92.png" loading="lazy" alt="Historical v2.1 dashboard showing a Stability Score of 92 and incomplete output monitoring.">
+        </details>
         </article>
         <aside class="guide-aside" aria-label="Related reading">
           <h2>Continue exploring</h2><ul><li><a href="../humidity-air-quality-control/">Humidity and air quality control for Home Assistant</a></li>
