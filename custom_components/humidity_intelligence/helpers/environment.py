@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import math
 import time
+from typing import NamedTuple
 
 from homeassistant.auth.permissions.const import POLICY_READ
 
 from ..const import DOMAIN
 from ..outdoor.model import inventory, room_display_names, sample_time
 from ..outdoor.physics import MAX_AGE, MAX_SPREAD
-from .conversation import approved_names, room_label
+from .conversation import approved_names, room_label, room_matches
 from .dashboard_help import BadgeQuery
 from .household_guidance import DENIED, Reply, Summary
 from .parsing import HUMIDITY_UNITS, risk_reading
@@ -123,6 +124,12 @@ def _roster(reader):
     return rooms, names, approved_names(configured, reader.channel, reader.entry.options)
 
 
+class _RoomTarget(NamedTuple):
+    source: str
+    sensors: tuple[str, str]
+    name: str
+
+
 def _room(reader, user, name, links, roster=None):
     # A canonical name alone grants nothing. Match both the current guidance
     # roster and the individual telemetry mapping, never a combined room.
@@ -132,8 +139,11 @@ def _room(reader, user, name, links, roster=None):
     if user and not user.permissions.check_entity(record.entity_id, POLICY_READ):
         raise PermissionError
     rooms, names, allowed = roster or _roster(reader)
-    if name not in allowed:
+    requested = name
+    matches = room_matches(name, (room_label({"display_name": label}) for label in names.values()))
+    if len(matches) != 1 or matches[0] not in allowed:
         return None
+    name = matches[0]
     targets = [key for key, label in names.items() if room_label({"display_name": label}) == name]
     if len(targets) != 1:
         return None
@@ -158,7 +168,9 @@ def _room(reader, user, name, links, roster=None):
             or published[0] <= time.time() or state.attributes.get("restored")):
         return None
     rows = state.attributes["rooms"]
-    if name not in approved_names(rows, reader.channel, reader.entry.options):
+    if (requested != name and state.attributes.get("configured_rooms") != len(rows)
+            or room_matches(requested, map(room_label, rows)) != [name]
+            or name not in approved_names(rows, reader.channel, reader.entry.options)):
         return None
     row, = (r for r in rows if room_label(r) == name)
     if key != row["key"] or names[key] != row["display_name"]:
@@ -173,11 +185,11 @@ def _room(reader, user, name, links, roster=None):
             raise _MissingPair
         links.extend((binding, sample))
     links.extend((record, published, state))
-    return room.source_room, tuple(ids)
+    return _RoomTarget(room.source_room, tuple(ids), name)
 
 
 def _risk(reader, user, query, state, snapshot, now, links, target, comparison=None):
-    kind, room = query.kind, query.room
+    kind, room = query.kind, target.name if query.room else None
     # A failed sibling pair can suppress the aggregate. A named, independently
     # pinned room may still answer from its own publication in this snapshot.
     partial = room and state.state == "Unknown"
@@ -198,8 +210,8 @@ def _risk(reader, user, query, state, snapshot, now, links, target, comparison=N
     else:
         _fresh(source, now)
     if room:
-        snapshot = [item for item in snapshot if item[0].strip().casefold() == target[0]
-                    and tuple(eid for eid, _ in item[2]) == target[1]]
+        snapshot = [item for item in snapshot if item[0].strip().casefold() == target.source
+                    and tuple(eid for eid, _ in item[2]) == target.sensors]
         if len(snapshot) != 1:
             return _NO_ROOM
     profile = resolve_target_profile({**reader.entry.data, **reader.entry.options})

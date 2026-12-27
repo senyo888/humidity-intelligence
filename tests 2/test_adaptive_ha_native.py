@@ -183,6 +183,29 @@ class NativeHomeAssistantTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(observer._state_unsub)
         self.assertIsNone(observer._report_unsub)
 
+    async def test_assumed_and_restored_states_do_not_confirm_output_or_linked_fault(self):
+        observer = await self.start_observer()
+        with patch.object(type(self.hass.services), 'async_call') as service_call:
+            for marker, basis in (('assumed_state', 'assumed'), ('restored', 'restored')):
+                self.hass.states.async_set(self.output.entity_id, 'on', {marker: True, 'percentage': 100})
+                self.hass.states.async_set(self.source.entity_id, 'on', {marker: True})
+                observer.refresh()
+                record = observer.payload['records'][0]
+                self.assertEqual(record['observation_basis'], basis)
+                self.assertEqual(record['operation']['state'], 'unknown')
+                self.assertIsNone(record['percentage'])
+                self.assertEqual(observer.payload['counts']['on'], 0)
+                self.assertEqual(observer.payload['coverage']['state'], 'incomplete')
+                self.assertEqual({item['code'] for item in record['attention']},
+                                 {'state_unknown', 'monitoring_unknown'})
+            self.hass.states.async_set(self.output.entity_id, 'on', {'percentage': 100})
+            self.hass.states.async_set(self.source.entity_id, 'off')
+            observer.refresh()
+            self.assertEqual(observer.payload['records'][0]['observation_basis'], 'reported')
+            self.assertEqual(observer.payload['counts']['on'], 1)
+            self.assertEqual(observer.payload['coverage']['state'], 'complete')
+            service_call.assert_not_called()
+
     async def test_entry_custom_meanings_refresh_and_custody_reload_without_actuation(self):
         meanings = importlib.import_module(PACKAGE + '.adaptive_output.meanings')
         mappings = importlib.import_module(PACKAGE + '.adaptive_output.mappings')

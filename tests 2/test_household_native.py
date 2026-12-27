@@ -203,7 +203,8 @@ class HouseholdFixture(fixtures.NativeFixture):
         return self.auth.async_create_access_token(refresh)
 
     def publish_house(self, inside, outside, age=1, gate=None, opened=False, paused=False,
-                      *, representative=True, temperature_target=True):
+                      *, representative=True, temperature_target=True, ages=None, locations=None, report_clock=None,
+                      unmapped_group=None):
         # Fixture setup only. No state writes occur in the adapter.
         paused = paused or gate == "user_paused"
         if paused != self.entry.data.get(AIRING_ADVICE_PAUSED, False):
@@ -254,19 +255,22 @@ class HouseholdFixture(fixtures.NativeFixture):
                 key,
                 channels={"temperature": {key + "t"}, "humidity": {key + "h"}},
                 name="Private",
+                combined=key == unmapped_group,
+                mapping_issue=key == unmapped_group,
             )
 
         def sample(k):
             temp = k.endswith("t")
             if vals[k] is None:
                 return None
+            elapsed = (ages or {}).get(k, age if k == "ot" else 1)
             return NS(
                 state=str(vals[k]),
                 attributes=dict(
                     unit_of_measurement="°C" if temp else "%",
                     device_class="temperature" if temp else "humidity",
-                    sampled_at=now - (age if k == "ot" else 1),
-                    sample_exposure=k[0],
+                    sampled_at=now - elapsed if elapsed is not None else None,
+                    sample_exposure=(locations or {}).get(k, k[0]),
                 ),
             )
 
@@ -284,6 +288,7 @@ class HouseholdFixture(fixtures.NativeFixture):
             profile=NS(low=40, high=55, label="Private"),
             temperature_band=[19, 24] if temperature_target else None,
             gate=gate,
+            report_clock=report_clock,
             response_samples=samples,
             room_openings={"0": contacts},
         )
@@ -1054,7 +1059,7 @@ class Household(HouseholdFixture):
                 expected = self.ask(route, topic)
                 assert expected.reason != "insufficient"
                 for text in ("Bella, " + phrase, phrase[:-1] + " right now?"):
-                    for revision in (68, 69, 70, 71, 72, 73, 74):
+                    for revision in (68, 69, 70, 71, 72, 73, 74, 75):
                         assert self.host.ask(route, question=text, layout="v2_tablet", revision=revision) == expected
             assert self.host.ask(route, question="Why is the fan on now?") == self.ask(route, CONTROL)
             assert (

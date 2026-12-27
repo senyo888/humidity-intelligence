@@ -32,6 +32,7 @@ from .helpers.frontend_dependencies import (
     frontend_dependency_not_inspectable,
 )
 from .helpers.level_labels import resolve_level_label_details
+from .helpers.output_binding import observation_basis, published_basis
 from .helpers.local_versions import (
     DEFAULT_MAX_TOTAL_BYTES,
     DEFAULT_RETAIN_COUNT,
@@ -130,7 +131,7 @@ _SAFE_FILENAME_RE = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
 _OWNED_REPORT_FILENAME_PREFIX = "humidity_intelligence_"
 _OWNED_REPORT_FILENAME_SUFFIX = ".json"
 _RELEASE_CHECK_MANIFEST_VERSION_RE = re.compile(
-    r"^2\.(?:0\.(?:5|(?:[6-9]|1[0-2])(?:-(?:beta|rc)\.[1-9]\d*)?)|1\.[012](?:-(?:beta|rc)\.[1-9]\d*)?|1\.3(?:-(?:beta|rc)\.1)?|2\.0(?:-(?:beta\.[1-6]|rc\.1))?|3\.0(?:-(?:beta\.(?:[1-9]|1[0-9]|2[0-3])|rc\.[12]))?)$"
+    r"^2\.(?:0\.(?:5|(?:[6-9]|1[0-2])(?:-(?:beta|rc)\.[1-9]\d*)?)|1\.[012](?:-(?:beta|rc)\.[1-9]\d*)?|1\.3(?:-(?:beta|rc)\.1)?|2\.0(?:-(?:beta\.[1-6]|rc\.1))?|3\.0(?:-(?:beta\.(?:[1-9]|1[0-9]|2[0-3])|rc\.[12]))?|3\.1-beta\.1)$"
 )
 _SENSITIVE_ATTR_EXACT = {
     "access_token",
@@ -1284,6 +1285,7 @@ def _support_humidifier_reconciliation_summary(value: dict) -> dict:
             ],
             "desired": row.get("desired"),
             "observed": row.get("observed"),
+            "observation_basis": published_basis(row),
             "platform_action": row.get("platform_action"),
             "reconciliation": row.get("reconciliation"),
             "dispatch_result": row.get("dispatch_result"),
@@ -1690,10 +1692,15 @@ def _build_v205_release_check_entry_report(
             "Humidifier lanes are enabled, but runtime demand/output reconciliation "
             "truth is not available yet."
         )
-    elif humidifier_issue:
+    elif humidifier_summary.get("faulted_outputs") or humidifier_summary.get("ownership_conflicts"):
         humidifier_message = (
             "Humidifier demand/output reconciliation reports a fault or ownership "
             "conflict. Observed state remains Home Assistant evidence only."
+        )
+    elif humidifier_issue:
+        humidifier_message = (
+            "Humidifier demand or output evidence is incomplete or degraded. "
+            "Observed state remains Home Assistant evidence only."
         )
     elif humidifier_reconciliation.get("status") == "reported":
         humidifier_message = (
@@ -1743,15 +1750,14 @@ def _build_v205_release_check_entry_report(
 
 def _release_check_manifest_status(manifest_version: Optional[str]) -> Tuple[str, str]:
     version = manifest_version or "unknown"
-    if manifest_version and _RELEASE_CHECK_MANIFEST_VERSION_RE.fullmatch(manifest_version):
-        return (
-            "pass",
-            f"Manifest version {version} matches the release-check contract for the v2.0.5-v2.0.12 and v2.1.0-v2.1.2 lines, plus v2.1.3-beta.1, v2.1.3-rc.1, v2.1.3, v2.2.0-beta.1, v2.2.0-beta.2, v2.2.0-beta.3, v2.2.0-beta.4, v2.2.0-beta.5, v2.2.0-beta.6, v2.2.0-rc.1, v2.2.0, v2.3.0-beta.1, v2.3.0-beta.2, v2.3.0-beta.3, v2.3.0-beta.4, v2.3.0-beta.5, v2.3.0-beta.6, v2.3.0-beta.7, v2.3.0-beta.8, v2.3.0-beta.9, v2.3.0-beta.10, v2.3.0-beta.11, v2.3.0-beta.12, v2.3.0-beta.13, v2.3.0-beta.14, v2.3.0-beta.15, v2.3.0-beta.16, v2.3.0-beta.17, v2.3.0-beta.18, v2.3.0-beta.19, v2.3.0-beta.20, v2.3.0-beta.21, v2.3.0-beta.22, v2.3.0-beta.23, v2.3.0-rc.1, v2.3.0-rc.2 and v2.3.0.",
-        )
-    return (
-        "fail",
-        f"Manifest version {version} is outside the accepted range. Expected v2.0.5, a v2.0.6-v2.0.12 beta/rc/stable version, v2.1.0-v2.1.2 beta/rc/stable, v2.1.3-beta.1, v2.1.3-rc.1, v2.1.3, v2.2.0-beta.1, v2.2.0-beta.2, v2.2.0-beta.3, v2.2.0-beta.4, v2.2.0-beta.5, v2.2.0-beta.6, v2.2.0-rc.1, v2.2.0, v2.3.0-beta.1, v2.3.0-beta.2, v2.3.0-beta.3, v2.3.0-beta.4, v2.3.0-beta.5, v2.3.0-beta.6, v2.3.0-beta.7, v2.3.0-beta.8, v2.3.0-beta.9, v2.3.0-beta.10, v2.3.0-beta.11, v2.3.0-beta.12, v2.3.0-beta.13, v2.3.0-beta.14, v2.3.0-beta.15, v2.3.0-beta.16, v2.3.0-beta.17, v2.3.0-beta.18, v2.3.0-beta.19, v2.3.0-beta.20, v2.3.0-beta.21, v2.3.0-beta.22, v2.3.0-beta.23, v2.3.0-rc.1, v2.3.0-rc.2 or v2.3.0.",
+    accepted = (
+        "v2.0.5, v2.0.6-v2.0.12 and v2.1.0-v2.1.2 (beta/rc/stable), "
+        "v2.1.3 (beta.1, rc.1, stable), v2.2.0 (beta.1–6, rc.1, stable), "
+        "v2.3.0 (beta.1–23, rc.1–2, stable) and v2.3.1-beta.1"
     )
+    if manifest_version and _RELEASE_CHECK_MANIFEST_VERSION_RE.fullmatch(manifest_version):
+        return "pass", f"Manifest version {version} matches the release-check contract for {accepted}."
+    return "fail", f"Manifest version {version} is outside the accepted range. Expected {accepted}."
 
 
 def _local_snapshot_release_check(
@@ -2089,6 +2095,9 @@ def _unavailable_configured_entities(hass: HomeAssistant, config: dict, entity_m
             continue
         if str(state.state).lower() in {"unknown", "unavailable"}:
             missing.append({"entity_id": entity_id, "status": str(state.state).lower()})
+        elif (entity_id.startswith(("fan.", "switch.", "humidifier.", "light."))
+              and observation_basis(state) in {"restored", "assumed"}):
+            missing.append({"entity_id": entity_id, "status": "unknown"})
     return missing
 
 

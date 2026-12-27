@@ -6,6 +6,19 @@ All notable changes to Humidity Intelligence will be documented in this file.
 
 This project follows a practical changelog format for Home Assistant and HACS users. Add new entries under a fresh `Unreleased` section before publishing a future release.
 
+## Unreleased
+
+### v2.3.1-beta.1 — Talking with HI
+
+- Let compatible Assist and MCP clients request the evidence behind an answer using the existing read-only tools. Older calls remain available.
+- Separate an HI check-in from dashboard help. Follow a change of topic in signed-in Assist and recheck the current result when someone asks for more detail.
+- Identify the reading that prevents an airing comparison when HI can verify it. Keep independently qualified room advice scoped to the shared room, with precautions and coverage limits.
+- Answer HI alert questions from the last completed decision. Missing alert evidence stays unknown.
+- Filter interleaved retries in the optional Zigbee2MQTT listener. Update the [separate listener](docs/ventilation-guidance.md#optional-verified-reports-for-zigbee2mqtt) to use this fix.
+- Recheck returning ventilation outputs during CO protection. Bound repeated ordinary requests and reconcile shared AQ outputs when a provider returns or a run window ends.
+- Separate assumed and restored states from reported operation. An assumed-only humidifier cannot confirm Off for a new turn-on request.
+- The release check and controller package builder recognise this beta. Refresh mappings and replace Mobile and Tablet cards with revision 75. [Compatibility and rollback](docs/releases/v2.3.1-beta.1.md)
+
 ## v2.3.0 — Stable (2026-12-20)
 
 [Release and downloads](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.3.0) · [Join the HI MCP discussion](https://github.com/senyo888/humidity-intelligence/discussions/181)

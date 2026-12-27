@@ -1,5 +1,11 @@
 # Rendered UI revision
 
+**v2.3.1-beta.1 (unpublished).** Mobile and Tablet advance from revision 74
+to 75. Native Outputs identifies assumed and restored values. Refresh
+the mappings and replace complete saved layouts through revision 74.
+Stamp schema 1, generator contract 1 and the standalone card are unchanged.
+[Upgrade and rollback](releases/v2.3.1-beta.1.md).
+
 **v2.3.0 (Stable).** Mobile and Tablet advance from RC.2 revision 71 to revision 74.
 The cards retain verified CO emphasis, reflect the selected AQ response and
 place score warnings once above the details. The generator rechecks alert

@@ -75,6 +75,17 @@ for (const {path, ids, render} of labels) {
     assert.ok(rendered.includes('Fan &amp; Filter: 0%'));
     assert.ok(rendered.endsWith(' • CO EMERGENCY • FAN ISO • HUM ISO'));
   });
+  test(path + ': saved and optimistic values never present a current fan speed or switch state', () => {
+    for (const [marker, label] of [['restored', 'RESTORED'], ['assumed_state', 'ASSUMED']]) {
+      for (const state of ['on', 'off']) {
+        const result = output(state, {[marker]: true, percentage: 100, preset_mode: 'boost'});
+        assert.ok(result.includes(`Ventilation: UNKNOWN (${label})`));
+        assert.doesNotMatch(result, /100%|BOOST|Ventilation: (ON|OFF)/);
+      }
+      assert.ok(output('unavailable', {[marker]: true}).includes('Ventilation: UNAVAILABLE'));
+      assert.ok(output('on', {[marker]: false, percentage: 33}).includes('Ventilation: 33%'));
+    }
+  });
   test(path + ': CO follows either the published emergency or a verified switch', () => {
     const mode = {state: 'normal'};
     const states = {'sensor.air_control_mode': mode, 'input_boolean.air_co_emergency_active': {state: 'on'}};

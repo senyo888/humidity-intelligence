@@ -25,6 +25,7 @@ MAX_BYTES = 16 * 1024 * 1024
 MAX_FILES = 2000
 REQUIRED = {"manifest.json", "__init__.py", "config_flow.py", "services.yaml",
             "strings.json", "translations/en.json", "brand/icon.png", "brand/logo.png"}
+EVIDENCE_REQUEST = "helpers/evidence_request.py"
 VERSION = re.compile(r"(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-(?:beta|rc)\.[1-9]\d*)?")
 
 
@@ -80,6 +81,10 @@ def source(repository: Path, ref: str) -> tuple[str, str, dict[str, bytes]]:
     version = manifest.get("version", "")
     if manifest.get("domain") != "humidity_intelligence" or not isinstance(version, str) or not VERSION.fullmatch(version):
         raise PackageError("Invalid integration domain or version")
+    # Assist, MCP and dashboard help import this module starting with 2.3.1-beta.1.
+    release = tuple(map(int, version.partition("-")[0].split(".")))
+    if release >= (2, 3, 1) and not files.get(EVIDENCE_REQUEST, b"").strip():
+        raise PackageError(f"Missing or empty required component file: {EVIDENCE_REQUEST}")
     return commit, version, files
 
 

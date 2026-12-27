@@ -225,6 +225,27 @@ def brief_decision(reply):
     return lead + ".", " ".join(notices)
 
 
+def air_quality_answer(reply, *, detail):
+    """Explain the last checked cause. An aggregate index cannot identify a pollutant."""
+    facts = getattr(reply, "facts", {})
+    panel = facts.get("panel", {})
+    if (reply.status != "answered" or facts.get("family") != "air_quality"
+            or panel.get("air_quality") != "selected" or reply.reason != "trigger_active"):
+        return reply
+    triggers = panel["triggers"]
+    text = reply.answer
+    if (brief := brief_decision(reply)) and not brief[1]:
+        lead = brief[0]
+        if detail and triggers:
+            cause = _join_names([_CAUSES[k] for k in triggers])
+            lead = f"{cause[0].upper()}{cause[1:]}. That’s why HI selected ventilation."
+        text = f"{lead} This decision can’t confirm whether a fan ran or who started it."
+    if triggers == ["iaq_bad"]:
+        notice = "The index alone doesn’t identify a particular pollutant."
+        return replace(reply, answer=f"{text} {notice}", facts={**facts, "notice": notice})
+    return replace(reply, answer=text)
+
+
 def _zone_summary(panel):
     checks = panel["zone_checks"]
     if "selected" in checks:
@@ -429,7 +450,7 @@ def _held_panel(reply, subject):
     return replace(reply, answer=text, facts=facts)
 
 
-def panel_answer(reply, subject):
+def panel_answer(reply, subject, *, brief=False):
     """Distinguish the selected lane from demands that were never evaluated."""
     facts = getattr(reply, "facts", {})
     panel = facts.get("panel")
@@ -478,7 +499,8 @@ def panel_answer(reply, subject):
         elif panel["moisture_alerts"] is None and not facts["manual_alert"]:
             lead = "HI did not verify every moisture alert in that decision."
     if ordinary and subject in {"ready", "panel", "alerts", "zone1", "zone2", "zones", "aq"}:
-        return replace(reply, answer=(lead + " HI was ready and monitoring conditions at its last check.").strip(),
+        text = lead if brief and lead else (lead + " HI was ready and monitoring conditions at its last check.").strip()
+        return replace(reply, answer=text,
                        facts={**facts, "focus": subject} if panel["moisture_alerts"] == [] else facts)
     if not lead:
         return reply

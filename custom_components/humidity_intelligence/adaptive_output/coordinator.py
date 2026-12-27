@@ -16,7 +16,7 @@ from .discovery import MAX_REGISTRY, identity, validate_retired
 from .meanings import validate_library
 
 _LOGGER = logging.getLogger(__name__)
-STATE_ATTRIBUTES = ('device_class', 'percentage', 'action', 'preset_mode')
+STATE_ATTRIBUTES = ('device_class', 'percentage', 'action', 'preset_mode', 'restored', 'assumed_state')
 
 
 def registry_row(entry):

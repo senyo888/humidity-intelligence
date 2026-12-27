@@ -105,6 +105,1113 @@ class AssistFixture(home.HouseholdFixture):
 
 
 class Assist(AssistFixture):
+    async def test_short_updates_advice_score_and_alerts_switch_without_a_card_selection(self):
+        self.publish_house([(21, 61)], (19, 40), age=701)
+        self.score([40, 45, 43])
+        turns = (
+            ("How hi", home.CONTROL, "overview", "monitoring"),
+            ("Any advice from hi", home.CONTROL, "overview", "monitoring"),
+            ("Any window advice from humidity intelligence", home.TOPIC, "windows", "alignment"),
+            ("What’s hi stability score", home.MOVEMENT, "stability", "movement"),
+            ("And window advice", home.TOPIC, "windows", "alignment"),
+            ("Is there any alerts on humidity intelligence", home.CONTROL, "alerts", "monitoring"),
+        )
+        with patch.object(type(self.hass.services), "async_call", new_callable=AsyncMock) as writes:
+            for agent, structured in ((self.first, False), (self.second, True)):
+                cid = None
+                for text, tool, topic, reason in turns:
+                    async with self.turn(agent, text, conversation_id=cid) as chat:
+                        cid = chat.conversation_id
+                        fields = {"topic": topic, "scope": "house"} if structured else {}
+                        data = (await self.call(tool, instance=chat.llm_api, **fields)).data
+                    self.assertEqual(data["reason"], reason, (text, data))
+                    if topic == "stability":
+                        self.assertEqual(data["facts"]["display_score"], 43)
+                    if topic == "alerts":
+                        self.assertIsNone(data["facts"]["panel"]["moisture_alerts"])
+                        self.assertIn("did not verify", data["answer"])
+                        self.assertEqual(data["delivery"], "preserve")
+                for text in ("Hi!", "Hello there", "Hi, how are you?"):
+                    data = await self.question(agent, home.CONTROL, text, conversation_id=cid)
+                    self.assertNotIn("facts", data)
+            for text, tool, topic, reason in turns:
+                raw = (await self.call(tool, topic=topic)).data
+                self.assertEqual(raw["reason"], reason)
+                self.assertNotIn("display_score", str(raw))
+                self.assertEqual(self.host.ask(self.shared, question=text).reason, reason)
+                legacy = (await self.call(home.DASHBOARD, question=text)).data
+                self.assertNotEqual(legacy.get("basis"), "card_definition")
+            writes.assert_not_awaited()
+
+    async def test_alert_topic_and_complete_questions_use_current_recorded_alerts(self):
+        self.runtime["completed_control"].update(observed_alerts=())
+        for text, topic in (("Any alerts from H.I.?", "alerts"), ("Are there any active HI alerts?", "control"),
+                            ("Does HI have any alerts?", "alerts"), ("Is HI showing any alerts?", "alerts"),
+                            ("Any alerts I should know about?", "alerts"), ("Any warnings from HI?", "overview"),
+                            ("Has Humidity Intelligence flagged anything?", "alerts"),
+                            ("Is there an alert on Humidity Intelligence?", "alerts")):
+            async with self.turn(self.second, text) as chat:
+                response = (await self.call(home.CONTROL, instance=chat.llm_api, topic=topic)).data
+                self.assertEqual(response["facts"]["focus"], "alerts", text)
+                self.assertIn("no moisture alert", response["answer"])
+        self.runtime["completed_control"].update(observed_alerts=("mould_risk",), visual_requested=True)
+        current = (await self.call(home.CONTROL, topic="alerts")).data
+        self.assertIn("mould risk", current["answer"])
+        self.assertIn("Delivery is unconfirmed", current["answer"])
+        self.hass.states.async_set(self.pins["co"], "on")
+        self.assertNotIn("evidence", (await self.call(home.CONTROL, topic="alerts")).data)
+        for text in ("How H.I.?", "I’ve only got five minutes. How is HI doing?",
+                     "I only have five minutes. Any advice from HI?"):
+            self.hass.states.async_set(self.pins["co"], "off")
+            self.assertIn("facts", await self.question(self.first, home.CONTROL, text), text)
+        for text in ("HI update for the last five minutes", "I have five minutes. How was HI yesterday?"):
+            self.assertEqual((await self.question(self.first, home.CONTROL, text))["reason"], "interval")
+
+    def timed_rooms(self, **options):
+        row = self.publish_house([(21, 63), (21, 61)], (19, 40), **options)
+        for item, label in zip(row["rooms"], ("Kitchen", "Study"), strict=True):
+            item["display_name"] = label
+            item["reason"] = item["airing_note"] = "Private text. Open every window."
+        self.place(row)
+        return row
+
+    async def test_air_quality_update_and_trigger_reread_the_decision(self):
+        def publish(trigger):
+            home.Household.decide(self, "air_quality", "air_quality", "trigger_active", "active", [
+                ("why", "ventilation", f"air_quality.{trigger}", "observed")])
+            self.runtime["completed_control"].update(observed_alerts=(), evaluated_aq=True)
+
+        for agent, typed in ((self.first, True), (self.second, False)):
+            publish("iaq_bad")
+            cid = None
+
+            async def ask(text, topic="control", scope="house", purpose="current"):
+                nonlocal cid
+                async with self.turn(agent, text, conversation_id=cid) as chat:
+                    cid = chat.conversation_id
+                    fields = dict(topic=topic, scope=scope, purpose=purpose) if typed else {}
+                    return (await self.call(home.CONTROL, instance=chat.llm_api, **fields)).data
+
+            initial = await ask("How’s HI today?", "overview")
+            self.assertEqual(initial["reason"], "trigger_active")
+            for text, args in (
+                ("Which indoor air quality is of concern?", ("previous", "previous", "detail")),
+                ("Give me an air quality update from Humidity Intelligence", ()),
+                ("How’s the indoor air quality?", ()),
+                ("What is the latest on the indoor air quality?", ()),
+            ):
+                info = await ask(text, *args)
+                self.assertEqual(info["facts"]["panel"]["triggers"], ["iaq_bad"])
+                self.assertIn("air quality index", info["answer"])
+                self.assertIn("pollutant", info["required"])
+                self.assertEqual(info["facts"]["operation"], "unconfirmed")
+                self.assertNotIn("Private", str(info))
+            publish("pm25_high")
+            cause = await ask("Which pollutant triggered that?", "previous", "previous", "detail")
+            self.assertIn("fine particles", cause["answer"].lower())
+            self.assertNotIn("index", cause["answer"])
+            self.hass.states.async_set(self.pins["co"], "on")
+            self.assertNotIn("fine particles", str(await ask("Any air quality concerns?")).lower())
+            self.hass.states.async_set(self.pins["co"], "off")
+
+    async def test_reason_field_switches_from_air_quality_to_the_current_decision(self):
+        question = "Explain what the Reason field currently says in Humidity Intelligence"
+        writer = AsyncMock()
+        for agent, topic in ((self.first, "control"), (self.second, "overview"), (self.first, None)):
+            home.Household.decide(self, "alert", "alert", "humidity_danger", "critical", [
+                ("why", "system", "control.test", "selected"),
+                ("action", "ventilation", "response.failed", "failed")])
+            self.runtime["completed_control"].update(observed_alerts=("humidity_danger",), evaluated_aq=False)
+            async with self.turn(agent, "Give me an air quality update from HI") as chat:
+                cid = chat.conversation_id
+                update = await self.call(home.CONTROL, instance=chat.llm_api, topic="control")
+                self.assertIn("air quality", update.data["answer"])
+            async with self.turn(agent, question, conversation_id=cid) as chat:
+                fields = dict(topic=topic, scope="house", purpose="reason") if topic else {}
+                result = await self.call(home.CONTROL, instance=chat.llm_api, **fields)
+                data = result.data
+                self.assertEqual(data["delivery"], "preserve")
+                self.assertNotIn("facts", data)
+                self.assertNotIn("humidity_danger", str(data))
+                self.assertNotIn("Private", str(data))
+                self.assertNotIn("air quality", data["answer"])
+                for meaning in ("humidity", "threshold", "failed", "cannot confirm"):
+                    self.assertIn(meaning, data["answer"])
+                self.assertEqual(await assist.async_render_answer(result, writer), data["answer"])
+            async with self.turn(agent, "What needs to change?", conversation_id=cid) as chat:
+                fields = dict(topic="previous", scope="previous", purpose="detail") if topic else {}
+                next_check = (await self.call(home.CONTROL, instance=chat.llm_api, **fields)).data
+                self.assertEqual(next_check["facts"]["focus"], "conditions")
+                self.assertIn("another reason", next_check["answer"])
+                self.assertIn("failed", next_check["answer"])
+                self.assertEqual(next_check["delivery"], "preserve")
+            home.Household.decide(self, "co_emergency", "co_emergency", "clearance_unavailable", "critical",
+                                  [("why", "system", "control.test", "selected")])
+            for text in ("Please explain", "What does the Reason strip say now?"):
+                warning = await self.question(agent, home.CONTROL, text, conversation_id=cid)
+                self.assertEqual(warning["reason"], "clearance_unavailable")
+                self.assertIn("Follow the CO alert", warning["answer"])
+                self.assertNotIn("threshold", warning["answer"])
+        writer.assert_not_awaited()
+
+    async def test_reason_field_keeps_scope_display_help_and_permissions(self):
+        question = "What does the Reason field say now?"
+        meaning = await self.question(self.first, home.DASHBOARD, "What does the Reason field mean?")
+        self.assertEqual(meaning["facts"]["subject"], "reason")
+        for text in ("What does the Reason field in HI say?", "Can you read HI’s current Reason strip?"):
+            current = await self.question(self.first, home.CONTROL, text)
+            self.assertEqual(current["status"], "answered", text)
+            self.assertNotIn("facts", current)
+        async with self.turn(self.first, question) as chat:
+            protected = self.entities["air_control_reason"]
+            with patch.object(type(self.reader.permissions), "check_entity", lambda p, eid, policy: eid != protected):
+                denied = await self.call(home.CONTROL, instance=chat.llm_api, topic="control", purpose="detail")
+                self.assertEqual(denied.data["status"], "denied")
+                self.assertNotIn("facts", denied.data)
+        with patch.object(assist.Publications, "read") as read:
+            for text in ("What does Library Reason strip say?", question[:-1] + " in the study",
+                         question[:-1] + " for the library", question[:-1] + " at work",
+                         question[:-1] + " from another service", question[:-1] + " yesterday",
+                         question[:-1] + " and switch on the fan"):
+                async with self.turn(self.second, text) as chat:
+                    for fields in ({}, {"topic": "control", "scope": "house"}):
+                        reply = await self.call(home.CONTROL, instance=chat.llm_api, **fields)
+                        self.assertIn(reply.data["reason"], {"clarify", "interval"}, text)
+            read.assert_not_called()
+
+    async def test_moisture_alert_preserves_window_intent_without_a_recommendation(self):
+        self.timed_rooms(gate="alert", ages={"1t": None})
+        await self.room_options("assist_room_names")
+        with patch.object(type(self.hass.services), "async_call", new_callable=AsyncMock) as writes:
+            for agent, explicit in ((self.first, True), (self.second, False)):
+                cid = None
+                self.timed_rooms(gate="alert", ages={"1t": None})
+                for text, scope, intent in (
+                    ("Should I open a window to improve humidity?", "house", "opening"),
+                    ("Should I close a window to improve humidity?", "house", "closing"),
+                    ("Would opening the Study window help with humidity?", "room", "opening"),
+                    ("Should I close it?", "previous", "closing"),
+                ):
+                    async with self.turn(agent, text, conversation_id=cid) as chat:
+                        cid = chat.conversation_id
+                        fields = dict(topic="windows", scope=scope, purpose="current") if explicit else {}
+                        result = (await self.call(home.TOPIC, instance=chat.llm_api, **fields)).data
+                    self.assertEqual(result["reason"], "moisture_alert", text)
+                    self.assertEqual(result["delivery"], "preserve")
+                    self.assertNotIn("facts", result)
+                    self.assertIn("incomplete", result["answer"])
+                    self.assertIn("on hold", result["answer"])
+                    self.assertIn(intent, result["answer"], text)
+                    self.assertNotIn("closing" if intent == "opening" else "opening", result["answer"])
+                self.timed_rooms(gate="co")
+                co = await self.question(agent, home.TOPIC, "Should I close a window?", conversation_id=cid)
+                self.assertEqual(co["reason"], "co")
+                self.assertNotIn("closing", co["answer"])
+            writes.assert_not_awaited()
+
+    async def test_ventilation_source_and_humidity_goal_keep_the_room_and_the_house_gap(self):
+        def publish(**opts):
+            # Keep the cold gap beyond both hold thresholds. An open contact
+            # may otherwise change the evaluator's advice, independently of Assist.
+            attrs = self.publish_house([(19, 63), (22, 65), (21, 48)], (9, 35), **opts)
+            for row, name in zip(attrs["rooms"], ("Study", "Hall", "Loft"), strict=True):
+                row["display_name"] = name
+            self.place(attrs)
+            return attrs
+
+        publish()
+        await self.room_options("assist_room_names")
+        for agent, typed in ((self.first, True), (self.second, False)):
+            cid = None
+
+            async def ask(text, scope="house", topic="windows"):
+                nonlocal cid
+                async with self.turn(agent, text, conversation_id=cid) as chat:
+                    cid = chat.conversation_id
+                    fields = dict(topic=topic, scope=scope, purpose="current") if typed else {}
+                    return (await self.call(home.TOPIC, instance=chat.llm_api, **fields)).data
+
+            with patch.object(type(self.hass.services), "async_call", new_callable=AsyncMock) as writes:
+                for gap in (False, True):
+                    opts = {"ages": {"2t": None}} if gap else {}
+                    publish(**opts)
+                    house = await ask("What’s the current ventilation advice in humidity intelligence?")
+                    self.assertEqual(house["reason"], "metadata" if gap else "mixed")
+                    airing = await ask("Should I open a window to improve humidity?")
+                    self.assertIn("Hall", airing["answer"])
+                    self.assertNotIn("Study", airing["answer"])
+                    self.assertIn("rain", airing["answer"])
+                    closed = await ask("Should I close a window to improve humidity?")
+                    self.assertIn("Study", closed["answer"])
+                    self.assertIn("cold", closed["answer"])
+                    self.assertNotIn("Hall", closed["answer"])
+                    self.assertEqual(closed["delivery"], "preserve")
+                    if gap:
+                        for answer in (airing, closed):
+                            self.assertIn("Loft", answer["answer"])
+                            self.assertEqual(answer["reason"], "metadata")
+                    attrs = publish(opened=True, **opts)
+                    self.assertEqual(attrs["rooms"][0]["window_action"], "consider_closing")
+                    self.assertEqual(await ask("Would closing a window help with relative humidity?"), closed)
+                    self.assertNotIn("Private", str(closed))
+                named = await ask("Would opening the Study window help with humidity?", "room")
+                self.assertEqual(named["facts"]["room"], "Study")
+                follow = await ask("Should I close it?", "previous", "previous")
+                self.assertIn("Study", follow["answer"])
+                self.assertNotIn("Hall", str(follow))
+                self.assertIn("incomplete", follow["answer"])
+                publish(gate="co")
+                priority = await ask("Would closing the study window improve humidity?", "room")
+                self.assertEqual(priority["reason"], "co")
+                self.assertNotIn("Study", str(priority))
+                writes.assert_not_awaited()
+
+    async def test_air_questions_reject_unknown_places_commands_and_conflicting_proposals(self):
+        self.timed_rooms()
+        await self.room_options("assist_room_names")
+        reader = self.runtime["assist_api"].publications
+        with patch.object(reader, "read", wraps=reader.read) as check:
+            for text, tool, topic in (
+                ("Give me an air quality update for the library", home.CONTROL, "control"),
+                ("How’s the air quality at work?", home.CONTROL, "control"),
+                ("Give me an air quality update from an outside provider", home.CONTROL, "control"),
+                ("Can I have a Library air quality report?", home.CONTROL, "control"),
+                ("Which pollutant in the study triggered that?", home.CONTROL, "control"),
+                ("What’s the outdoor air quality update?", home.CONTROL, "control"),
+                ("Should I close a window in the library to improve humidity?", home.TOPIC, "windows"),
+                ("Would opening the study window improve humidity upstairs?", home.TOPIC, "windows"),
+                ("Open a window to improve humidity", home.TOPIC, "windows"),
+                ("Could you close the windows to improve humidity?", home.TOPIC, "windows"),
+                ("Should I close the study window?", home.TOPIC, "windows"),
+                ("Should I close a window to improve humidity tomorrow?", home.TOPIC, "windows"),
+                ("What is the ventilation advice in HI for the loft?", home.TOPIC, "windows"),
+                ("Should I open a window to improve humidity?", home.DASHBOARD, "humidity"),
+            ):
+                async with self.turn(self.first, text) as chat:
+                    data = (await self.call(tool, instance=chat.llm_api, topic=topic, scope="house")).data
+                    self.assertNotIn("facts", data, (text, data))
+                    self.assertNotEqual(data["status"], "answered", (text, data))
+                    check.assert_not_called()
+            for text in ("Hi, open a window to improve humidity", "Hey Bella, shut the study window",
+                         "Would you mind opening the window to improve humidity?",
+                         "Can you help by closing a window to improve humidity?"):
+                for fields in ({}, {"topic": "windows", "scope": "house"}):
+                    async with self.turn(self.first, text) as chat:
+                        result = (await self.call(home.TOPIC, instance=chat.llm_api, **fields)).data
+                        self.assertEqual(result["reason"], "refused")
+            check.assert_not_called()
+
+    async def test_window_command_by_reference_cannot_trigger_a_fresh_read(self):
+        self.timed_rooms()
+        await self.room_options("assist_room_names")
+        reader = self.runtime["assist_api"].publications
+        for fields in ({}, {"topic": "previous", "scope": "previous"}):
+            async with self.turn(self.first, "Should I open the study window?") as chat:
+                result = await self.call(home.TOPIC, instance=chat.llm_api)
+                self.assertEqual(result.data["facts"]["room"], "Study")
+                cid = chat.conversation_id
+            async with self.turn(self.first, "Would you mind closing it?", conversation_id=cid) as chat:
+                with patch.object(reader, "read", wraps=reader.read) as read:
+                    result = await self.call(home.TOPIC, instance=chat.llm_api, **fields)
+                    self.assertEqual(result.data["reason"], "refused")
+                    read.assert_not_called()
+
+    async def test_no_qualified_windows_keeps_the_intent_and_the_outdoor_gap(self):
+        self.timed_rooms()
+        await self.room_options("assist_room_names")
+        with patch.object(type(self.hass.services), "async_call", new_callable=AsyncMock) as writes:
+            for agent, typed in ((self.first, True), (self.second, False)):
+                cid = None
+
+                async def ask(text, *, follow=False):
+                    nonlocal cid
+                    async with self.turn(agent, text, conversation_id=cid) as chat:
+                        cid = chat.conversation_id
+                        fields = (dict(topic="previous", scope="previous", purpose="reason") if follow
+                                  else dict(topic="windows", scope="house", purpose="current"))
+                        return (await self.call(home.TOPIC, instance=chat.llm_api, **(fields if typed else {}))).data
+
+                for contact in (False, True):
+                    data = self.timed_rooms(ages={"ot": None, "oh": None}, opened=contact)
+                    self.assertEqual(data["qualified_rooms"], 0)
+                    house = await ask("What’s the current ventilation advice in Humidity Intelligence?")
+                    opening = await ask("Should I open a window to improve humidity?")
+                    closing = await ask("Should I close a window to improve humidity?")
+                    step = await ask("What needs to change?", follow=True)
+                    for result in (house, opening, closing, step):
+                        self.assertEqual((result["status"], result["reason"], result["delivery"]),
+                                         ("unavailable", "metadata", "preserve"))
+                        self.assertIn("timing of the outdoor temperature and humidity", result["answer"])
+                        self.assertNotIn("facts", result)
+                        self.assertNotIn("Private", str(result))
+                        self.assertNotIn("Study", str(result))
+                        self.assertNotIn("rain", result["answer"])
+                    self.assertIn("airing", house["answer"])
+                    self.assertIn("opening", opening["answer"])
+                    self.assertNotIn("closing", opening["answer"])
+                    self.assertIn("closing", closing["answer"])
+                    self.assertNotIn("opening", closing["answer"])
+                    self.assertIn("four readings", step["answer"])
+                    if contact:
+                        self.assertEqual((opening, closing), without_contact)
+                    else:
+                        without_contact = (opening, closing)
+                self.timed_rooms(gate="co")
+                self.assertEqual((await ask("What needs to change?", follow=True))["reason"], "co")
+            writes.assert_not_awaited()
+
+    async def test_named_window_intent_depends_only_on_the_requested_comparison(self):
+        self.timed_rooms()
+        await self.room_options("assist_room_names")
+        for agent, purpose in ((self.first, "current"), (self.first, "reason"),
+                               (self.first, "detail"), (self.second, None)):
+            for ages in ({"ot": None, "oh": None}, {"1t": None}, {"1t": None, "0t": None}):
+                self.timed_rooms(ages=ages)
+                cid = None
+                for text, scope, intent in (
+                    ("Would opening the Study window help with humidity?", "room", "opening"),
+                    ("Should I close it?", "previous", "closing"),
+                ):
+                    async with self.turn(agent, text, conversation_id=cid) as chat:
+                        cid = chat.conversation_id
+                        fields = dict(topic="windows", scope=scope, purpose=purpose) if purpose else {}
+                        data = (await self.call(home.TOPIC, instance=chat.llm_api, **fields)).data
+                    self.assertEqual((data["status"], data["reason"], data["delivery"]),
+                                     ("unavailable", "metadata", "preserve"))
+                    self.assertIn("Study", data["answer"])
+                    self.assertIn(intent, data["answer"], purpose)
+                    self.assertNotIn("facts", data)
+                    self.assertNotIn("Kitchen", str(data))
+                    self.assertNotIn("rain", data["answer"])
+
+    async def test_window_shortlist_can_explain_the_gap_without_selecting_a_room(self):
+        self.timed_rooms()
+        await self.room_options("assist_room_names")
+        for verb in ("open", "close"):
+            for fields in ({}, {"topic": "previous", "scope": "previous"}):
+                self.timed_rooms(ages={"1h": 750, "1t": 755})
+                async with self.turn(self.first, f"Should I {verb} a window to improve humidity?") as chat:
+                    start = (await self.call(home.TOPIC, instance=chat.llm_api)).data
+                    self.assertEqual(start["reason"], "alignment")
+                    cid = chat.conversation_id
+                for text in ("What needs to change?", "Please explain"):
+                    async with self.turn(self.first, text, conversation_id=cid) as chat:
+                        answer = (await self.call(home.TOPIC, instance=chat.llm_api, **fields)).data
+                        self.assertEqual(answer["reason"], "alignment")
+                        self.assertIn("10 minutes", answer["answer"])
+                        self.assertNotIn("facts", answer)
+                self.timed_rooms()
+                async with self.turn(self.first, "Please explain", conversation_id=cid) as chat:
+                    fresh = (await self.call(home.TOPIC, instance=chat.llm_api, **fields)).data
+                    self.assertEqual(fresh["status"], "answered", fresh)
+                    self.assertEqual("rain" in fresh["answer"], verb == "open")
+                    self.assertEqual("closing" in fresh["answer"], verb == "close")
+
+    async def test_window_shortlists_never_offer_other_groups_or_old_permissions(self):
+        cid = await self.start_pair(self.first)
+        await self.question(self.first, home.TOPIC, "The one where airing could help", conversation_id=cid)
+        async with self.turn(self.first, "Should I close a window to improve humidity?", conversation_id=cid) as chat:
+            answer = (await self.call(home.TOPIC, instance=chat.llm_api, topic="windows", scope="house")).data
+            self.assertIn("cold", answer["answer"])
+            self.assertNotIn("rain", answer["answer"])
+            self.assertNotIn("facts", answer)
+        for gap in (False, True):
+            data = self.publish_house([(21, 63), (22, 66), (19, 63), (21, 48)], (12, 30),
+                                      ages={"3t": None} if gap else {})
+            for row, label in zip(data["rooms"], ("Studio", "Office", "Study", "Hall"), strict=True):
+                row["display_name"] = label
+            self.place(data)
+            await self.room_options("assist_room_names")
+            for initial, follow in (
+                ("Should I open a window to improve humidity?", "Should I close them?"),
+                ("Should I open a window to improve humidity?", "What about closing those windows?"),
+                ("Should I close a window to improve humidity?", "Which rooms?"),
+                ("Would closing a window help with humidity?", "What about opening them?"),
+            ):
+                for fields in ({}, {"topic": "previous", "scope": "previous"}):
+                    async with self.turn(self.first, initial) as chat:
+                        cid = chat.conversation_id
+                        answer = (await self.call(home.TOPIC, instance=chat.llm_api, topic="windows",
+                                                  scope="house")).data
+                        self.assertIn("Studio" if "open" in initial else "Study", answer["answer"])
+                    async with self.turn(self.first, follow, conversation_id=cid) as chat:
+                        answer = (await self.call(home.TOPIC, instance=chat.llm_api, **fields)).data
+                        self.assertEqual(answer["reason"], "clarify", answer)
+                        self.assertNotIn("facts", answer)
+        async with self.turn(self.first, "Would closing the Study window improve humidity?") as chat:
+            result = (await self.call(home.TOPIC, instance=chat.llm_api, topic="windows", scope="room")).data
+            self.assertIn("Study", result["answer"])
+            cid = chat.conversation_id
+        await self.auth.async_update_user(self.reader, group_ids=[])
+        async with self.turn(self.first, "What about opening it?", conversation_id=cid) as chat:
+            denied = await self.call(home.TOPIC, instance=chat.llm_api, topic="previous", scope="previous")
+            self.assertEqual(denied.data, vars_reply(home.DENIED))
+
+    async def test_empty_benefit_list_after_recovery_does_not_offer_unrelated_rooms(self):
+        self.timed_rooms()
+        await self.room_options("assist_room_names")
+        for fields in ({}, {"topic": "previous", "scope": "previous"}):
+            self.timed_rooms(ages={"1h": 750, "1t": 755})
+            async with self.turn(self.first, "Should I open any windows?") as chat:
+                start = await self.call(home.TOPIC, instance=chat.llm_api)
+                self.assertEqual(start.data["reason"], "alignment")
+                cid = chat.conversation_id
+            attrs = self.publish_house([(21, 48), (21, 49)], (21, 47))
+            for row, name in zip(attrs["rooms"], ("Kitchen", "Study"), strict=True):
+                row["display_name"] = name
+            self.place(attrs)
+            async with self.turn(self.first, "What needs to change?", conversation_id=cid) as chat:
+                fresh = (await self.call(home.TOPIC, instance=chat.llm_api, **fields)).data
+                self.assertEqual(fresh["reason"], "room_comparison")
+                self.assertNotIn("facts", fresh)
+            async with self.turn(self.first, "Which rooms?", conversation_id=cid) as chat:
+                answer = (await self.call(home.TOPIC, instance=chat.llm_api, **fields)).data
+                self.assertEqual(answer["reason"], "clarify")
+                self.assertNotIn("facts", answer)
+
+    async def test_any_windows_then_indoor_alternatives_without_repeating_the_product(self):
+        self.timed_rooms()
+        await self.room_options("assist_room_names")
+        # The indoor pair is aligned in both rooms. Only the second fails
+        # the four-way comparison. It can still supply an indoor estimate.
+        self.timed_rooms(ages={"1h": 720, "1t": 724})
+        for fields, tool in (({}, home.TOPIC), ({"topic": "previous", "scope": "previous"}, home.TOPIC),
+                             ({"topic": "humidity", "scope": "house"}, home.DASHBOARD),
+                             ({"topic": "temperature_effect", "scope": "house"}, home.TOPIC)):
+            cid = None
+
+            async def ask(text, name, args):
+                nonlocal cid
+                async with self.turn(self.second, text, conversation_id=cid) as chat:
+                    cid = chat.conversation_id
+                    return (await self.call(name, instance=chat.llm_api, **args)).data
+
+            with patch.object(type(self.hass.services), "async_call", new_callable=AsyncMock) as writes:
+                for text in ("Should I open any windows?", "Does HI advise opening any windows?"):
+                    window = await ask(text, home.TOPIC, {"topic": "windows", "scope": "house"} if fields else {})
+                    self.assertEqual(window["reason"], "alignment", window)
+                    self.assertEqual(window["delivery"], "preserve")
+                    self.assertIn("Study", window["answer"])
+                    self.assertIn("Kitchen", window["answer"])
+                    self.assertIn("rain", window["answer"])
+                    self.assertNotIn("Private", str(window))
+                options = await ask("Would warning or cooling any rooms improve relative humidity?", tool, fields)
+                self.assertEqual(options["reason"], "temperature_effect", options)
+                effects = options["facts"]["effects"]
+                self.assertEqual(options["facts"]["checked"], 2)
+                self.assertIn("Study", effects["warming_fit"]["rooms"])
+                self.assertIn("Kitchen", [name for group in effects.values() for name in group["rooms"]])
+                self.assertNotIn("window", options["answer"])
+                self.assertNotIn("Private", str(options))
+                writes.assert_not_called()
+
+    async def test_new_house_question_resets_a_single_match_or_filtered_window_list(self):
+        self.timed_rooms()
+        await self.room_options("assist_room_names")
+        for rh in (50, 60):
+            # One conditional room, then two. Neither answer narrows the
+            # scope of the next explicit household question.
+            data = self.publish_house([(21, rh), (21, 63)], (19, 40))
+            for row, name in zip(data["rooms"], ("Kitchen", "Study"), strict=True):
+                row["display_name"] = name
+            self.place(data)
+            cid = None
+            for text, fields in (
+                ("Should I open any windows?", {"topic": "windows", "scope": "house"}),
+                ("Does HI advise opening any windows?", {"topic": "windows", "scope": "house"}),
+                ("Would warning or cooling any rooms improve relative humidity?",
+                 {"topic": "previous", "scope": "previous"}),
+            ):
+                async with self.turn(self.first, text, conversation_id=cid) as chat:
+                    cid = chat.conversation_id
+                    reply = (await self.call(home.TOPIC, instance=chat.llm_api, **fields)).data
+                    self.assertEqual(reply["status"], "answered", reply)
+                    if fields["topic"] == "windows":
+                        self.assertIn("rain", reply["answer"])
+                    else:
+                        self.assertEqual(reply["facts"]["checked"], 2)
+                        self.assertEqual(reply["reason"], "temperature_effect")
+
+    async def test_temperature_followups_bind_only_the_room_and_recheck_current_evidence(self):
+        self.timed_rooms()
+        await self.room_options("assist_room_names")
+        cid = None
+
+        async def ask(text, **fields):
+            nonlocal cid
+            async with self.turn(self.first, text, conversation_id=cid) as chat:
+                cid = chat.conversation_id
+                return (await self.call(home.TOPIC, instance=chat.llm_api, **fields)).data
+
+        await ask("Should I open any windows in the Study?", topic="windows", scope="room")
+        first = await ask("Would warming it help?", topic="previous", scope="previous")
+        self.assertEqual(first["facts"]["room"], "Study")
+        self.assertEqual(first["delivery"], "explain")
+        self.assertEqual(first["answer"].count(first["required"]), 1)
+        self.assertNotIn("Kitchen", str(first))
+        self.timed_rooms(ages={"1h": 999})
+        stale = await ask("Please explain")
+        self.assertEqual(stale["reason"], "indoor_readings")
+        self.assertNotIn("facts", stale)
+        self.assertNotIn("Kitchen", str(stale))
+        group = await ask("Could heating or cooling any rooms bring RH closer to target?",
+                          topic="temperature_effect", scope="house")
+        self.assertTrue(group["facts"]["partial"])
+        self.assertEqual(group["facts"]["checked"], 1)
+        self.assertNotIn("Study", str(group))
+        self.timed_rooms()
+        both = await ask("Which rooms?", topic="previous")
+        self.assertEqual(both["facts"]["checked"], 2)
+        named = await ask("And the study?", topic="previous", scope="room")
+        self.assertEqual(named["facts"]["room"], "Study")
+        self.assertNotIn("Kitchen", str(named))
+        house = await ask("What about the whole house?", topic="previous", scope="house")
+        self.assertEqual(house["reason"], "temperature_effect")
+        self.assertEqual(house["facts"]["checked"], 2)
+        self.assertNotIn("window", house["answer"])
+        for text in ("Which rooms would benefit from heating or cooling?",
+                     "Would the house benefit from cooling for RH?"):
+            result = await ask(text, topic="temperature_effect", scope="house")
+            self.assertEqual(result["facts"]["checked"], 2, result)
+        named = await ask("Does it make sense to warm the study a little?", topic="temperature_effect", scope="room")
+        self.assertEqual(named["facts"]["room"], "Study")
+        await self.room_options("mcp_room_names")
+        hidden = await ask("Why?", topic="previous")
+        self.assertEqual(hidden["reason"], "room_unavailable")
+        self.assertNotIn("Study", str(hidden))
+        await self.auth.async_update_user(self.reader, group_ids=[])
+        self.assertEqual(await ask("Could warming the study help with humidity?"), vars_reply(home.DENIED))
+
+    async def test_temperature_projection_is_stateless_per_channel_and_uses_only_classified_options(self):
+        publication = self.publish_house([(20, 60), (23, 37), (20, 48), (24, 65), (21, 76)], (15, 55), age=990)
+        for row, name in zip(publication["rooms"], ("Study", "Office", "Studio", "Gym", "Attic"), strict=True):
+            row["display_name"] = name
+            row["options"] = {"warming": "Private text. Open every window."}
+            row["option_summary"] = "Private text."
+        self.place(publication)
+        await self.room_options("mcp_room_names")
+        client = await self.instance()
+
+        async def read(**fields):
+            return (await self.call(home.TOPIC, topic="temperature_effect", instance=client, **fields)).data
+
+        house = await read()
+        self.assertEqual(house["subject"], "temperature_effect")
+        self.assertEqual(house["delivery"], "preserve")
+        self.assertNotIn("Private", str(house))
+        groups = house["evidence"]["effects"]
+        for effect, label in (("warming_fit", "Study"), ("cooling_fit", "Office"), ("in_range", "Studio"),
+                              ("no_improvement", "Gym"), ("warming_closer", "Attic")):
+            self.assertEqual(groups[effect]["rooms"], [label], house)
+        office = await read(room="Office", purpose="reason")
+        self.assertEqual(list(office["evidence"]["effects"]), ["cooling_fit"])
+        self.assertNotIn("Study", str(office))
+        self.assertNotIn("evidence", await read(room="Garage"))
+        self.assertEqual((await read())["evidence"]["checked"], 5)
+        private = await self.question(self.first, home.TOPIC, "Would warmer or cooler air help the humidity?")
+        self.assertEqual(private["facts"]["checked"], 5)
+        self.assertNotIn("Study", str(private))
+        self.assertNotIn("Office", str(private))
+        self.assertNotIn("temperature_effect", str((await self.call(home.TOPIC)).data))
+        self.place(publication, time.time() - 1)
+        expired = await read(room="Study")
+        self.assertEqual(expired["status"], "stale")
+        self.assertNotIn("evidence", expired)
+
+    async def test_temperature_effects_preserve_crossings_and_unknown_combined_coverage(self):
+        data = self.publish_house([(10, 65), (35, 30), (21, 55)], (10, 81))
+        data["rooms"][2]["partial_indoor"] = True
+        self.place(data)
+        result = (await self.call(home.TOPIC, topic="temperature_effect")).data
+        self.assertEqual(result["delivery"], "preserve")
+        self.assertEqual(result["evidence"]["checked"], 2)
+        self.assertTrue(result["evidence"]["partial"])
+        self.assertEqual(set(result["evidence"]["effects"]), {"warming_crossing", "cooling_crossing"})
+        self.assertIn("below target", result["answer"])
+        self.assertIn("above target", result["answer"])
+        self.assertNotIn("Private", str(result))
+
+    async def test_temperature_estimates_never_bypass_holds_unknown_scopes_or_bad_publications(self):
+        self.timed_rooms()
+        await self.room_options("assist_room_names", "mcp_room_names")
+        reader = self.runtime["assist_api"].publications
+        with patch.object(reader, "read", wraps=reader.read) as read:
+            for text in ("Would warming Library help with humidity?", "Would cooling the Study East help?",
+                         "Would cooling the study or the office help?", "Could warming upstairs lower RH?",
+                         "Heat the Study", "Cool the Office", "Set the temperature and check humidity",
+                         "Would warming the study help tomorrow?", "Is there a humidity warning?",
+                         "What about that warning?", "What would warming it do to CO?"):
+                async with self.turn(self.first, text) as chat:
+                    reply = (await self.call(home.TOPIC, instance=chat.llm_api, topic="temperature_effect")).data
+                    self.assertNotIn("facts", reply, text)
+            read.assert_not_called()
+        for text in ("Could warming up Library improve humidity?", "Would making Library warmer help?",
+                     "Could warming help with Library humidity?", "Could Library benefit from warming?",
+                     "Would it help Library to be warmer?", "Could warming improve humidity at Library?",
+                     "Could warming improve humidity inside Library?", "Could warming up a Library help with humidity?",
+                     "Would warming here help humidity?", "Would warming any room eleven help with humidity?",
+                     "Any room 2 need heating?", "Can you turn up the heat in the study?",
+                     "Make the Study cooler", "Increase the temperature in the Study",
+                     "Reduce the temperature in the Study", "Turn heating up in the Study"):
+            async with self.turn(self.first, "Would warming the Study improve RH?") as chat:
+                first = await self.call(home.TOPIC, instance=chat.llm_api)
+                self.assertEqual(first.data["facts"]["room"], "Study")
+            with patch.object(reader, "read", wraps=reader.read) as read:
+                for cid, topic in ((chat.conversation_id, "previous"), (None, "temperature_effect")):
+                    async with self.turn(self.first, text, conversation_id=cid) as current:
+                        result = await self.call(home.TOPIC, instance=current.llm_api, topic=topic)
+                        self.assertNotIn("facts", result.data, text)
+                read.assert_not_called()
+        for inputs, reason in (({"gate": "co"}, "co"), ({"gate": "alert"}, "moisture_alert"),
+                               ({"gate": "priority"}, "hold"), ({"gate": "user_paused"}, "paused"),
+                               ({"temperature_target": False}, "temperature_target"),
+                               ({"ages": {"1t": 800}}, "indoor_readings")):
+            self.timed_rooms(**inputs)
+            answer = (await self.call(home.TOPIC, topic="temperature_effect", room="Study")).data
+            self.assertEqual(answer["reason"], reason, answer)
+            self.assertNotIn("evidence", answer)
+            self.assertEqual(answer["delivery"], "preserve")
+        data = self.timed_rooms()
+        data["rooms"][1]["temperature_effect"] = "Private arbitrary text"
+        self.place(data)
+        bad = (await self.call(home.TOPIC, topic="temperature_effect")).data
+        self.assertNotIn("evidence", bad)
+        self.assertNotIn("Private", str(bad))
+
+    async def test_per_room_gaps_and_independent_comparison_are_scoped_across_clients(self):
+        self.timed_rooms()
+        await self.room_options("assist_room_names", "mcp_room_names", "household_room_names")
+        self.timed_rooms(ages={"0t": 990, "1h": 980})
+        client = await self.instance()
+
+        async def mcp(**fields):
+            return (await self.call(home.TOPIC, instance=client, topic="windows", **fields)).data
+
+        with patch.object(type(self.hass.services), "async_call", new_callable=AsyncMock) as writes:
+            for named, other, kind in (("Study", "Kitchen", "humidity"), ("Kitchen", "Study", "temperature")):
+                query = f"Should I air the {named}?"
+                response = await mcp(room=named, purpose="detail")
+                self.assertEqual(response["status"], "stale")
+                self.assertEqual(response["evidence"], {"room": named, "reading_gap": {
+                    "side": "indoor", "channel": kind, "cause": "stale", "timing_basis": "physical_sample",
+                }})
+                for data in (response, await self.question(self.first, home.TOPIC, query),
+                             (await self.call(home.DASHBOARD, question=query)).data,
+                             vars_reply(self.host.ask(self.shared, question=query))):
+                    self.assertEqual(data["reason"], "stale_input")
+                    self.assertIn(named, data["answer"])
+                    self.assertIn(kind, data["answer"])
+                    for forbidden in (other, "Private", "990", "980", "open every", "sensor.", "key"):
+                        self.assertNotIn(forbidden, str(data))
+
+            self.timed_rooms(ages={"1h": 971})
+            house = await mcp()
+            self.assertTrue(house["evidence"]["partial"])
+            self.assertEqual(house["evidence"]["room"], "Study")
+            self.assertNotIn("Kitchen", str(house))
+            for reply in (await mcp(room="Kitchen"), await self.question(self.first, home.TOPIC, "Kitchen windows"),
+                          (await self.call(home.DASHBOARD, question="Should I air the kitchen?")).data,
+                          vars_reply(self.host.ask(self.shared, question="Should I air the kitchen?"))):
+                self.assertEqual(reply["reason"], "room_guidance", reply)
+                self.assertIn("rain", reply["answer"])
+                self.assertIn("incomplete", reply["answer"])
+                self.assertNotIn("Study", str(reply))
+                self.assertNotIn("room_counts", str(reply))
+            self.assertEqual((await mcp(room="Kitchen"))["delivery"], "preserve")
+            self.assertNotIn("evidence", await mcp(room="Office"))
+            missing = self.timed_rooms(unmapped_group="1")
+            self.assertNotIn("reading_gap", missing["rooms"][1])
+            self.assertEqual((await mcp(room="Kitchen"))["reason"], "room_guidance")
+            self.assertNotIn("Kitchen", str(await mcp(room="Study")))
+            writes.assert_not_awaited()
+
+    async def test_stale_room_followups_recheck_timing_scope_and_priority(self):
+        self.timed_rooms()
+        await self.room_options("assist_room_names")
+        for agent, fields in ((self.first, {}), (self.second, {"topic": "previous", "scope": "previous"})):
+            self.timed_rooms(ages={"1h": 901})
+            async with self.turn(agent, "Would airing the study help?") as chat:
+                cid = chat.conversation_id
+                first = (await self.call(home.TOPIC, instance=chat.llm_api)).data
+                self.assertIn("Study", first["answer"])
+
+            async def ask(text):
+                async with self.turn(agent, text, conversation_id=cid) as turn:
+                    return (await self.call(home.TOPIC, instance=turn.llm_api, **fields)).data
+
+            for text in ("Please explain", "What needs to change?", "Which reading is too old?",
+                         "And why?", "And what needs to change?", "What’s missing?", "Which reading is missing?",
+                         "Why can’t you advise?", "More detail on that", "Could you go into a bit more detail on that?"):
+                response = await ask(text)
+                self.assertEqual(response["reason"], "stale_input", (text, response))
+                self.assertIn("15 minutes", response["answer"])
+                self.assertIn("10 minutes", response["answer"])
+                self.assertNotIn("Kitchen", str(response))
+                self.assertEqual(response["delivery"], "preserve")
+                if "change" in text:
+                    self.assertIn("fresh humidity reading", response["answer"])
+                    self.assertIn("Study", response["answer"])
+            self.timed_rooms(ages={"1h": 950, "1t": 951})
+            both = await ask("Please explain")
+            self.assertIn("temperature and humidity", both["answer"])
+            self.timed_rooms(ages={"0h": 950})
+            fresh = await ask("What needs to change?")
+            self.assertEqual(fresh["facts"]["room"], "Study")
+            self.assertIn("condition", fresh["facts"])
+            self.assertIn("rain", fresh["answer"])
+            self.assertNotIn("Kitchen", str(fresh))
+            self.timed_rooms(gate="co")
+            alert = await ask("Please explain")
+            self.assertEqual(alert["reason"], "co")
+            self.assertNotIn("Study", str(alert))
+            self.assertNotIn("facts", alert)
+
+    async def test_gap_projection_keeps_pair_spread_distinct_from_cross_pair_and_missing_data(self):
+        self.timed_rooms()
+        await self.room_options("mcp_room_names")
+        for inputs, side, kind, issue in (
+            ({"ages": {"ot": 901}}, "outdoor", "temperature", None),
+            ({"ages": {"1h": 902, "1t": 903}}, "indoor", "both", None),
+            ({"ages": {"oh": -3}}, "outdoor", "humidity", "future"),
+            ({"ages": {"1h": 750}}, "indoor", "both", "timing"),
+            ({"ages": {"1h": 750, "1t": 754}}, "comparison", None, "timing"),
+            ({"locations": {"1t": "Private location"}}, "indoor", "both", "exposure"),
+            ({"locations": {"1h": ""}}, "indoor", "humidity", "location"),
+            ({"ages": {"1t": None}}, "indoor", "temperature", "time"),
+        ):
+            with self.subTest(side=side, kind=kind, issue=issue):
+                self.timed_rooms(**inputs)
+                legacy = (await self.call(home.TOPIC)).data
+                scoped = (await self.call(home.TOPIC, topic="windows", room="Study", purpose="reason")).data
+                code = scoped["evidence"]["reading_gap"]
+                self.assertEqual((code["side"], code.get("channel"), code.get("issue")), (side, kind, issue))
+                self.assertEqual(code, legacy["reading_gap"])
+                self.assertEqual(scoped["delivery"], "preserve")
+                self.assertNotIn("Private", str(scoped))
+                self.assertNotIn("Kitchen", str(scoped))
+                self.assertNotIn("window_details", legacy)
+                if side == "outdoor":
+                    self.assertNotIn("Study", str((await self.call(home.TOPIC, topic="windows")).data))
+
+        for code in (None, {"side": "room"}, {"channel": "Private prose"}, {"issue": ["Private prose"]},
+                     {"side": "outdoor"}, {"timing_basis": "ha_report"}):
+            data = self.timed_rooms(ages={"1h": 901})
+            row = data["rooms"][1]
+            if code is None:
+                row.pop("reading_gap")
+            else:
+                row["reading_gap"].update(code)
+            self.place(data)
+            invalid = (await self.call(home.TOPIC, topic="windows", room="Study")).data
+            self.assertNotIn("evidence", invalid)
+            self.assertNotIn("Private", str(invalid))
+            self.assertNotIn("Study", str(invalid))
+        conflict = self.timed_rooms(ages={"1h": 700})
+        self.place(dict(conflict, alignment_issue="exposure"))
+        legacy = (await self.call(home.TOPIC)).data
+        self.assertNotIn("alignment_issue", legacy)
+        self.assertNotIn("reading_gap", legacy)
+        scoped = (await self.call(home.TOPIC, topic="windows", room="Study", purpose="detail")).data
+        self.assertNotIn("evidence", scoped)
+        self.assertIn("can’t tell", scoped["answer"])
+
+    async def test_measurement_clock_repeat_value_change_and_bridge_delay_are_distinct(self):
+        reports = import_module(fixtures.PACKAGE + ".outdoor.reports")
+        clock = reports.ReportClock(lambda: None)
+        samples = {"0t": 21, "0h": 63, "1t": 21, "1h": 61, "ot": 19, "oh": 40}
+        now = time.time()
+        for key, value in samples.items():
+            role = "temperature" if key.endswith("t") else "humidity"
+            clock.sources[key] = reports.ReportSource(key, key[0], key, role)
+            clock.receipts[key] = reports.Receipt(value, now, (int(now * 1000), 2))
+            clock.change_sources[key] = reports.ChangeSource(key, key[0], role, "example")
+            attrs = {"device_class": role, "unit_of_measurement": "°C" if role == "temperature" else "%",
+                     "sample_exposure": key[0]}
+            old = home.NS(state=str(value - 1), attributes=attrs)
+            state = home.NS(state=str(value), attributes=attrs)
+            clock.state_changed(key, old, now - 1100)
+            clock.state_changed(key, state, now - (950 if key == "1h" else 5), old_state=old)
+            clock.state_changed(key, state, now, old_state=state)
+        self.timed_rooms()
+        await self.room_options("assist_room_names", "mcp_room_names", "household_room_names")
+
+        async def current():
+            self.timed_rooms(ages={"1h": None}, report_clock=clock)
+            return (await self.call(home.TOPIC, topic="windows", room="Study", purpose="detail")).data
+
+        repeat = await current()
+        self.assertEqual(repeat["evidence"]["comparison"]["timing_basis"], "ha_report")
+        self.assertIn("cached value", repeat["answer"])
+        self.assertIn("rain", repeat["answer"])
+        async with self.turn(self.first, "Study window advice") as chat:
+            await self.call(home.TOPIC, instance=chat.llm_api)
+        repeated = await self.question(self.first, home.TOPIC, "Would the same value count?",
+                                       conversation_id=chat.conversation_id)
+        self.assertIn("verified reports", repeated["answer"])
+        repeated = await self.question(self.first, home.TOPIC, "Can a new report with the same value count?",
+                                       conversation_id=chat.conversation_id)
+        self.assertIn("cached value", repeated["answer"])
+        mixed = self.timed_rooms(ages={"1h": None, "ot": 950}, report_clock=clock)
+        self.assertIsNone(mixed["outdoor"])
+        self.assertEqual(mixed["qualified_rooms"], 1)
+        query = "Study window advice"
+        for answer in ((await self.call(home.TOPIC, topic="windows", room="Study")).data,
+                       await self.question(self.first, home.TOPIC, query),
+                       vars_reply(self.host.ask(self.shared, question=query))):
+            self.assertEqual(answer["reason"], "room_guidance", answer)
+            self.assertIn("rain", answer["answer"])
+            self.assertIn("incomplete", answer["answer"])
+            self.assertNotIn("Kitchen", str(answer))
+        mixed["rooms"][1]["report_timing"] = "stale"
+        self.place(mixed)
+        self.assertNotIn("evidence", (await self.call(home.TOPIC, topic="windows", room="Study")).data)
+        clock.receipts["1h"] = reports.Receipt(61, now, (int((now - 700) * 1000), 3))
+        delayed = await current()
+        self.assertEqual(delayed["evidence"]["reading_gap"]["issue"], "bridge")
+        self.assertIn("10 minutes", delayed["answer"])
+        clock.invalidate("1h")
+        stale = await current()
+        self.assertEqual(stale["evidence"]["reading_gap"]["timing_basis"], "value_change")
+        self.assertEqual(stale["reason"], "stale_input")
+        self.assertIn("numeric changes", stale["answer"])
+        self.assertNotIn("rain", stale["answer"])
+
+    async def test_scoped_approval_changes_and_expiry_remove_gap_identity(self):
+        self.timed_rooms()
+        await self.room_options("assist_room_names", "household_room_names")
+        data = self.timed_rooms(ages={"1h": 910})
+        question = "Should I air the study?"
+        handle = self.host.begin(self.shared, question=question)
+        async with self.turn(self.first, question) as chat:
+            first = await self.call(home.TOPIC, instance=chat.llm_api)
+            self.assertIn("Study", first.data["answer"])
+        unshared = (await self.call(home.TOPIC, topic="windows", room="Study")).data
+        self.assertEqual(unshared["reason"], "room_unavailable")
+        self.assertNotIn("Study", str(unshared))
+        await self.room_options("mcp_room_names")
+        self.assertEqual(self.host.deliver(self.shared, handle).reason, "changed")
+        revoked = await self.question(self.first, home.TOPIC, "Please explain", conversation_id=chat.conversation_id)
+        self.assertEqual(revoked["reason"], "room_unavailable")
+        self.assertNotIn("Study", str(revoked))
+        data["rooms"][1]["key"] = "Private replacement"
+        self.place(data)
+        for topic in ({"topic": "windows"}, {"topic": "windows", "room": "Study"}):
+            changed = (await self.call(home.TOPIC, **topic)).data
+            self.assertNotIn("Study", str(changed))
+            self.assertNotIn("Private", str(changed))
+        self.place(data, time.time() - 1)
+        expired = (await self.call(home.TOPIC, topic="windows", room="Study")).data
+        self.assertEqual(expired["reason"], "expired")
+        self.assertNotIn("evidence", expired)
+        await self.auth.async_update_user(self.reader, group_ids=[])
+        self.assertEqual(await self.question(self.second, home.TOPIC, question), vars_reply(home.DENIED))
+
+    async def test_new_topics_room_corrections_and_indirect_followups_check_the_turn(self):
+        self.rooms()
+        await self.room_options("assist_room_names")
+        self.score([40, 45, 43])
+        for agent in self.first, self.second:
+            cid = None
+
+            async def ask(tool, question, **fields):
+                nonlocal cid
+                async with self.turn(agent, question, conversation_id=cid) as chat:
+                    cid = chat.conversation_id
+                    return (await self.call(tool, instance=chat.llm_api, **fields)).data
+
+            check = await ask(home.CONTROL, "Any thoughts from HI?", topic="overview")
+            self.assertEqual(check["facts"]["focus"], "last_decision")
+            first = await ask(home.TOPIC, "And the study?")
+            self.assertEqual(first["facts"]["room"], "Study")
+            scoped = await ask(home.TOPIC, "Would cracking a window in the study be a good idea?",
+                               topic="windows", scope="room")
+            self.assertEqual(scoped["facts"]["room"], "Study")
+            reason = await ask(home.TOPIC, "What led to that conclusion?", topic="previous", purpose="reason",
+                               scope="previous")
+            self.assertEqual(reason["facts"]["room"], "Study")
+            self.assertNotIn("Kitchen", str(reason))
+            there = await ask(home.TOPIC, "Do we need to air that room?", topic="previous", scope="previous")
+            self.assertEqual(there["facts"]["room"], "Study")
+            corrected = await ask(home.TOPIC, "Actually, I was asking about the kitchen instead.",
+                                  topic="windows", scope="room")
+            self.assertEqual(corrected["facts"]["room"], "Kitchen")
+            self.assertNotIn("Study", str(corrected))
+            output = await ask(home.MONITOR, "On a different note, how are the outputs faring?", topic="outputs")
+            self.assertIn("report_counts", output["facts"])
+            self.assertEqual(output["delivery"], "preserve")
+            current = await ask(home.MOVEMENT, "How’s my Stability Score holding up?", topic="stability")
+            self.assertEqual(current["facts"]["display_score"], 43)
+            score = await ask(home.MOVEMENT, "Are we any steadier?", topic="stability", purpose="comparison")
+            self.assertEqual(score["facts"]["net_points"], 3)
+            self.assertNotIn("display_score", score["facts"])
+            self.assertEqual(score["required"], score["facts"]["duration"])
+            again = await ask(home.CONTROL, "Back to HI, fill me in.", topic="overview")
+            self.assertEqual(again["facts"]["focus"], "last_decision")
+            self.assertNotIn("report_counts", again["facts"])
+
+    async def test_legacy_and_requested_alignment_explanations_are_grounded_and_refreshed(self):
+        for agent in self.first, self.second:
+            for args in ({}, {"topic": "previous", "purpose": "reason"}):
+                publication = self.publish_house([(21, 52)], (20, 40), age=700)
+                async with self.turn(agent, "What is HI window advice?") as chat:
+                    cid = chat.conversation_id
+                    initial = await self.call(home.TOPIC, instance=chat.llm_api)
+                    self.assertEqual(initial.data["reason"], "alignment")
+                for question in ("What exactly isn’t lining up?", "Was it the timing or the location?"):
+                    async with self.turn(agent, question, conversation_id=cid) as chat:
+                        call = await self.call(home.TOPIC, instance=chat.llm_api, **args)
+                        self.assertIn("10 minutes", call.data["answer"])
+                        self.assertEqual(call.data["delivery"], "preserve")
+                        self.assertNotIn("facts", call.data)
+                        writer = AsyncMock(return_value="You should open all windows.")
+                        self.assertEqual(await assist.async_render_answer(call, writer), call.data["answer"])
+                        writer.assert_not_awaited()
+                self.place(dict(publication, alignment_issue="private sensor prose"))
+                gap = await self.question(agent, home.TOPIC, "Why?", conversation_id=cid)
+                self.assertIn("can’t tell", gap["answer"])
+                self.assertNotIn("private sensor prose", str(gap))
+                self.publish_house([(21, 52)], (20, 40), gate="co")
+                async with self.turn(agent, "What exactly isn’t lining up?", conversation_id=cid) as chat:
+                    alert = await self.call(home.TOPIC, instance=chat.llm_api, **args)
+                    self.assertEqual(alert.data["reason"], "co")
+                    self.assertEqual(alert.data["delivery"], "preserve")
+                    self.assertNotIn("10 minutes", alert.data["answer"])
+
+    async def test_proposals_cannot_replace_the_question_or_drop_scope(self):
+        reader = self.runtime["assist_api"].publications
+        with patch.object(reader, "read", wraps=reader.read) as read:
+            for text, name, topic in (
+                ("Hi", home.CONTROL, "overview"),
+                ("Hi there!", home.CONTROL, "overview"),
+                ("Say hi for me", home.CONTROL, "overview"),
+                ("Explain what HI does", home.CONTROL, "overview"),
+                ("How about airing the kitchen eleven?", home.TOPIC, "windows"),
+                ("Should I open the library windows?", home.TOPIC, "windows"),
+                ("Would airing the library help?", home.TOPIC, "windows"),
+                ("Is it damp in Example?", home.DASHBOARD, "humidity"),
+                ("How’s the library doing for humidity?", home.DASHBOARD, "humidity"),
+                ("Does the library have a damp problem?", home.DASHBOARD, "humidity"),
+                ("Is the library at risk of mould?", home.DASHBOARD, "mould"),
+                ("What time is it?", home.DASHBOARD, "humidity"),
+                ("Give me a summary from Spook", home.CONTROL, "overview"),
+                ("Anything new to download for HI?", home.CONTROL, "overview"),
+                ("Is there an HI update available?", home.CONTROL, "overview"),
+                ("Is the HI card current?", home.CONTROL, "overview"),
+                ("What's the latest from HI since yesterday?", home.CONTROL, "overview"),
+                ("How is HI in the study?", home.CONTROL, "overview"),
+                ("How's HI in the blue room?", home.CONTROL, "overview"),
+                ("What does the logo mean?", home.TOPIC, "windows"),
+                ("Would airing help upstairs?", home.TOPIC, "windows"),
+                ("What about the kitchen or the study?", home.TOPIC, "windows"),
+                ("How about window advice in the library?", home.TOPIC, "windows"),
+                ("Would opening a window in the study help tomorrow?", home.TOPIC, "windows"),
+                ("Give me the HI status and turn on the fan", home.CONTROL, "overview"),
+                ("Do not check the score", home.MOVEMENT, "stability"),
+                ("How's the Stability Score?", home.MONITOR, "outputs"),
+                ("Can I get an HI summary?", home.MOVEMENT, "stability"),
+                ("Why?", home.TOPIC, "previous"),
+            ):
+                async with self.turn(self.first, text) as chat:
+                    result = await self.call(name, instance=chat.llm_api, topic=topic)
+                    self.assertNotIn("facts", result.data, text)
+            async with self.turn(self.first, "Would airing the study help?") as chat:
+                for extra in ({"scope": "house"}, {"room": "Kitchen"}, {"question": "Windows"},
+                              {"evidence": {"advice": "conditional"}}, {"user": "reader"}):
+                    result = await self.call(home.TOPIC, instance=chat.llm_api, topic="windows", **extra)
+                    self.assertNotIn("facts", result.data)
+            read.assert_not_called()
+        for reply, fields in (("HI", {}), ("Yes, please", {"topic": "previous", "scope": "previous"})):
+            async with self.turn(self.first, "Can I get an update?") as chat:
+                question = await self.call(home.CONTROL, instance=chat.llm_api)
+                self.assertEqual(question.data["reason"], "clarify")
+                self.assertNotIn("card", question.data["answer"])
+            async with self.turn(self.first, reply, conversation_id=chat.conversation_id) as chat:
+                answer = await self.call(home.CONTROL, instance=chat.llm_api, **fields)
+                self.assertEqual(answer.data["facts"]["focus"], "last_decision")
+
+    async def test_scoped_followups_cannot_widen_and_denial_ends_context(self):
+        self.rooms()
+        await self.room_options("assist_room_names", "mcp_room_names")
+        async with self.turn(self.first, "Would airing the study help?") as chat:
+            first = await self.call(home.TOPIC, instance=chat.llm_api, topic="windows")
+            self.assertEqual(first.data["facts"]["room"], "Study")
+        async with self.turn(self.first, "And in there?", conversation_id=chat.conversation_id) as chat:
+            selected = await self.call(home.TOPIC, instance=chat.llm_api, topic="previous")
+            self.assertEqual(selected.data["facts"]["room"], "Study")
+        async with self.turn(self.first, "How damp is it there?", conversation_id=chat.conversation_id) as chat:
+            for topic in ("humidity", "drift"):
+                blocked = await self.call(home.DASHBOARD, instance=chat.llm_api, topic=topic, scope="previous")
+                self.assertNotIn("facts", blocked.data)
+            fresh = await self.call(home.TOPIC, instance=chat.llm_api, topic="windows")
+            self.assertEqual(fresh.data["facts"]["room"], "Study")
+            self.assertNotIn("humidity_percent", fresh.data["facts"])
+        for correction in ("What about the library?", "And the library?", "Now the library", "What about library?",
+                           "What about Study B?", "Any advice on library windows?", "How’s the pantry window?",
+                           "And the library windows?", "How about HI. Any update there?"):
+            async with self.turn(self.first, "Study window advice") as chat:
+                await self.call(home.TOPIC, instance=chat.llm_api, topic="windows")
+            async with self.turn(self.first, correction, conversation_id=chat.conversation_id) as chat:
+                blocked = await self.call(home.TOPIC, instance=chat.llm_api, topic="previous")
+                self.assertNotIn("facts", blocked.data, correction)
+        async with self.turn(self.first, "Please check the study window advice") as chat:
+            result = await self.call(home.TOPIC, instance=chat.llm_api, topic="windows", scope="room")
+            self.assertEqual(result.data["facts"]["room"], "Study")
+        client = await self.instance()
+        scoped = await self.call(home.TOPIC, instance=client, topic="windows", room="Study", purpose="detail")
+        self.assertEqual(scoped.data["evidence"]["room"], "Study")
+        self.assertNotIn("Kitchen", str(scoped.data))
+        with patch.object(assist, "monotonic", return_value=10**14):
+            async with self.turn(self.second, "Why?", conversation_id=chat.conversation_id) as other:
+                self.assertNotIn("facts", (await self.call(home.TOPIC, instance=other.llm_api, topic="previous")).data)
+        async with self.turn(self.first, "Study window advice") as chat:
+            await self.call(home.TOPIC, instance=chat.llm_api, topic="windows")
+        await self.auth.async_update_user(self.reader, group_ids=[])
+        async with self.turn(self.first, "Why?", conversation_id=chat.conversation_id) as chat:
+            denied = await self.call(home.TOPIC, instance=chat.llm_api, topic="previous")
+            self.assertEqual(denied.data, vars_reply(home.DENIED))
+        self.assertTrue((await self.call(home.TOPIC, instance=client, topic="windows", room="Study")).error)
+        await self.auth.async_update_user(self.reader, group_ids=[GROUP_ID_READ_ONLY])
+        async with self.turn(self.first, "Why?", conversation_id=chat.conversation_id) as chat:
+            self.assertNotIn("facts", (await self.call(home.TOPIC, instance=chat.llm_api, topic="previous")).data)
+
+    async def test_window_modifiers_and_unrelated_turns_do_not_reuse_or_widen_scope(self):
+        self.timed_rooms()
+        await self.room_options("assist_room_names", "mcp_room_names", "household_room_names")
+        reader = self.runtime["assist_api"].publications
+        for text in ("Library window advice?", "Can you check Library windows?", "Any window guidance in Library?",
+                     "Would the library benefit from opening windows?", "Is opening a window good for the library?",
+                     "Any chance we should air out the vault?", "Would letting in a breeze in Library help?",
+                     "Should I open the Study 1A window?",
+                     "Would airing Study East help?", "Any window advice for Study and Library?",
+                     "Music Studio windows?", "Do not explain the timing", "Turn on the fan and explain timing",
+                     "Explain the timing of my train", "Which reading was too old yesterday?",
+                     "What about timing in the Kitchen?", "Explain timing for the whole house",
+                     "Hey, how are you doing?", "Hi, how are you today?", "Tell me a joke", "Who won the football?"):
+            async with self.turn(self.first, "Would opening the Study window help?") as chat:
+                initial = await self.call(home.TOPIC, instance=chat.llm_api, topic="windows", scope="room")
+                self.assertEqual(initial.data["facts"]["room"], "Study")
+            async with self.turn(self.first, text, conversation_id=chat.conversation_id) as chat:
+                with patch.object(reader, "read", wraps=reader.read) as read:
+                    for fields in ({"topic": "previous", "scope": "previous"},
+                                   {"topic": "windows"}, {"topic": "windows", "scope": "room"}):
+                        answer = await self.call(home.TOPIC, instance=chat.llm_api, **fields)
+                        self.assertNotIn("facts", answer.data, text)
+                    read.assert_not_called()
+                legacy = (await self.call(home.TOPIC, instance=chat.llm_api)).data
+                for reply in (legacy, (await self.call(home.DASHBOARD, question=text)).data,
+                              vars_reply(self.host.ask(self.shared, question=text))):
+                    for key in ("room_counts", "comparisons", "Kitchen", "Study"):
+                        self.assertNotIn(key, str(reply), (text, reply))
+        async with self.turn(self.first, "Study window advice") as chat:
+            await self.call(home.TOPIC, instance=chat.llm_api, topic="windows")
+        for text in ("Should I open the windows?", "Is it worth letting some air in just now?",
+                     "Would it help to let some air in please?", "Any window advice at the minute?",
+                     "If I let in a breeze, would that make things better or worse?"):
+            async with self.turn(self.first, text, conversation_id=chat.conversation_id) as chat:
+                result = (await self.call(home.TOPIC, instance=chat.llm_api, topic="windows")).data
+                self.assertIn("room_counts", result["facts"], text)
+                self.assertNotIn("room", result["facts"])
+
     async def test_check_in_then_short_score_choices_in_either_client(self):
         self.score([40, 45, 43])
         for agent in (self.first, self.second):
@@ -1131,6 +2238,303 @@ class Assist(AssistFixture):
                       notice + " HI has readings from 1 mapped output."):
             self.assertEqual(await assist.async_render_answer(result, AsyncMock(return_value=wrong)),
                              result.data["answer"])
+
+    async def test_combined_names_allow_only_complete_categories_and_original_grants(self):
+        choices = fixtures.flow.room_choices
+        channel = "assist_room_names"
+
+        def grants(label, key="example", destination=channel):
+            return choices([{"key": key, "display_name": label}], destination)
+
+        for label in ("Studio + Workshop", "Studio/Workshop", "Studio & Workshop",
+                      "Studio and Workshop", "Studio Workshop", "Studio-Workshop"):
+            self.assertEqual(list(grants(label).values()), ["Studio/Workshop"])
+        original = set(grants("Studio/Workshop"))
+        for changed in (grants("Studio & Workshop"), grants("Studio/Workshop", key="other"),
+                        grants("Studio/Workshop", destination="mcp_room_names")):
+            self.assertTrue(original.isdisjoint(changed))
+        for label in ("Private/Office", "Studio/Private", "Private Studio/Office",
+                      "Studio//Office", "Studio/Studio", "Studio/Room", "Studio/Office 1A",
+                      "Studio/Office/Unknown", "Studio/Office*"):
+            self.assertFalse(grants(label), label)
+
+    async def test_combined_names_follow_current_room_across_topics_and_channels(self):
+        self.rooms(labels=("Studio / Office", "Living Room & Dining Room"))
+        await self.room_options("assist_room_names")
+        for name in ("Studio/Office", "studio office", "Studio and Office", "Studio slash Office",
+                     "Studio", "the Office"):
+            text = f"Should I open any windows in {name}?"
+            async with self.turn(self.first, text) as chat:
+                result = (await self.call(home.TOPIC, instance=chat.llm_api, topic="windows", scope="room")).data
+                self.assertEqual(result["facts"]["room"], "Studio/Office", (text, result))
+                self.assertNotIn("Dining Room", str(result))
+            other = (await self.call(home.TOPIC, topic="windows", room=name.removeprefix("the "))).data
+            self.assertNotIn("evidence", other)
+            self.assertNotIn("Studio", self.host.ask(self.shared, question=text).answer)
+        await self.room_options("assist_room_names", "household_room_names", "mcp_room_names")
+        for name in ("living room", "dining room", "living room and dining room", "living room/dining room"):
+            question = f"Should I air the {name}?"
+            local = self.host.ask(self.shared, question=question)
+            native = (await self.call(home.DASHBOARD, question=question)).data
+            signed = await self.question(self.first, home.TOPIC, question)
+            self.assertEqual(local.facts["room"], "Living Room/Dining Room", question)
+            self.assertEqual(local.facts, native["evidence"])
+            self.assertEqual(local.facts, signed["facts"])
+        direct = (await self.call(home.TOPIC, topic="windows", room="Office")).data
+        self.assertEqual(direct["evidence"]["room"], "Studio/Office")
+        self.assertNotIn("Dining", str(direct))
+
+    async def test_combined_thermal_followup_keeps_the_matched_area_and_partial_coverage(self):
+        def publish(*labels, partial=False):
+            publication = self.timed_rooms()
+            for row, label in zip(publication["rooms"], labels, strict=True):
+                row["display_name"] = label
+            if partial:
+                publication["rooms"][0].update(partial_indoor=True, reading_source="Private source")
+            self.place(publication)
+
+        names = "Studio/Office", "Bedroom"
+        publish(*names)
+        await self.room_options("assist_room_names")
+        cid = None
+
+        async def ask(text, topic="previous", scope="room"):
+            nonlocal cid
+            async with self.turn(self.first, text, conversation_id=cid) as chat:
+                cid = chat.conversation_id
+                return (await self.call(home.TOPIC, instance=chat.llm_api, topic=topic, scope=scope)).data
+
+        first = await ask("Would warming or cooling any rooms improve relative humidity?", "temperature_effect", "house")
+        self.assertEqual(first["facts"]["checked"], 2)
+        self.assertEqual((await ask("What about the bedroom?"))["facts"]["room"], "Bedroom")
+        self.assertEqual((await ask("Please explain", scope="previous"))["facts"]["room"], "Bedroom")
+        short = await ask("And the Office?")
+        self.assertEqual(short["facts"]["room"], "Studio/Office")
+        self.assertNotIn("Bedroom", str(short))
+        publish(*names, partial=True)
+        partial = await ask("Please explain", scope="previous")
+        self.assertEqual(partial["reason"], "indoor_readings")
+        self.assertIn("Studio/Office", partial["answer"])
+        self.assertNotIn("Private", str(partial))
+        self.assertNotIn("facts", partial)
+        publish(*names)
+        self.assertEqual((await ask("Why?", scope="previous"))["facts"]["room"], "Studio/Office")
+        publish("Gym/Office", "Bedroom")
+        await self.room_options("assist_room_names")
+        changed = await ask("Why?", scope="previous")
+        self.assertNotIn("facts", changed)
+        self.assertNotIn("Gym", str(changed))
+
+    async def test_indoor_advice_can_start_a_chat_then_accept_a_room_without_repeating_the_question(self):
+        row = self.timed_rooms()
+        row["rooms"][0]["display_name"] = "Studio/Office"
+        self.place(row)
+        await self.room_options("assist_room_names")
+        for fields in ({}, {"topic": "temperature_effect", "scope": "house", "purpose": "current"}):
+            async with self.turn(self.first, "Does HI report any heating or cooling advice?") as chat:
+                house = (await self.call(home.TOPIC, instance=chat.llm_api, **fields)).data
+                self.assertEqual(house["facts"]["checked"], 2)
+                self.assertEqual(house["reason"], "temperature_effect")
+            async with self.turn(self.first, "Office", conversation_id=chat.conversation_id) as chat:
+                name = {**fields, "scope": "room"} if fields else {}
+                room = (await self.call(home.TOPIC, instance=chat.llm_api, **name)).data
+                self.assertEqual(room["facts"]["room"], "Studio/Office")
+                self.assertNotIn("Study", str(room))
+        # A genuine request for a name must leave an answerable question.
+        async with self.turn(self.first, "Any cooling advice from HI?") as chat:
+            result = await self.call(home.TOPIC, instance=chat.llm_api, topic="temperature_effect", scope="room")
+            self.assertEqual(result.data["reason"], "clarify")
+        answer = await self.question(self.first, home.TOPIC, "Studio", conversation_id=chat.conversation_id)
+        self.assertEqual(answer["facts"]["room"], "Studio/Office")
+
+    async def test_in_range_keeps_the_indoor_or_airing_basis_and_the_matching_cautions(self):
+        for indoor in (False, True):
+            row = self.publish_house([(21, 42), (21, 48), (21, 60)], (21, 15), age=950 if indoor else 1)
+            for item, label in zip(row["rooms"], ("Loft", "Studio", "Gym"), strict=True):
+                item["display_name"] = label
+            self.place(row)
+            await self.room_options("assist_room_names")
+            text = "Any heating or cooling advice from HI?" if indoor else "Any ventilation advice from HI?"
+            async with self.turn(self.first, text) as chat:
+                initial = (await self.call(home.TOPIC, instance=chat.llm_api)).data
+                self.assertEqual(initial["reason"], "temperature_effect" if indoor else "mixed")
+            result = await self.question(self.first, home.TOPIC, "Which ones are in target?",
+                                         conversation_id=chat.conversation_id)
+            self.assertCountEqual(result["facts"]["rooms"], ["Loft", "Studio"])
+            self.assertNotIn("Gym", str(result))
+            if indoor:
+                self.assertNotIn("airing", result["answer"].lower())
+            else:
+                groups = result["facts"]["comparisons"]
+                self.assertEqual(next(g["rooms"] for g in groups if g["advice"] == "adverse"), ["Loft"])
+                self.assertIn("out of range", result["answer"])
+
+    async def test_target_list_survives_an_independent_gap_without_airing_or_partial_area_claims(self):
+        def publish(*, partial=False, **options):
+            row = self.publish_house([(21, 45)] * 4 + [(21, 60), (21, 61)], (21, 20), **options)
+            for item, label in zip(row["rooms"], ("Studio", "Gym", "Private label", "Hall/Office", "Loft", "Attic"),
+                                   strict=True):
+                item["display_name"] = label
+            if partial:
+                row["rooms"][3].update(reading_source="Private subarea", partial_indoor=True)
+            self.place(row)
+
+        publish()
+        await self.room_options("assist_room_names")
+        gap = {"5h": None}
+        for fields in ({"topic": "windows", "scope": "house", "purpose": "current"}, {}):
+            publish(ages=gap)
+            async with self.turn(self.first, "What HI current ventilation advice") as chat:
+                base = (await self.call(home.TOPIC, instance=chat.llm_api, **fields)).data
+                self.assertEqual(base["reason"], "metadata")
+            publish(partial=True, ages=gap)
+            async with self.turn(self.first, "Name the rooms that are in target", conversation_id=chat.conversation_id) as chat:
+                current = (await self.call(home.TOPIC, instance=chat.llm_api, **fields)).data
+            self.assertEqual(current["reason"], "room_comparison")
+            self.assertCountEqual(current["facts"]["rooms"], ["Studio", "Gym"])
+            self.assertEqual(current["facts"]["unnamed"], 1)
+            self.assertEqual(current["facts"]["count"], 3)
+            self.assertEqual(current["facts"]["checked"], 4)
+            self.assertTrue(current["facts"]["partial"])
+            self.assertIn("4 of 6", current["answer"])
+            self.assertEqual(current["delivery"], "preserve")
+            for excluded in ("Private", "Office", "Attic", "Loft", "could benefit"):
+                self.assertNotIn(excluded, str(current))
+        publish(age=950)
+        indoor = await self.question(self.first, home.TOPIC, "Which rooms are in the humidity target?")
+        self.assertEqual(indoor["facts"]["checked"], 6)
+        self.assertEqual(indoor["facts"]["count"], 4)
+        publish(ages={f"{i}h": None for i in range(6)})
+        missing = await self.question(self.first, home.TOPIC, "Which rooms are in the humidity target?")
+        self.assertEqual(missing["status"], "unavailable")
+        self.assertNotIn("Studio", str(missing))
+        self.assertNotIn("No rooms", missing["answer"])
+        publish(ages=gap, gate="co")
+        warning = await self.question(self.first, home.TOPIC, "Which rooms are in the humidity target?")
+        self.assertEqual(warning["reason"], "co")
+        self.assertNotIn("Studio", str(warning))
+
+    async def test_humidity_filters_cannot_reverse_a_question_or_omit_a_requested_group(self):
+        self.rooms(labels=("Studio", "Gym"))
+        await self.room_options("assist_room_names")
+        for fields in ({}, {"topic": "previous", "scope": "previous"}):
+            for text in ("Which rooms are within the humidity target and which are above target?",
+                         "Which rooms in the house are out of humidity target range?",
+                         "Name the rooms above or below target"):
+                async with self.turn(self.first, "Should I open any windows?") as chat:
+                    self.assertEqual((await self.call(home.TOPIC, instance=chat.llm_api)).data["status"], "answered")
+                async with self.turn(self.first, text, conversation_id=chat.conversation_id) as chat:
+                    result = (await self.call(home.TOPIC, instance=chat.llm_api, **fields)).data
+                    self.assertEqual(result["reason"], "clarify", text)
+                    self.assertNotIn("facts", result)
+        action = await self.question(self.first, home.TOPIC, "Hi, heat the house and give advice.")
+        self.assertNotEqual(action["reason"], "temperature_effect")
+
+    async def test_room_names_by_humidity_position_use_current_scope_and_sharing(self):
+        def publish(swap=False, **kwargs):
+            row = self.publish_house([(21, 26 if swap else 46), (21, 44), (21, 45), (21, 48 if swap else 28)],
+                                     (21, 15), **kwargs)
+            for item, label in zip(row["rooms"], ("Studio/Office", "Gym", "Private label", "Loft"), strict=True):
+                item["display_name"] = label
+            self.place(row)
+
+        publish()
+        await self.room_options("assist_room_names")
+        for fields in ({}, {"topic": "previous", "scope": "previous"}, {"topic": "windows", "scope": "house"}):
+            publish()
+            async with self.turn(self.first, "What HI current ventilation advice") as chat:
+                initial = {"topic": "windows", "scope": "house"} if fields else {}
+                reply = await self.call(home.TOPIC, instance=chat.llm_api, **initial)
+                self.assertEqual(reply.data["reason"], "mixed")
+            async with self.turn(self.first, "Name the rooms that are in target", conversation_id=chat.conversation_id) as chat:
+                answer = (await self.call(home.TOPIC, instance=chat.llm_api, **fields)).data
+                self.assertEqual(answer["delivery"], "preserve")
+                self.assertEqual(answer["facts"]["count"], 3)
+                self.assertEqual(answer["facts"]["unnamed"], 1)
+                self.assertCountEqual(answer["facts"]["rooms"], ["Studio/Office", "Gym"])
+                self.assertNotIn("Private", str(answer))
+                self.assertNotIn("Loft", str(answer))
+            publish(swap=True)
+            current = await self.question(self.first, home.TOPIC, "Which ones are now within range?",
+                                          conversation_id=chat.conversation_id)
+            self.assertCountEqual(current["facts"]["rooms"], ["Loft", "Gym"])
+            self.assertNotIn("Studio", str(current))
+        await self.room_options("mcp_room_names")
+        anon = await self.question(self.first, home.TOPIC, "List the rooms under the humidity target")
+        self.assertEqual(anon["facts"]["unnamed"], 1)
+        self.assertNotIn("Studio", str(anon))
+        self.assertNotIn("facts", await self.question(self.first, home.TOPIC, "Which ones are within range?"))
+        publish(gate="co")
+        priority = await self.question(self.first, home.TOPIC, "Which rooms are on the humidity target?")
+        self.assertEqual(priority["reason"], "co")
+        self.assertNotIn("Gym", str(priority))
+
+    async def test_combined_names_require_scope_through_ambiguous_topic_changes(self):
+        self.rooms(labels=("Studio/Office", "Gym/Office"))
+        await self.room_options("assist_room_names")
+        for structured in (False, True):
+            for follow in ("Why?", "Would warming it help?", "Would warming any rooms help?",
+                           "Which of those are within range?", "Which ones are within range?"):
+                async with self.turn(self.first, "Should I air the office?") as chat:
+                    result = await self.call(home.TOPIC, instance=chat.llm_api)
+                    self.assertEqual(result.data["reason"], "clarify")
+                cid = chat.conversation_id
+                args = {"topic": "previous", "scope": "previous"} if structured else {}
+                async with self.turn(self.first, follow, conversation_id=cid) as chat:
+                    result = (await self.call(home.TOPIC, instance=chat.llm_api, **args)).data
+                    if "any rooms" in follow:
+                        self.assertEqual(result["facts"]["checked"], 9)
+                        continue
+                    self.assertNotIn("facts", result)
+                async with self.turn(self.first, "Studio and Office", conversation_id=cid) as chat:
+                    fields = {"topic": "previous", "scope": "room"} if structured else {}
+                    result = (await self.call(home.TOPIC, instance=chat.llm_api, **fields)).data
+                    self.assertEqual(result["facts"]["room"], "Studio/Office")
+                    expected = "temperature_effect" if "warming" in follow else "room_guidance"
+                    self.assertEqual(result["reason"], expected)
+
+    async def test_combined_names_respect_exact_roster_ambiguity_numbers_and_withdrawal(self):
+        channels = ("assist_room_names", "mcp_room_names")
+        self.rooms(labels=("Studio/Office", "Bedroom 2 + Study"))
+        await self.room_options(*channels)
+        shared = await self.question(self.first, home.TOPIC, "Should I air bedroom two?")
+        self.assertEqual(shared["facts"]["room"], "Bedroom 2/Study")
+        for name in ("Bedroom", "Bedroom 1", "Bedroom 3", "Bedroom 2/Office", "Studio/Library",
+                     "Studio and the Study", "Studio or Study", "Studio 1"):
+            wrong = await self.question(self.first, home.TOPIC, f"Should I air the {name}?")
+            self.assertNotIn("facts", wrong, (name, wrong))
+        for hidden in ("Office", "Gym/Office"):
+            self.rooms(labels=("Studio/Office", hidden))
+            answer = await self.question(self.first, home.TOPIC, "Should I air the Office?")
+            self.assertNotIn("facts", answer)
+            self.assertNotIn("Gym", str(answer))
+        for fields in ({}, {"topic": "previous", "scope": "room"}):
+            for text in ("Studio and Office", "Why?"):
+                async with self.turn(self.first, "Should I air the office?") as chat:
+                    reply = (await self.call(home.TOPIC, instance=chat.llm_api)).data
+                    self.assertEqual(reply["reason"], "room_unavailable")
+                async with self.turn(self.first, text, conversation_id=chat.conversation_id) as chat:
+                    retry = (await self.call(home.TOPIC, instance=chat.llm_api, **fields)).data
+                    if text == "Why?":
+                        self.assertNotIn("facts", retry)
+                    else:
+                        self.assertEqual(retry["facts"]["room"], "Studio/Office", retry)
+        await self.room_options(*channels)
+        multi = (await self.call(home.TOPIC, topic="temperature_effect", room="Office")).data
+        self.assertEqual(multi["reason"], "clarify")
+        self.assertNotIn("evidence", multi)
+        self.rooms(labels=("Studio/Office", "Office"))
+        await self.room_options(*channels)
+        exact = await self.question(self.first, home.TOPIC, "Should I air the Office?")
+        self.assertEqual(exact["facts"]["room"], "Office")
+        self.assertNotIn("Studio", str(exact))
+        self.rooms(labels=("Studio & Office", "Office"))
+        withdrawn = await self.question(self.first, home.TOPIC, "Should I air the Studio?")
+        self.assertNotIn("facts", withdrawn)
+        self.rooms(labels=("Studio/Office", "Studio Office"))
+        duplicate = await self.question(self.first, home.TOPIC, "Should I air the Studio?")
+        self.assertNotIn("facts", duplicate)
+        self.assertNotIn("Studio", str(duplicate))
 
     async def test_named_room_spelling_switch_and_restricted_names(self):
         self.rooms()

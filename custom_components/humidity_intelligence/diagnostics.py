@@ -33,6 +33,7 @@ from .helpers.frontend_dependencies import (
     frontend_dependency_not_inspectable,
 )
 from .helpers.level_labels import resolve_level_label_details
+from .helpers.output_binding import observation_basis, published_basis
 from .helpers.local_versions import async_local_version_status, cached_local_version_status
 from .helpers.reason_presentation import display_reason_metadata
 from .helpers.runtime_control import runtime_control_summary
@@ -355,9 +356,9 @@ def _output_states(hass: HomeAssistant, config: dict[str, Any]) -> dict[str, Any
             visual_alert_outputs.add(alert["power_entity"])
 
     return {
-        "fan_outputs": _entity_status_summary(hass, sorted(fan_outputs)),
-        "humidifier_outputs": _entity_status_summary(hass, sorted(humidifier_outputs)),
-        "visual_alert_outputs": _entity_status_summary(hass, sorted(visual_alert_outputs)),
+        "fan_outputs": _entity_status_summary(hass, sorted(fan_outputs), outputs=True),
+        "humidifier_outputs": _entity_status_summary(hass, sorted(humidifier_outputs), outputs=True),
+        "visual_alert_outputs": _entity_status_summary(hass, sorted(visual_alert_outputs), outputs=True),
     }
 
 
@@ -566,6 +567,7 @@ def _humidifier_reconciliation_summary(runtime_data: dict[str, Any]) -> dict[str
             ],
             "desired": value.get("desired"),
             "observed": value.get("observed"),
+            "observation_basis": published_basis(value),
             "platform_action": value.get("platform_action"),
             "reconciliation": value.get("reconciliation"),
             "dispatch_result": value.get("dispatch_result"),
@@ -707,6 +709,9 @@ def _unavailable_configured_entities(
             continue
         if str(getattr(state, "state", "")).lower() in {"unknown", "unavailable"}:
             unavailable.append({"entity_id": entity_id, "status": str(state.state).lower()})
+        elif (entity_id.startswith(("fan.", "switch.", "humidifier.", "light."))
+              and observation_basis(state) in {"restored", "assumed"}):
+            unavailable.append({"entity_id": entity_id, "status": "unknown"})
     return unavailable
 
 
@@ -729,10 +734,14 @@ def _lane_output_summary(value: Any) -> dict[str, dict[str, Any]]:
     return rows
 
 
-def _entity_status_summary(hass: HomeAssistant, entity_ids: list[Any]) -> dict[str, Any]:
+def _entity_status_summary(hass: HomeAssistant, entity_ids: list[Any], *, outputs: bool = False) -> dict[str, Any]:
     counts = {"available": 0, "missing": 0, "unknown": 0, "unavailable": 0}
+    evidence = {"reported": 0, "assumed": 0, "restored": 0, "unknown": 0}
     for entity_id in entity_ids:
         state = hass.states.get(str(entity_id))
+        if outputs:
+            basis = observation_basis(state)
+            evidence[basis] += 1
         if state is None:
             counts["missing"] += 1
             continue
@@ -741,9 +750,11 @@ def _entity_status_summary(hass: HomeAssistant, entity_ids: list[Any]) -> dict[s
             state_text = "unknown"
         if state_text in {"unknown", "unavailable"}:
             counts[state_text] += 1
+        elif outputs and basis != "reported":
+            counts["unknown"] += 1
         else:
             counts["available"] += 1
-    return {"count": len(entity_ids), "by_status": counts}
+    return {"count": len(entity_ids), "by_status": counts, **({"observation_basis": evidence} if outputs else {})}
 
 
 def _unavailable_entity_summary(unavailable: list[dict[str, Any]]) -> dict[str, Any]:

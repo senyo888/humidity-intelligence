@@ -148,6 +148,30 @@ sole exception and may force only its configured ventilation outputs to 100%. Tu
 Manual off requests a fresh evaluation so normal deterministic AUTO ownership can
 resume immediately.
 
+Configured ventilation outputs can wake the existing engine when a provider
+returns, including a callable `unknown` state, or when a reliable report
+returns after a gap. They add no guidance inputs. During CO a recovery wake
+rechecks only the affected outputs, including a provider that briefly reports
+On or full speed before reporting Off or a lower speed after reload.
+A 30-second per-output window admits the
+return, its first reliable mismatch and a second interruption after a confirmed
+match. Further unresolved CO feedback in that window schedules one recheck at
+its end. Normal input and interval CO evaluations remain unrestricted. Fan
+isolation still suppresses commands.
+
+An unchanged ordinary ventilation request gets one attempt per target plus
+two retries on existing evaluations, at least 30 then 120 seconds apart.
+A changed intent, fresh provider evidence or a new handover can reopen it.
+An unresolved Auto or switch Off release can retry on the periodic check at
+least five minutes after the last attempt. Confirmed release ends AQ-only
+ownership, including during isolation. Manual relinquishes ordinary ownership.
+
+Within the AQ lane, each level keeps its own run window. The newest trigger
+owns each shared output even at lower speed. Simultaneous starts prefer
+level 2. Renewing continuous demand preserves this order. Expiry immediately
+re-evaluates surviving owners. A no-action gate retires expired timers and
+helpers without renewing windows or writing outputs.
+
 Humidifier control has separate truth layers:
 
 - effective lane demand after runtime gates and before humidifier-output isolation
@@ -162,12 +186,14 @@ production. Configured humidifier outputs are observed directly and are aggregat
 before writes; when both humidifier lanes share an output, demand is OR-owned and the
 engine emits at most one non-conflicting command for that output per evaluation.
 
-Output state-change events request coalesced evaluation and the configured engine
+Humidifier state-change events request coalesced evaluation and the configured engine
 interval remains the periodic reconciliation safety net. Reconciliation is bounded:
 one immediate dispatch, two delayed retries, then a visible fault latch until demand
 changes or observed output truth recovers. Missing, unknown, unavailable, unsupported,
 isolated, cross-family-owned, or active cross-entry-owned outputs suppress blind
-turn-on behavior. A generic Home Assistant `on` state is only observed output truth;
+turn-on behavior. Restored and assumed output states also suppress turn-on.
+The [output observation contract](docs/output-observation.md) describes the
+evidence and best-effort Off policy. A generic Home Assistant `on` state is only observed output truth;
 even an optional humidifier action attribute is platform-reported evidence, not proof
 of physical moisture production.
 
@@ -664,7 +690,10 @@ establishes a baseline. Changes are timed at the HA event, separately from
 physical and verified-report times. All clocks use the same age and spread limits.
 An optional Zigbee2MQTT extension publishes only allowlisted raw measurement
 reports. HI subscribes to the mapped channels and drops its in-memory timing
-evidence on disconnect or rebinding. Window ventilation estimates use reported temperature and humidity directly.
+evidence on disconnect or rebinding. The extension retains at most 256 recent
+transaction and raw value pairs per allowlisted device and role. For 30 seconds
+an intervening transaction cannot refresh a duplicate still in that set.
+Window ventilation estimates use reported temperature and humidity directly.
 Indoor and incoming RH that match to one decimal place at the room temperature give no directional benefit. The receiver owns no equipment output.
 
 The observer can offer window advice alongside a current zone or air-quality
@@ -843,10 +872,100 @@ Diagnostics permission and publication checks. Household and external MCP score
 projections remain comparison-only. Verified collecting counts can be rephrased
 while the score remains unavailable.
 
-The six empty-argument tools resolve the current chat question and use the same
-source permissions and bounded publication checks as the personal household
-reader. No shared grant, transport, raw state, user-supplied evidence or control
-is involved. The provider can receive a status, reason, fallback and typed
+The six signed-in tools retain their empty calls for dashboard questions
+and legacy routing. They also accept a bounded topic, purpose and scope.
+`helpers/evidence_request.py` checks the proposal against the authenticated
+turn and its routing context. It accepts no replacement question, model
+facts, IDs or room text from Assist. A structured read can proceed without
+a sentence match in the dashboard guide. The guide can still refine an
+explicit panel or combined room query. A client interprets indirect language
+and decides when to seek clarification. These checks reject recognised
+conflicts and unsupported scopes but cannot establish semantic correctness
+of an arbitrary interpretation.
+
+Each requested topic gets a separate current read with the same source
+permissions and bounded publication checks as the personal household
+reader. The next turn cannot implicitly choose the last of several requested
+subjects, even when one read failed. A continued room observation preserves
+its condition, equipment selector and control dependency. Approved room
+references are rechecked and can never supply cached facts. An alert question
+uses the completed control panel. Missing alert evidence cannot establish an
+empty list, alarm clearance or notification delivery.
+
+Signed-in air quality enquiries use the last completed control panel. Only
+an explicit trigger can identify the cause. An indoor air quality index
+alone cannot identify a pollutant. The dashboard measurement guide keeps
+its separate definition and units. For airing questions, resolve the
+product reference and humidity goal separately from the room scope.
+Opening questions can select independently qualified benefits. Closing
+questions can explain where HI advises against airing. Neither projection
+uses contact names or positions, infers an inverse effect, or issues a
+command. A house coverage gap and the priority gates still apply.
+
+A signed-in question about the current Reason field selects a fresh
+house control decision even after a narrower panel question. The answer
+summarises the authorised decision without quoting private card text.
+An explicit request for a definition stays with dashboard help. During
+a moisture alert both opening and closing questions retain the published
+hold and coverage limits. Each explains the limit for the requested action.
+
+The guidance evaluator can publish the first failed check as an optional
+`reading_gap` on a room and on the house. The code identifies the cause,
+indoor or outdoor pair or joint comparison, timing basis and any known
+channel. A joint timing failure identifies no single reading. Timing, bridge
+receipt, future timestamps and exposure mismatches remain distinct. Readers
+never parse displayed reasons, estimate timestamps or select a clock.
+An ordinary, independently qualified room can still supply its comparison
+and precautions when the house is incomplete. The reader rechecks the
+guidance publication, priority and destination-specific room grant before
+projecting a name or that room's result. A named read omits other rooms.
+An older or inconsistent publication cannot support a more specific diagnosis.
+
+An Assist question about opening any windows can identify independently
+qualified rooms where airing could help while retaining the whole-house
+limitation and precautions. A room mentioned in the explanation of a gap
+does not select that room for the next question.
+
+Signed-in Assist can filter a fresh house comparison by the published
+humidity position. This selection can span several airing decisions. It
+retains the matching precautions, partial coverage and counts of unnamed
+rooms. Numeric references still require the original group binding.
+An explicit HI temperature enquiry can start at house scope. The next
+turn can supply a room with the same current sharing checks. An in-range
+list after that house estimate uses the fresh indoor classification.
+When the house comparison is incomplete, the same qualified indoor
+classification can supply an in-range list with checked and configured
+counts. The airing decision stays unavailable. Partial areas cannot
+establish a whole-area indoor result.
+
+A house enquiry about both condensation and mould risk events reads
+the last completed alert assessment and the two risk badges through their
+own checked readers. Assist preserves the combined reply. A room follow-up
+rechecks control priority and the shared room risk readings. An invalidated
+control decision stops the reply before any risk assessment is appended.
+A structured explanation on the originating control tool retains the
+same room reader and alert check as an explanation on the dashboard tool.
+No event history or new source is implied. These routing choices are local
+to signed-in Assist.
+
+The same evaluator publishes a categorical `temperature_effect` from its
+existing indoor comfort projections. This requires a qualified indoor pair
+and both target bands. An outdoor or cross-pair timing gap can prevent
+airing advice while leaving this indoor estimate available. The projection
+distinguishes humidity already in range, improvements, possible overshoot
+and no improvement. A missing estimate or partial combined room contributes
+no verdict. The reader uses the same publication expiry, priority checks
+and room grants. It never derives a new target, reads display text or
+requests heating or cooling.
+
+Authenticated MCP uses the same topic catalogue and a stateless projection.
+The client supplies each requested room explicitly. The MCP channel checks
+its own room grants. Existing direct calls with `{}` and dashboard questions
+retain their separate response formats. The public guide and local household
+adapter do not accept these topic arguments.
+
+Signed-in Assist uses no shared grant, external transport, raw state,
+user-supplied evidence or control. The provider can receive a status, reason, fallback and typed
 facts. An ordinary answer can be explained conversationally. Protected
 answers require exact delivery. Each Assist result states its delivery mode,
 including denials and replies without facts. The conversation client owns
@@ -919,6 +1038,19 @@ Room numbers are retained. An anonymous or unmatched room cannot widen
 a request to other rooms. Short quantity follow-ups in Assist bind to the
 preceding topic before reading fresh evidence. External clients supply
 the topic in the current request. This adds no data source or control path.
+
+HI builds combined names from complete, recognised room categories. It
+retains directions and numbers, consumes the whole label and uses a slash
+between parts in answers. The grant still binds the original display name,
+room key and destination. Duplicate spoken forms cannot be selected. An
+exact standalone name takes precedence. A short part can refer to a shared
+combined area only when it is unique across the complete current roster,
+including unshared rooms. An authorised match carries the full name into
+follow-ups, with fresh checks on each read.
+
+A shared name creates no new sensor mapping. Conditions that require
+one pinned indoor pair still require that pair. Partial combined readings
+cannot supply a temperature estimate for the entire area.
 
 An airing shortlist with no matches returns the full comparison and keeps
 ordinary ventilation context. A single named match retains room scope.

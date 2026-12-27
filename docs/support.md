@@ -112,9 +112,10 @@ and does not independently prove which version is loaded. See
 [Candidate Registration Evidence](release-governance.md#candidate-registration-evidence)
 for the separate package, restart, and registration checks.
 
-The historical `v205_release_check` service name is unchanged. Its accepted manifest
-range and result wording cover v2.0.5-v2.0.12 plus v2.1.0-v2.1.2 beta/rc/stable and the
-exact versions v2.1.3-beta.1, v2.1.3-rc.1, v2.1.3, v2.2.0-beta.1, v2.2.0-beta.2, v2.2.0-beta.3, v2.2.0-beta.4, v2.2.0-beta.5, v2.2.0-beta.6, v2.2.0-rc.1, v2.2.0, v2.3.0-beta.1, v2.3.0-beta.2, v2.3.0-beta.3, v2.3.0-beta.4, v2.3.0-beta.5, v2.3.0-beta.6, v2.3.0-beta.7, v2.3.0-beta.8, v2.3.0-beta.9, v2.3.0-beta.10, v2.3.0-beta.11, v2.3.0-beta.12, v2.3.0-beta.13, v2.3.0-beta.14, v2.3.0-beta.15, v2.3.0-beta.16, v2.3.0-beta.17, v2.3.0-beta.18, v2.3.0-beta.19, v2.3.0-beta.20, v2.3.0-beta.21, v2.3.0-beta.22, v2.3.0-beta.23, v2.3.0-rc.1, v2.3.0-rc.2 and v2.3.0. The service remains
+The historical `v205_release_check` service name is unchanged. It accepts
+v2.0.5-v2.0.12 and v2.1.0-v2.1.2 (including beta and RC from v2.0.6),
+v2.1.3 (Beta 1, RC1, Stable), v2.2.0 (Betas 1–6, RC1, Stable), v2.3.0
+(Betas 1–23, RC1, RC2, Stable) and v2.3.1-beta.1. The service remains
 admin-only and runtime/device read-only, writes under
 `<config>/humidity_intelligence/exports/`, and cannot prove physical moisture output.
 Treat its entity-bearing report as local/private until reviewed or sanitized.

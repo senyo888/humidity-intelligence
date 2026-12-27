@@ -6,8 +6,9 @@ from dataclasses import dataclass
 
 from .conversation import (
     airing_list, asks_for_explanation, count_focus, follow_up, normalise, one_edit, question_words,
-    room_question, spoken_room, window_change,
+    room_connectors, room_question, spoken_room, window_change,
 )
+from .evidence_request import co_question, display_question, incomplete_scope, overview, software_update
 from .dashboard_topics import (
     COMPATIBLE_GUIDES,
     GUIDE_REVISION,
@@ -42,7 +43,8 @@ _LIVE_QUESTIONS = {
         r"(?:is it worth|should (?:i|we)|could (?:i|we)) (?:letting|let) (?:some |a little )?fresh air in"
         r"|(?:do we need|could we use) (?:some )?fresh air|(?:any|what s the) advice on (?:airing|the windows)"
         r"|"
-        r"(?:would it help to|(?:should|could|can) (?:i|we)|is it worth) (?:crack|cracking|open|opening) (?:a |the )?windows?(?: a little| for a bit)?"
+        r"(?:would it help to|(?:should|could|can|shall) (?:i|we)|is it worth) (?:crack|cracking|open|opening) "
+        r"(?:(?:a|the|any|some|our|my|all) )?windows?(?: a little| for a bit)?"
         r"|(?:would|could) (?:some )?(?:fresh air|airing(?: out)?(?: the house)?) help"
         r"|(?:is it worth|would it be worth) (?:airing out|airing|ventilating) (?:the house|the flat|the home)"
         r"|(?:(?:why )?should (?:i|we)|do (?:i|we) need to) "
@@ -136,12 +138,15 @@ def _one_typo(text, label):
 def conversation_choice(text):
     """Recognise a check-in or a single named topic, independent of the client."""
     query = question_words(text)
-    if _CHECK_IN.fullmatch(query):
+    if _CHECK_IN.fullmatch(query) or overview(query):
         return "check_in"
     if re.fullmatch(r"(?:do we have|have we got|is there) (?:a |the |our )?(?:stability )?score(?: yet)?"
                     r"|is (?:the |my |our )?(?:stability )?score (?:ready|available)(?: yet)?", query):
         return "stability"
-    noun = _ENDING.sub("", _INTRO.sub("", query))
+    # A source after a topic identifies HI just as it does before the topic.
+    # Retain place, time and other qualifiers for the ordinary scope checks.
+    query = re.sub(r" (?:from|on|with) (?:hi|humidity intelligence)$", "", query)
+    noun = _ENDING.sub("", _INTRO.sub("", query)).removeprefix("any ")
     if noun in {"stability scoot", "stability ah scoot"}:
         return "stability"
     for subject, labels in _CHOICES.items():
@@ -375,9 +380,7 @@ def _live_badge(question, selected):
     if (_GENERAL.search(q) or _HISTORY.search(re.sub(r"\b(?:seven|7) day drift\b", "drift", q))
             or re.search(r"\b(?:explain|badge meaning|calculate|calculated|definition|history|on my screen)\b", q)):
         return None, None
-    if re.search(r"\b(?:co|carbon monoxide)\b", q) and re.search(
-        r"\b(?:alarms?|alerts?|emergency|clear|cleared|active|safe|detected)\b", q
-    ):
+    if co_question(q):
         return "co_status", None
     q = re.sub(r"\b(?:humdity|humidty|humdidity)\b", "humidity", q)
     q = re.sub(r"\b(?:muold|mou[l]?d|molud|moudl)\b", "mould", q)
@@ -389,13 +392,19 @@ def _live_badge(question, selected):
                     r"|is (?:the |an? |my |any )?(?:hi )?notifications?(?: active| on| pending| sent| delivered)?"
                     r"|(?:did|has) hi (?:send|sent) (?:an? |the )?notification|(?:was|is) (?:my |the )?notification delivered)", q):
         return "notification", None
-    if re.fullmatch(r"(?:is there|are there|do we have|have we got|has hi (?:got|recorded)) "
+    if re.fullmatch(r"(?:any|what|which) (?:hi warnings?|warnings? (?:from|on) (?:hi|humidity intelligence))", q):
+        return "control", None
+    panel = re.sub(r"\bhumidity intelligence\b", "hi", q)
+    panel = re.sub(r" (?:on|from|in|for|with) hi$", "", panel)
+    if re.fullmatch(r"(?:is there|are there|do we have|have we got|has hi (?:got|recorded)|does hi have|is hi showing) "
                     r"(?:(?:an?|any|active|hi|mould|mold|moisture|humidity|condensation|co|current) )*alerts?(?: active)?"
-                    r"|is hi in alert mode|(?:any|what|which) (?:hi )?(?:active )?alerts?(?: are active)?"
+                    r"|is hi in alert mode|(?:any|what|which|and|what about|how about) (?:hi )?(?:active )?"
+                    r"(?:(?:mould|mold|humidity|condensation|moisture) )?alerts?(?: are active| i should know about)?"
+                    r"|(?:hi )?(?:active )?alerts"
                     r"|(?:is|are) (?:the |an? |any )?(?:hi )?alerts? (?:active|on)"
                     r"|(?:what|which) zone(?:s)? (?:is|are) (?:active|running|selected|on)"
                     r"|(?:what|which) (?:(?:is|s) )?(?:the )?(?:current )?(?:hi |air control )?(?:mode|alert|control status)"
-                    r"|what (?:is|s) (?:the )?(?:current )?air control doing|is hi (?:on hold|in a hold|paused)", q):
+                    r"|what (?:is|s) (?:the )?(?:current )?air control doing|is hi (?:on hold|in a hold|paused)", panel):
         return "control", None
     if re.fullmatch(r"is (?:hi|humidity intelligence|(?:the )?(?:current )?air control) "
                     r"(?:showing )?ready(?: and monitoring)? or (?:is there |showing |in )?(?:an? )?alert(?: mode)?", q):
@@ -518,6 +527,9 @@ def explain_dashboard(question="", *, selected=None, layout=None, revision=None)
         r"|what does (?:hi|humidity intelligence) do", question_words(question)
     ):
         return explain_dashboard(selected="overview", layout=layout, revision=revision)
+    if not selected and software_update(question_words(question)):
+        return {"status": "unavailable", "basis": "software_update",
+                "answer": "I can’t check for HI releases here. Check the integration update in Home Assistant."}
     if request := _attention(question):
         badge = request.kind
         if layout == "standalone" or (selected and not (
@@ -528,7 +540,7 @@ def explain_dashboard(question="", *, selected=None, layout=None, revision=None)
                 **({"requested_room": request.room} if request.room else {}),
                 **({"device_question": request.device_question} if request.device_question else {}),
                 "answer": "I don’t have permission here to read the current result."}
-    query = _query(words)
+    query = room_connectors(_query(words))
     # A colour describes the resident's display. Keep it in the original words
     # for the disclaimer, but allow a complete sample question about that score.
     quantity = re.sub(rf"\b{_COLOURS} (?=stability score\b)", "", query, count=1)
@@ -571,8 +583,8 @@ def explain_dashboard(question="", *, selected=None, layout=None, revision=None)
         focus = "ready_alerts" if re.search(r"\balerts?\b", words) else "ready"
     elif requested == "control" and re.search(r"\bzones?\b", words):
         focus = "zones"
-    elif requested == "control" and re.search(r"\balerts?\b", words):
-        kind = re.search(r"\b(mould|mold|humidity|condensation)\b", words)
+    elif requested == "control" and re.search(r"\b(?:alerts?|warnings?)\b", words):
+        kind = re.search(r"\b(mould|mold|humidity|condensation)\b", words.replace("humidity intelligence", "hi"))
         focus = kind[1].replace("mold", "mould") + "_alert" if kind else "alerts"
     elif requested == "control":
         focus = "panel"
@@ -580,6 +592,11 @@ def explain_dashboard(question="", *, selected=None, layout=None, revision=None)
         return _clarify("Which room do you mean? Please give one room name.")
     parts = re.split(r"\b(?:and|then|also|or)\b", labels)
     choice = conversation_choice(question) if not selected and not layout and revision is None else None
+    if (not choice and not requested and selected in (None, "logo", "rooms")
+            and re.search(r"\b(?:windows?|airing)\b", query) and not display_question(query)
+            and not (room_question(query) or window_change(query) or airing_list(query))
+            and incomplete_scope(query)):
+        return _clarify("Which room do you mean, or would you like whole-house window advice?")
     if len(parts) > 1 and not choice and not requested and count_focus(query) != "score_count" and any(
         _live_subject(_query(part)) or conversation_choice(part) for part in parts
     ):

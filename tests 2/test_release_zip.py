@@ -80,6 +80,44 @@ class ReleaseZipTests(unittest.TestCase):
         self.assertEqual("2.1.2-beta.1", json.loads((destination / "manifest.json").read_bytes())["version"])
         self.assertFalse((destination / "humidity_intelligence").exists())
 
+    def test_incomplete_candidate_cannot_build_or_verify_even_with_local_helper(self):
+        manifest = self.component / "manifest.json"
+        manifest.write_text(json.dumps({"domain": "humidity_intelligence", "version": "2.3.1-beta.1"}))
+        incomplete = self.commit_all()
+        helper = "helpers/evidence_request.py"
+        (self.component / helper).write_text("VALUE = 1\n")
+        # An archive matching the incomplete commit used to pass verification.
+        archive = self.root / builder.FILENAME
+        archive.write_bytes(self.make_zip((name, (self.component / name).read_bytes()) for name in self.files))
+        output = self.root / "out"
+        with self.assertRaisesRegex(builder.PackageError, r"helpers/evidence_request\.py"):
+            builder.package(self.repo, incomplete, output=output)
+        self.assertFalse(output.exists())
+        with self.assertRaisesRegex(builder.PackageError, r"helpers/evidence_request\.py"):
+            builder.package(self.repo, incomplete, verify=archive)
+
+        complete = self.commit_all()
+        builder.package(self.repo, complete, output=output)
+        with zipfile.ZipFile(output / builder.FILENAME) as package:
+            self.assertEqual(package.read(helper), b"VALUE = 1\n")
+        with self.assertRaisesRegex(builder.PackageError, "inventory"):
+            builder.package(self.repo, complete, verify=archive)
+
+    def test_evidence_helper_version_boundary(self):
+        manifest = self.component / "manifest.json"
+        for version in ("2.3.0", "2.3.1-rc.1", "2.3.1", "2.3.2-beta.1"):
+            with self.subTest(version=version):
+                manifest.write_text(json.dumps({"domain": "humidity_intelligence", "version": version}))
+                commit = self.commit_all()
+                if version == "2.3.0":
+                    self.assertEqual(builder.source(self.repo, commit)[1], version)
+                else:
+                    with self.assertRaisesRegex(builder.PackageError, r"helpers/evidence_request\.py"):
+                        builder.source(self.repo, commit)
+        (self.component / "helpers/evidence_request.py").write_text("  \n")
+        with self.assertRaisesRegex(builder.PackageError, r"helpers/evidence_request\.py"):
+            builder.source(self.repo, self.commit_all())
+
     def test_pins_selected_version_and_validates_tag_identity(self):
         self.git("tag", "v2.1.2-beta.1")
         builder.package(self.repo, self.commit, output=self.root / "tagged", tag="v2.1.2-beta.1")

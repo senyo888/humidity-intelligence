@@ -64,6 +64,99 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
         await dr.async_load(self.hass)
         await er.async_load(self.hass)
 
+    async def test_co_recovers_only_returning_outputs_and_bounds_provider_echoes(self):
+        """Exercise HA state subscriptions, coalesced recovery and real service routing."""
+        module = importlib.import_module(PACKAGE + ".automations.engine")
+        fan, relay = "fan.example", "switch.example"
+        entry = SimpleNamespace(entry_id="example", options={}, data={
+            "telemetry": [{"sensor_type": "co", "entity_id": "sensor.example_co",
+                           "room": "Example", "level": "level1"}],
+            "zones": {"zone1": {"enabled": True, "outputs": [fan, relay]}},
+            "ventilation_guidance": {"enabled": True},
+        })
+        isolation = SimpleNamespace(is_on=False)
+        self.hass.data[module.DOMAIN] = {entry.entry_id: {
+            "hi_input_booleans": {
+                "air_control_manual_override": SimpleNamespace(is_on=True),
+                "air_control_enabled": SimpleNamespace(is_on=False),
+                "air_isolate_fan_outputs": isolation,
+            },
+            "hi_timers": {"air_control_pause": SimpleNamespace(native_value="active")},
+        }}
+        calls = []
+        set_state = self.hass.states.async_set
+
+        @core.callback
+        def capture(call):
+            target = call.data["entity_id"]
+            calls.append((target, call.service, call.data.get("percentage")))
+            if target == relay and self.hass.states.get(relay) is not None and len(calls) < 10:
+                # A failed attempt causes an immediate provider restart.
+                set_state(relay, "unavailable")
+                set_state(relay, "off")
+
+        for domain, service in (("fan", "turn_on"), ("fan", "set_percentage"), ("switch", "turn_on")):
+            self.hass.services.async_register(domain, service, capture)
+
+        async def drain():
+            # HA can schedule indexed state callbacks in the next loop turn.
+            for _ in range(6):
+                await self.hass.async_block_till_done()
+                await asyncio.sleep(0)
+
+        set_state("sensor.example_co", "200", {"unit_of_measurement": "ppm"})
+        set_state(fan, "unavailable")
+        engine = module.HIAutomationEngine(self.hass, entry)
+        self.addAsyncCleanup(engine.async_stop)
+        await engine.async_start()
+        await drain()
+        self.assertTrue(engine._co_emergency_active)
+        self.assertFalse({fan, relay}.intersection(engine.guidance_sources))
+        calls.clear()
+        set_state(fan, "unknown")
+        await drain()
+        self.assertEqual(calls, [(fan, "turn_on", None), (fan, "set_percentage", 100)])
+        calls.clear()
+        set_state(fan, "on", {"percentage": 33})
+        await drain()
+        self.assertEqual(calls, [(fan, "set_percentage", 100)])
+        calls.clear()
+        for pct in (50, 66, 100):
+            set_state(fan, "on", {"percentage": pct})
+        await drain()
+        self.assertFalse(calls)
+        # Reload can restore a matching snapshot before the provider
+        # publishes live Off. Both outputs must still be corrected.
+        set_state(fan, "unavailable", {"restored": True})
+        set_state(relay, "unavailable", {"restored": True})
+        set_state(fan, "on", {"percentage": 100})
+        set_state(relay, "on")
+        await drain()
+        self.assertFalse(calls)
+        set_state(fan, "off")
+        await drain()
+        self.assertEqual(calls, [(fan, "turn_on", None), (fan, "set_percentage", 100)])
+        calls.clear()
+        set_state(relay, "off")
+        await drain()
+        self.assertEqual(calls, [(relay, "turn_on", None)])
+        calls.clear()
+        await engine._periodic_check(None)
+        await drain()
+        self.assertCountEqual(calls, [(relay, "turn_on", None), (fan, "turn_on", None),
+                                      (fan, "set_percentage", 100)])
+        calls.clear()
+        isolation.is_on = True
+        await engine.async_request_evaluate()
+        await drain()
+        self.assertFalse(calls)
+        await engine.async_stop()
+        self.assertFalse(engine._co_recovery_rechecks)
+        set_state(fan, "unavailable")
+        set_state(fan, "on", {"percentage": 33})
+        await drain()
+        self.assertFalse(calls)
+
     async def test_local_brand_images_are_served_without_cdn_or_cache(self):
         """Exercise HA discovery and its authenticated integration image handler."""
         from homeassistant.components import brands

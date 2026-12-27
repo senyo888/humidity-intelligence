@@ -16,7 +16,7 @@ from homeassistant.helpers.event import async_track_state_change_event, async_tr
 from homeassistant.util import dt as dt_util
 
 from ..helpers.equipment import selected_outputs as pin_selected_outputs
-from ..helpers.output_binding import output_binding
+from ..helpers.output_binding import observation_basis, output_binding
 from ..helpers.air_quality import AQ_CANONICAL_UNITS, capture_configured_aq_evidence, parse_aq_value
 from ..const import (
     ALERT_THRESHOLD_BOUNDS,
@@ -107,6 +107,31 @@ _MAX_STATE_LENGTH = 255
 _TRUNCATION_SUFFIX = " [full in attribute]"
 _HUMIDIFIER_OUTPUT_DOMAINS = {"humidifier", "fan", "switch"}
 _DISPLAY_OUTPUT_SUMMARY_MAX_BYTES = 192
+_VENTILATION_RETRY_DELAYS = (30, 120)
+_VENTILATION_RECOVERY_WINDOW = 30
+_VENTILATION_RELEASE_RECHECK = 300
+
+
+@dataclass
+class _VentilationAttempt:
+    """One ordinary command budget, independent of demand and CO authority."""
+
+    intent: str
+    available: bool
+    reported: bool
+    attempts: int = 0
+    retry_at: float = 0.0
+
+
+@dataclass
+class _RecoveryWindow:
+    """Bound feedback-triggered work even if a command itself flaps the provider."""
+
+    until: float
+    emergency: bool
+    reported: bool
+    matched: bool = False
+    rearmed: bool = False
 
 
 @dataclass(frozen=True)
@@ -165,6 +190,8 @@ class HIAutomationEngine:
         self._periodic = None
         self._aq_tasks: Dict[str, asyncio.Task] = {}
         self._aq_trigger_active: Dict[str, bool] = {}
+        self._aq_deadlines: dict[str, float] = {}
+        self._aq_trigger_order: list[str] = []
         self._visual_alert_tasks: Dict[Tuple[str, str, str], asyncio.Task] = {}
         self._visual_alert_retiring: set[asyncio.Task] = set()
         self._visual_alert_manual_epoch = 0
@@ -179,6 +206,16 @@ class HIAutomationEngine:
         self._evaluate_lock: Optional[asyncio.Lock] = None
         self._evaluate_task: Optional[asyncio.Task] = None
         self._evaluate_pending = False
+        self._ventilation_sources: set[str] = set()
+        self._awaiting_output_report: set[str] = set()
+        self._recovery_windows: dict[str, _RecoveryWindow] = {}
+        self._co_recovery_rechecks: dict[str, asyncio.TimerHandle] = {}
+        self._recovering_outputs: set[str] = set()
+        self._recovery_task: asyncio.Task | None = None
+        self._recovery_targets: set[str] | None = None
+        self._pending_recovery_targets: set[str] | None = None
+        self._ventilation_attempts: dict[str, _VentilationAttempt] = {}
+        self._managed_ventilation: dict[str, str] = {}
         self.guidance_sources: tuple[str, ...] = ()
         self._guidance_evaluated_inputs: tuple | None = None
         self.guidance_alert_sources: tuple[tuple[str, str, str], ...] = ()
@@ -220,7 +257,17 @@ class HIAutomationEngine:
         sources = self._evaluation_sources()
         if self._cfg("ventilation_guidance", {}):
             self.guidance_sources = tuple(sources)
-        self._unsub = async_track_state_change_event(self.hass, sources, self._handle_change)
+        # A control input always keeps its original event semantics.
+        # Ventilation-only feedback is never a guidance input.
+        self._ventilation_sources = {
+            eid for eid in self._all_fan_outputs() if eid.startswith(("fan.", "switch."))
+        }.difference(self._evaluation_sources(include_humidifiers=False))
+        self._awaiting_output_report = {
+            eid for eid in self._ventilation_sources if not _state_is_reported(self.hass.states.get(eid))
+        }
+        self._unsub = async_track_state_change_event(
+            self.hass, sorted(self._ventilation_sources.union(sources)), self._handle_change
+        )
         self._periodic = async_track_time_interval(
             self.hass,
             self._periodic_check,
@@ -240,6 +287,10 @@ class HIAutomationEngine:
         integration's bounded unload wait fails."""
         self._stopped = True
         self._evaluate_pending = False
+        self._recovering_outputs.clear()
+        self._awaiting_output_report.clear()
+        self._recovery_windows.clear()
+        self._cancel_co_recovery_rechecks()
         if self._periodic:
             self._periodic()
             self._periodic = None
@@ -248,7 +299,7 @@ class HIAutomationEngine:
         current = asyncio.current_task()
         tasks = {
             task for task in (
-                self._evaluate_task, self._startup_recheck_task,
+                self._evaluate_task, self._startup_recheck_task, self._recovery_task,
                 self._co_clear_recheck_task, *self._aq_tasks.values(),
                 *self._visual_alert_tasks.values(), *self._humidifier_retry_tasks.values(),
                 *self._visual_alert_retiring,
@@ -266,8 +317,14 @@ class HIAutomationEngine:
                 self._unsub()
                 self._unsub = None
         self._startup_recheck_task = None
+        self._recovery_task = None
+        self._ventilation_attempts.clear()
+        self._managed_ventilation.clear()
         self._co_clear_recheck_task = None
         self._aq_tasks.clear()
+        self._aq_deadlines.clear()
+        self._aq_trigger_order.clear()
+        self._aq_trigger_active.clear()
         self._humidifier_retry_tasks.clear()
         self._visual_alert_tasks.clear()
         self._visual_alert_retiring.clear()
@@ -290,6 +347,12 @@ class HIAutomationEngine:
             self._revoke_visual_alerts()
         if self._stopped:
             return
+        entity_id = event_data.get("entity_id")
+        if entity_id in self._ventilation_sources:
+            await self._handle_ventilation_change(
+                entity_id, event_data.get("old_state"), event_data.get("new_state")
+            )
+            return
         if any(item.get("sensor_type") == "co" and item.get("entity_id") == event_data.get("entity_id")
                for item in self.telemetry):
             state = event_data.get("new_state")
@@ -303,6 +366,112 @@ class HIAutomationEngine:
         if self._is_pause_timer_countdown_update(event):
             return
         await self.async_request_evaluate()
+
+    async def _handle_ventilation_change(self, eid: str, old: Any, new: Any) -> None:
+        """Watch provider returns, not ordinary command echoes or attribute churn."""
+        returning = not _ventilation_available(old) and _ventilation_available(new)
+        if returning or not _state_is_reported(new):
+            self._awaiting_output_report.add(eid)
+        first_report = eid in self._awaiting_output_report and _state_is_reported(new)
+        if first_report:
+            self._awaiting_output_report.discard(eid)
+        # A reloaded provider may publish its old matching state before
+        # switching to the actual Off or partial speed. Only the edge away
+        # from On/full speed matters, not subsequent ramp or preset updates.
+        lost_co_response = (
+            self._co_emergency_active and _state_is_reported(old) and old.state == "on"
+            and _state_is_reported(new) and (
+                new.state == "off" or (
+                    eid.startswith("fan.") and new.state == "on"
+                    and _ventilation_matches(eid, old, "100")
+                    and (speed := _to_float(new.attributes.get("percentage"))) is not None
+                    and 0 <= speed < 100
+                )
+            )
+        )
+        intent = self._managed_ventilation.get(eid)
+        if intent and _ventilation_matches(eid, new, intent):
+            self._ventilation_attempts.pop(eid, None)
+            if intent == FAN_OUTPUT_LEVEL_AUTO:
+                self._managed_ventilation.pop(eid)
+            if window := self._recovery_windows.get(eid):
+                window.matched = True
+            if handle := self._co_recovery_rechecks.pop(eid, None):
+                handle.cancel()
+        elif lost_co_response or ((returning or first_report)
+              and (self._co_emergency_active or eid in self._managed_ventilation
+                   or eid in self._all_zone_outputs()
+                   or any(eid in self.aq[level]["outputs"] for level in self._aq_trigger_order))):
+            # A provider can return callable but unknown and then report a
+            # partial speed or Off. Do not chase subsequent percentage changes.
+            self._queue_recovery(eid)
+            return
+        if eid in self._configured_humidifier_outputs():
+            # Preserve the existing humidifier watcher on a conflicting mapping.
+            # Its state updates must not echo emergency commands.
+            await self.async_request_evaluate(recovery_targets=set() if self._co_emergency_active else None)
+
+    def _queue_recovery(self, eid: str) -> None:
+        self._recovering_outputs.add(eid)
+        if self._recovery_task is None:
+            self._recovery_task = asyncio.create_task(self._reevaluate_recovery())
+
+    def _defer_co_recovery(self, eid: str, delay: float) -> None:
+        """Coalesce unresolved CO mismatches at the edge of a feedback burst."""
+        if eid in self._co_recovery_rechecks:
+            return
+
+        def recheck() -> None:
+            self._co_recovery_rechecks.pop(eid, None)
+            if not self._stopped and self._co_emergency_active:
+                self._queue_recovery(eid)
+
+        self._co_recovery_rechecks[eid] = asyncio.get_running_loop().call_later(delay, recheck)
+
+    def _cancel_co_recovery_rechecks(self) -> None:
+        for handle in self._co_recovery_rechecks.values():
+            handle.cancel()
+        self._co_recovery_rechecks.clear()
+
+    async def _reevaluate_recovery(self) -> None:
+        """Combine a burst of provider arrivals without replaying old commands."""
+        await asyncio.sleep(0)
+        self._recovery_task = None
+        recovered = set()
+        now = self._monotonic()
+        for eid in self._recovering_outputs:
+            state = self.hass.states.get(eid)
+            if not _ventilation_available(state):
+                continue
+            if self._co_emergency_active and _ventilation_matches(eid, state, "100"):
+                continue
+            # Some providers cycle unavailable -> Off on every failed command.
+            # Admit one return plus its first reliable report per target. This
+            # bounds only feedback wakes, never CO from inputs or the interval.
+            reported = _state_is_reported(state)
+            window = self._recovery_windows.get(eid)
+            if window and window.until > now and window.emergency == self._co_emergency_active:
+                if window.matched and not window.rearmed:
+                    # A confirmed match followed by another interruption can
+                    # be a second real outage. Permit one immediate restart.
+                    window.rearmed = True
+                elif window.reported or not reported:
+                    if self._co_emergency_active:
+                        self._defer_co_recovery(eid, window.until - now)
+                    continue
+                window.matched = False
+                window.reported = reported
+            else:
+                self._recovery_windows[eid] = _RecoveryWindow(
+                    now + _VENTILATION_RECOVERY_WINDOW, self._co_emergency_active, reported
+                )
+            self._ventilation_attempts.pop(eid, None)
+            recovered.add(eid)
+        self._recovering_outputs.clear()
+        if not self._stopped and recovered:
+            await self.async_request_evaluate(
+                recovery_targets=recovered if self._co_emergency_active else None
+            )
 
     def _is_pause_timer_countdown_update(self, event) -> bool:
         """Return whether an event only refreshes the active pause countdown."""
@@ -322,9 +491,17 @@ class HIAutomationEngine:
         )
 
     async def _periodic_check(self, now) -> None:
+        # An ignored release can leave an AQ-only output running. After the
+        # normal retry budget, only the interval can rearm one slow Auto/Off
+        # attempt. Never restart an exhausted ordinary positive demand here.
+        for record in self._ventilation_attempts.values():
+            if (record.intent == FAN_OUTPUT_LEVEL_AUTO
+                    and record.attempts > len(_VENTILATION_RETRY_DELAYS)
+                    and self._monotonic() >= record.retry_at):
+                record.attempts = len(_VENTILATION_RETRY_DELAYS)
         await self.async_request_evaluate()
 
-    async def async_request_evaluate(self) -> None:
+    async def async_request_evaluate(self, *, recovery_targets: set[str] | None = None) -> None:
         """Run evaluation unless stopped, coalescing concurrent requests.
 
         A request during an active cycle queues a follow-up and returns without
@@ -333,6 +510,11 @@ class HIAutomationEngine:
             return
         evaluate_lock = self._get_evaluate_lock()
         if evaluate_lock.locked():
+            # A normal request always wins over recovery-only requests.
+            if not self._evaluate_pending or recovery_targets is None:
+                self._pending_recovery_targets = recovery_targets
+            elif self._pending_recovery_targets is not None:
+                self._pending_recovery_targets.update(recovery_targets)
             self._evaluate_pending = True
             _LOGGER.debug(
                 "HI entry %s evaluation already running; queued one follow-up cycle.",
@@ -344,12 +526,16 @@ class HIAutomationEngine:
             try:
                 while not self._stopped:
                     self._evaluate_pending = False
+                    self._recovery_targets = recovery_targets
+                    self._pending_recovery_targets = None
                     await self._evaluate()
                     if not self._evaluate_pending:
                         break
+                    recovery_targets = self._pending_recovery_targets
             finally:
                 self._evaluate_task = None
                 self._evaluate_pending = False
+                self._recovery_targets = self._pending_recovery_targets = None
 
     def _get_evaluate_lock(self) -> asyncio.Lock:
         if self._evaluate_lock is None:
@@ -516,11 +702,17 @@ class HIAutomationEngine:
             # pause, manual override, and normal control locks.
             if self._manual_override_active():
                 self._revoke_visual_alerts()
+            if self._manual_override_active() or self._fan_outputs_isolated():
+                self._ventilation_attempts.clear()
             if self._co_emergency_active and self._co_clear_ready():
                 self._co_emergency_active = False
                 self._co_below_since = None
                 self._cancel_co_clear_recheck()
+                self._cancel_co_recovery_rechecks()
+            if not self._co_emergency_active:
+                self._recovery_targets = None
             if self._co_emergency_triggered():
+                self._ventilation_attempts.clear()
                 await self._sync_visual_alert_tasks([])
                 await self._apply_co_emergency()
                 if self._fan_outputs_isolated():
@@ -570,7 +762,7 @@ class HIAutomationEngine:
                     await self._set_runtime_reason(
                         self._with_isolation_notice(
                             gate_status.technical_reason
-                            or "Global gate is blocking automation, so outputs were moved to a safe state."
+                            or "A global gate is blocking automation. HI selected the configured safe state."
                         ),
                         display_facts_factory=lambda: self._gate_display_facts(
                             gate_status, action="safe_state"
@@ -578,6 +770,7 @@ class HIAutomationEngine:
                     )
                 else:
                     await self._clear_alert_runtime_state()
+                    await self._retire_expired_aq()
                     await self._set_runtime_mode("global_gate", "GLOBAL GATE")
                     await self._set_runtime_reason(
                         self._with_isolation_notice(
@@ -690,7 +883,9 @@ class HIAutomationEngine:
                 await self._deactivate_aq_activity(set_fan_auto=not zone_outputs_active)
 
             if not (zone1_active or zone2_active):
-                await self._set_zone_outputs_auto(exclude=self._active_aq_outputs() if aq_active else None)
+                await self._set_zone_outputs_auto(
+                    exclude=[eid for detail in aq_details for eid in detail["outputs"]]
+                )
 
             runtime_mode = "normal"
             runtime_display = "NORMAL"
@@ -706,7 +901,7 @@ class HIAutomationEngine:
                 runtime_mode = zone2_mode or "bathroom"
                 runtime_display = self._zone_display_label("zone2", runtime_mode)
             elif aq_active:
-                selection = aq_details
+                selection = [detail for detail in aq_details if detail["outputs"]]
                 runtime_mode = "air_quality"
                 runtime_display = "AIR QUALITY"
             monitoring_reason = _MONITORING_REASON
@@ -865,12 +1060,11 @@ class HIAutomationEngine:
             parts.append(f"{name}={state.state if state else 'unknown'}")
         return ", ".join(parts) if parts else "no presence entities configured"
 
-    def _evaluation_sources(self) -> List[str]:
+    def _evaluation_sources(self, *, include_humidifiers: bool = True) -> List[str]:
         sources = [t["entity_id"] for t in self.telemetry if t.get("entity_id")]
         sources.extend(self.presence_gate.get("entities", []) or [])
-        for cfg in self.humidifiers.values():
-            if isinstance(cfg, dict):
-                sources.extend(cfg.get("outputs", []) or [])
+        if include_humidifiers:
+            sources.extend(self._configured_humidifier_outputs())
         data = self.hass.data.get(DOMAIN, {}).get(self.entry.entry_id, {})
         booleans = data.get("hi_input_booleans", {})
         timers = data.get("hi_timers", {})
@@ -976,6 +1170,8 @@ class HIAutomationEngine:
             all_outputs = self._all_fan_outputs()
             outputs_to_auto = [entity_id for entity_id in all_outputs if entity_id not in outputs]
             await self._set_fan_outputs_auto(outputs_to_auto)
+        if self._recovery_targets is not None:
+            outputs = [eid for eid in outputs if eid in self._recovery_targets]
         await self._set_fan_outputs_level(
             outputs,
             "100",
@@ -1593,40 +1789,30 @@ class HIAutomationEngine:
         return selected_level, trigger_details, tuple(trigger_facts)
 
     async def _handle_aq(self, *, checked: set[str] | None = None) -> Tuple[bool, List[Dict[str, Any]]]:
-        active = False
         active_details: List[Dict[str, Any]] = []
-        configured_levels = set(self.aq.keys())
-        for level in ("level1", "level2"):
-            if level in configured_levels:
-                continue
-            await self._cancel_aq_task(level)
-            await self._set_aq_level_active(level, False)
-            await self._clear_aq_level_timer(level)
-            self._aq_trigger_active[level] = False
-
-        for level, cfg in self.aq.items():
-            if not cfg.get("enabled"):
+        now = self._monotonic()
+        # A tie in the same evaluation uses canonical level order (level2
+        # wins), independent of configuration insertion order or speed.
+        for level in sorted({"level1", "level2", *self.aq}):
+            cfg = self.aq.get(level, {})
+            if not cfg.get("enabled") or not cfg.get("outputs"):
                 await self._cancel_aq_task(level)
                 await self._set_aq_level_active(level, False)
                 await self._clear_aq_level_timer(level)
-                self._aq_trigger_active[level] = False
-                continue
-            outputs = cfg.get("outputs", [])
-            if not outputs:
-                await self._cancel_aq_task(level)
-                await self._set_aq_level_active(level, False)
-                await self._clear_aq_level_timer(level)
-                self._aq_trigger_active[level] = False
                 continue
             task = self._aq_tasks.get(level)
-            running = bool(task and not task.done())
+            running = bool(task and not task.done() and self._aq_deadlines.get(level, 0) > now)
             trigger_details, trigger_facts = self._aq_trigger_evaluation(level, cfg, checked=checked)
             triggered = bool(trigger_details)
             previously_triggered = self._aq_trigger_active.get(level, False)
             if triggered:
-                active = True
+                # Renewing a continuous demand must not displace a later trigger.
+                if not previously_triggered or level not in self._aq_trigger_order:
+                    if level in self._aq_trigger_order:
+                        self._aq_trigger_order.remove(level)
+                    self._aq_trigger_order.append(level)
                 if not running or not previously_triggered:
-                    await self._start_aq(level, cfg)
+                    await self._start_aq(level, cfg, now=now)
                     running = True
             elif not running:
                 await self._cancel_aq_task(level)
@@ -1634,7 +1820,6 @@ class HIAutomationEngine:
                 await self._clear_aq_level_timer(level)
             self._aq_trigger_active[level] = triggered
             if running or triggered:
-                active = True
                 active_details.append({
                     "level": level,
                     "outputs": cfg.get("outputs", []),
@@ -1649,7 +1834,17 @@ class HIAutomationEngine:
                     "triggers": trigger_details
                     or ["AQ run window is still active from a recent trigger."],
                 })
-        return active, active_details
+        # Resolve every shared output first. An overridden level keeps its
+        # own deadline and its unshared outputs, including across recovery.
+        owners = {eid: level for level in self._aq_trigger_order
+                  for eid in self.aq[level]["outputs"]}
+        for detail in active_details:
+            detail["outputs"] = [eid for eid, owner in owners.items() if owner == detail["level"]]
+            if detail["outputs"]:
+                await self._set_fan_outputs_level(detail["outputs"], detail["output_level"])
+            else:
+                detail["shared_held"] = True
+        return bool(active_details), active_details
 
     def _aq_trigger_evaluation(
         self,
@@ -1730,16 +1925,12 @@ class HIAutomationEngine:
             "crossed_trigger_count": evidence["bad_trigger_count"],
         }
 
-    async def _start_aq(self, level: str, cfg: Dict[str, Any]) -> None:
+    async def _start_aq(self, level: str, cfg: Dict[str, Any], *, now: float | None = None) -> None:
         if self._manual_override_active():
             return
-        outputs = cfg.get("outputs", [])
-        output_level = _normalize_fan_level(
-            cfg.get("output_level", ZONE_OUTPUT_LEVEL_DEFAULT),
-            ZONE_OUTPUT_LEVEL_DEFAULT,
-        )
         duration = _bounded_int(cfg.get("run_duration", 30), 1, 24 * 60, 30) * 60
-        await self._set_fan_outputs_level(outputs, output_level)
+        deadline = (self._monotonic() if now is None else now) + duration
+        self._aq_deadlines[level] = deadline
         await self._set_aq_level_active(level, True)
         await self._set_aq_level_timer(level, duration)
 
@@ -1748,19 +1939,13 @@ class HIAutomationEngine:
 
         async def _timer() -> None:
             try:
-                await asyncio.sleep(duration)
-                if self._manual_override_active():
+                await asyncio.sleep(max(0, deadline - self._monotonic()))
+                if self._aq_tasks.get(level) is not asyncio.current_task():
                     return
-                if self._aq_trigger_details(level, cfg):
-                    await self._start_aq(level, cfg)
-                else:
-                    reserved = self._aq_outputs_reserved_by_other_levels(level)
-                    outputs_to_auto = [entity_id for entity_id in outputs if entity_id not in reserved]
-                    await self._set_fan_outputs_auto(outputs_to_auto)
-                    await self._set_aq_level_active(level, False)
-                    await self._clear_aq_level_timer(level)
-                    self._aq_trigger_active[level] = False
-                    await self.async_request_evaluate()
+                # Expiry is a wake only. Release this handle before the engine
+                # can renew it, cancel a sibling, or select a higher lane.
+                self._aq_tasks.pop(level)
+                await self.async_request_evaluate()
             except asyncio.CancelledError:
                 return
 
@@ -1925,18 +2110,18 @@ class HIAutomationEngine:
 
     async def _return_to_normal(self) -> None:
         await self._clear_alert_runtime_state()
-        await self._set_zone_outputs_auto()
         await self._deactivate_aq_activity(set_fan_auto=True)
         await self._deactivate_humidifier_activity(turn_off_outputs=True)
         await self._set_runtime_mode("normal", "NORMAL")
         await self._set_runtime_reason(
             self._with_isolation_notice(
-                "All lanes are idle, so outputs have returned to normal automatic behavior."
+                "All lanes are idle. HI selected Auto for fans and Off for ventilation switches."
             )
         )
 
     async def _stand_down_for_manual_override(self) -> None:
         """Release ordinary HI ownership without changing physical outputs."""
+        self._managed_ventilation.clear()
         await self._sync_visual_alert_tasks([])
         await self._clear_alert_runtime_state()
         await self._deactivate_aq_activity(set_fan_auto=False)
@@ -1993,7 +2178,8 @@ class HIAutomationEngine:
                 self._new_humidifier_output_record(),
             )
             record["read_binding"] = output_binding(self.hass, entity_id)
-            observed, platform_action = self._humidifier_observed_state(entity_id)
+            observed, platform_action, basis = self._humidifier_observed_state(entity_id)
+            record["observation_basis"] = basis
             record["generation"] = int(record.get("generation", 0)) + 1
             record["desired_on"] = None
             record["owners"] = []
@@ -2029,7 +2215,6 @@ class HIAutomationEngine:
             set_fan_auto=True,
             exclude_outputs=exclude_zone_outputs,
         )
-        await self._set_zone_outputs_auto(exclude=exclude_zone_outputs)
         await self._deactivate_humidifier_activity(turn_off_outputs=True)
 
     async def _deactivate_humidifier_activity(self, *, turn_off_outputs: bool) -> None:
@@ -2092,7 +2277,8 @@ class HIAutomationEngine:
                 self._new_humidifier_output_record(),
             )
             record["read_binding"] = output_binding(self.hass, entity_id)
-            observed, platform_action = self._humidifier_observed_state(entity_id)
+            observed, platform_action, basis = self._humidifier_observed_state(entity_id)
+            record["observation_basis"] = basis
             record["owners"] = sorted(owners)
             record["configured_owners"] = sorted(all_owners)
             record["domain"] = entity_id.partition(".")[0]
@@ -2353,6 +2539,8 @@ class HIAutomationEngine:
         state_text = str(getattr(state, "state", "") or "").strip().lower()
         if on and state_text in {"unknown", "unavailable"}:
             return False, state_text
+        if on and not _state_is_reported(state):
+            return False, "unknown"
         try:
             await self.hass.services.async_call(
                 domain,
@@ -2369,11 +2557,17 @@ class HIAutomationEngine:
             return True, "exception"
         return True, "dispatched_unconfirmed"
 
-    def _humidifier_observed_state(self, entity_id: str) -> Tuple[str, str]:
+    def _humidifier_observed_state(self, entity_id: str) -> Tuple[str, str, str]:
         state = self.hass.states.get(entity_id)
         if state is None:
-            return "missing", "not_exposed"
+            return "missing", "not_exposed", "unknown"
         state_text = str(getattr(state, "state", "") or "").strip().lower()
+        basis = observation_basis(state)
+        if basis in {"restored", "assumed"}:
+            # Keep an unavailable placeholder distinct from a callable
+            # provider. Neither its switch state nor its action is a report.
+            observed = "unavailable" if state_text == "unavailable" else "unknown"
+            return observed, "not_exposed", basis
         if state_text in {"on", "off", "unknown", "unavailable"}:
             observed = state_text
         else:
@@ -2388,7 +2582,7 @@ class HIAutomationEngine:
                 platform_action = action
             elif action:
                 platform_action = "unknown"
-        return observed, platform_action
+        return observed, platform_action, basis
 
     def _humidifier_ownership_conflict(self, entity_id: str) -> Optional[str]:
         if entity_id in self._configured_non_humidifier_outputs():
@@ -2602,6 +2796,7 @@ class HIAutomationEngine:
                 else "off"
             ),
             "observed": record.get("observed"),
+            "observation_basis": record.get("observation_basis", "unknown"),
             "platform_action": record.get("platform_action"),
             "reconciliation": record.get("reconciliation"),
             "dispatch_result": record.get("last_dispatch_result"),
@@ -2668,6 +2863,7 @@ class HIAutomationEngine:
                 statuses,
                 "observed",
             )
+            detail["observation_basis"] = _aggregate_humidifier_status_value(statuses, "observation_basis")
             detail["platform_action"] = _aggregate_humidifier_status_value(
                 statuses,
                 "platform_action",
@@ -2692,6 +2888,7 @@ class HIAutomationEngine:
                 "environmental_state": detail.get("environmental_state", "inactive"),
                 "reconciliation": detail.get("reconciliation", "inactive"),
                 "observed": detail.get("observed", "not_configured"),
+                "observation_basis": detail.get("observation_basis", "unknown"),
                 "platform_action": detail.get("platform_action", "not_exposed"),
                 "output_count": len(detail.get("outputs", []) or []),
                 "failure_category": detail.get("failure_category"),
@@ -2813,12 +3010,13 @@ class HIAutomationEngine:
         if cancelled_tasks:
             await asyncio.gather(*cancelled_tasks, return_exceptions=True)
 
-        for cfg in self.aq.values():
-            outputs = cfg.get("outputs", [])
-            if set_fan_auto:
-                outputs = [entity_id for entity_id in outputs if entity_id not in excluded]
-                await self._set_fan_outputs_auto(outputs)
-        self._aq_trigger_active = {}
+        if set_fan_auto:
+            # A stand-down or alert releases all non-selected zone and AQ
+            # outputs together, exactly once even when mappings overlap.
+            await self._set_fan_outputs_auto(sorted(set(self._all_fan_outputs()) - excluded))
+        self._aq_trigger_active.clear()
+        self._aq_deadlines.clear()
+        self._aq_trigger_order.clear()
         await self._set_bool("air_aq_upstairs_active", False)
         await self._set_bool("air_aq_downstairs_active", False)
         await self._clear_timer("air_aq_upstairs_run")
@@ -2838,9 +3036,22 @@ class HIAutomationEngine:
 
     async def _cancel_aq_task(self, level: str) -> None:
         task = self._aq_tasks.pop(level, None)
-        if task and not task.done():
+        if task and task is not asyncio.current_task() and not task.done():
             task.cancel()
+        self._aq_deadlines.pop(level, None)
+        if level in self._aq_trigger_order:
+            self._aq_trigger_order.remove(level)
         self._aq_trigger_active[level] = False
+
+    async def _retire_expired_aq(self) -> None:
+        """A no-action gate permits expiry, never renewal or equipment writes."""
+        now = self._monotonic()
+        for level, deadline in list(self._aq_deadlines.items()):
+            task = self._aq_tasks.get(level)
+            if deadline <= now or task is None or task.done():
+                await self._cancel_aq_task(level)
+                await self._set_aq_level_active(level, False)
+                await self._clear_aq_level_timer(level)
 
     def _alert_switch_key(self, idx: int) -> str:
         return f"air_alert_{idx + 1}_active"
@@ -3724,6 +3935,12 @@ class HIAutomationEngine:
                     )
                 )
             outputs = list(detail.get("outputs") or [])
+            if detail.get("shared_held"):
+                lines.append(ReasonLine(
+                    "notice", "ventilation", "air_quality.shared_output", "selected",
+                    f"The timer for {level_label} is running. The other level currently owns the shared ventilation.",
+                ))
+                continue
             output_level = _fan_level_text(detail.get("output_level"))
             output_summary = self._presentation_output_summary(
                 outputs,
@@ -4200,7 +4417,7 @@ class HIAutomationEngine:
                 )
                 truth = "observed"
             elif reconciliation == "unknown":
-                response_text = (
+                response_text = _humidifier_evidence_notice(lane) or (
                     "Home Assistant is not reporting the output state, so HI cannot "
                     "confirm whether it is on."
                 )
@@ -4714,6 +4931,11 @@ class HIAutomationEngine:
         segments: List[str] = []
         for item in details:
             level = self._presentation_level_label(item.get("level"))
+            if item.get("shared_held"):
+                segments.append(
+                    f"The air quality timer for {level} is running. The other level currently owns the shared ventilation."
+                )
+                continue
             outputs = self._format_output_entities(item.get("outputs", []))
             run_level = _fan_level_text(item.get("output_level"))
             triggers = "; ".join(item.get("triggers", []))
@@ -4791,9 +5013,8 @@ class HIAutomationEngine:
                     "observed by Home Assistant without changing it."
                 )
             elif reconciliation in {"unknown", "degraded"}:
-                segments.append(
-                    f"{level}: output state is unknown or degraded, so HI is not claiming activity."
-                )
+                notice = _humidifier_evidence_notice(item) or "The output state is unknown or degraded."
+                segments.append(f"{level}. {notice}")
             elif reconciliation == "fault_latched":
                 segments.append(
                     f"{level}: reconciliation attempts are exhausted and a fault is latched for this demand period."
@@ -4935,18 +5156,68 @@ class HIAutomationEngine:
         *,
         allow_manual_override: bool = False,
     ) -> None:
-        if self._fan_outputs_isolated():
-            return
-        if self._manual_override_active() and not allow_manual_override:
-            return
-        await _apply_fan_level(
-            self.hass,
-            outputs,
-            level,
-            should_abort=(
-                None if allow_manual_override else self._manual_override_active
-            ),
-        )
+        def blocked() -> bool:
+            return self._stopped or self._fan_outputs_isolated() or (
+                not allow_manual_override and self._manual_override_active()
+            )
+
+        normalized = _normalize_fan_level(level, ZONE_OUTPUT_LEVEL_DEFAULT)
+        for eid in dict.fromkeys(outputs):
+            if blocked():
+                self._ventilation_attempts.clear()
+                if (self._fan_outputs_isolated() and eid in self._managed_ventilation
+                        and normalized == FAN_OUTPUT_LEVEL_AUTO):
+                    if _ventilation_matches(eid, self.hass.states.get(eid), normalized):
+                        self._managed_ventilation.pop(eid)
+                    else:
+                        self._managed_ventilation[eid] = normalized
+                continue
+            if not eid.startswith(("fan.", "switch.")):
+                continue
+            self._managed_ventilation[eid] = normalized
+            # Only CO can bypass Manual. It never spends or waits for an
+            # ordinary attempt, even if its percentage happens to be identical.
+            if not allow_manual_override and not self._ordinary_request_due(eid, normalized):
+                continue
+            await _apply_fan_level(self.hass, [eid], normalized, should_abort=blocked)
+
+    def _ordinary_request_due(self, eid: str, level: str) -> bool:
+        """Reconcile on existing engine wakes, with a finite unchanged-intent budget."""
+        state = self.hass.states.get(eid)
+        auto = level == FAN_OUTPUT_LEVEL_AUTO
+        domain = eid.partition(".")[0]
+        intent = "on" if domain == "switch" and not auto else level
+        if _ventilation_matches(eid, state, intent):
+            self._ventilation_attempts.pop(eid, None)
+            if auto:
+                self._managed_ventilation.pop(eid, None)
+            return False
+        if domain == "switch":
+            services = ("turn_off" if auto else "turn_on",)
+        else:
+            services = ("set_preset_mode",) if auto else ("turn_on", "set_percentage")
+        now = self._monotonic()
+        available = _ventilation_available(state)
+        reported = _state_is_reported(state)
+        record = self._ventilation_attempts.get(eid)
+        if (record is None or record.intent != intent or (available and not record.available)
+                or (reported and not record.reported)):
+            record = self._ventilation_attempts[eid] = _VentilationAttempt(intent, available, reported)
+        record.available, record.reported = available, reported
+        if not all(self.hass.services.has_service(domain, service) for service in services):
+            # Retain the intent so even delayed feedback can end ownership.
+            record.attempts = 0
+            record.retry_at = 0
+            _LOGGER.debug("Skipping %s ventilation request; service unavailable", domain)
+            return False
+        if record.attempts > len(_VENTILATION_RETRY_DELAYS) or now < record.retry_at:
+            return False
+        if record.attempts < len(_VENTILATION_RETRY_DELAYS):
+            record.retry_at = now + _VENTILATION_RETRY_DELAYS[record.attempts]
+        elif auto:
+            record.retry_at = now + _VENTILATION_RELEASE_RECHECK
+        record.attempts += 1
+        return True
 
     async def _set_fan_outputs_auto(
         self,
@@ -4954,27 +5225,9 @@ class HIAutomationEngine:
         *,
         allow_manual_override: bool = False,
     ) -> None:
-        if self._fan_outputs_isolated():
-            return
-        if self._manual_override_active() and not allow_manual_override:
-            return
-        await _set_fan_auto(
-            self.hass,
-            outputs,
-            should_abort=(
-                None if allow_manual_override else self._manual_override_active
-            ),
+        await self._set_fan_outputs_level(
+            outputs, FAN_OUTPUT_LEVEL_AUTO, allow_manual_override=allow_manual_override
         )
-
-    def _aq_outputs_reserved_by_other_levels(self, level: str) -> set[str]:
-        reserved: set[str] = set()
-        for other_level, cfg in self.aq.items():
-            if other_level == level:
-                continue
-            task = self._aq_tasks.get(other_level)
-            if task and not task.done():
-                reserved.update(cfg.get("outputs", []))
-        return reserved
 
     def _with_isolation_notice(self, reason: str) -> str:
         notices: List[str] = []
@@ -5024,19 +5277,10 @@ class HIAutomationEngine:
         return bool(state and state.state == "active")
 
     async def _set_zone_outputs_auto(self, exclude: Optional[List[str]] = None) -> None:
-        outputs = self._all_zone_outputs()
-        if exclude:
-            excluded = set(exclude)
-            outputs = [entity_id for entity_id in outputs if entity_id not in excluded]
-        await self._set_fan_outputs_auto(outputs)
-
-    def _active_aq_outputs(self) -> List[str]:
-        outputs: List[str] = []
-        for level, cfg in self.aq.items():
-            task = self._aq_tasks.get(level)
-            if task and not task.done():
-                outputs.extend(cfg.get("outputs", []))
-        return list(set(outputs))
+        # Include formerly selected AQ-only targets until their release is
+        # reported. A zone taking over must never reset its own shared output.
+        outputs = set(self._managed_ventilation).union(self._all_zone_outputs())
+        await self._set_fan_outputs_auto(sorted(outputs.difference(exclude or ())))
 
     def _refresh_core_entities(self) -> None:
         data = self.hass.data.get(DOMAIN, {}).get(self.entry.entry_id, {})
@@ -5156,6 +5400,30 @@ class HIAutomationEngine:
         config = dict(getattr(self.entry, "data", None) or {})
         config.update(dict(getattr(self.entry, "options", None) or {}))
         return config
+
+
+def _humidifier_evidence_notice(lane: dict[str, Any]) -> str:
+    return {
+        "assumed": "Home Assistant assumes the output state. HI cannot confirm current operation.",
+        "restored": "Home Assistant restored a saved output state. HI cannot confirm current operation.",
+    }.get(lane.get("observation_basis"), "")
+
+
+def _ventilation_available(state: Any) -> bool:
+    """Unknown can be callable. Registry placeholders do not establish recovery."""
+    return (state is not None and state.state != "unavailable"
+            and not state.attributes.get("restored"))
+
+
+def _ventilation_matches(eid: str, state: Any, intent: str) -> bool:
+    """Neither optimistic state nor registry restoration confirms an intent."""
+    if not _state_is_reported(state):
+        return False
+    if eid.startswith("switch."):
+        return state.state == ("off" if intent == FAN_OUTPUT_LEVEL_AUTO else "on")
+    if intent == FAN_OUTPUT_LEVEL_AUTO:
+        return str(state.attributes.get("preset_mode", "")).lower() == "auto"
+    return state.state == "on" and _to_float(state.attributes.get("percentage")) == int(intent)
 
 
 def _state_is_reported(state: Any) -> bool:
@@ -5414,15 +5682,10 @@ async def _set_fan_percentage(
             if not hass.services.has_service("fan", "turn_on") or not hass.services.has_service("fan", "set_percentage"):
                 _LOGGER.debug("Skipping fan percentage for %s; service unavailable", entity_id)
                 continue
-            current_pct = state.attributes.get("percentage") if state else None
-            if state and state.state == "on" and current_pct is not None:
-                try:
-                    if int(current_pct) == int(pct):
-                        continue
-                except (TypeError, ValueError):
-                    pass
+            if _ventilation_matches(entity_id, state, str(pct)):
+                continue
             try:
-                if not state or state.state != "on":
+                if not _state_is_reported(state) or state.state != "on":
                     if should_abort and should_abort():
                         return
                     await hass.services.async_call("fan", "turn_on", {"entity_id": entity_id}, blocking=False)
@@ -5441,7 +5704,7 @@ async def _set_fan_percentage(
             if not hass.services.has_service("switch", service):
                 _LOGGER.debug("Skipping switch update for %s; service %s unavailable", entity_id, service)
                 continue
-            if state and ((pct > 0 and state.state == "on") or (pct <= 0 and state.state == "off")):
+            if _state_is_reported(state) and state.state == ("on" if pct > 0 else "off"):
                 continue
             try:
                 if should_abort and should_abort():
@@ -5466,8 +5729,7 @@ async def _set_fan_auto(
             if not hass.services.has_service("fan", "set_preset_mode"):
                 _LOGGER.debug("Skipping fan auto for %s; set_preset_mode unavailable", entity_id)
                 continue
-            preset_mode = str(state.attributes.get("preset_mode", "")).lower() if state else ""
-            if preset_mode == "auto":
+            if _ventilation_matches(entity_id, state, FAN_OUTPUT_LEVEL_AUTO):
                 continue
             try:
                 if should_abort and should_abort():
@@ -5484,7 +5746,7 @@ async def _set_fan_auto(
             if not hass.services.has_service("switch", "turn_off"):
                 _LOGGER.debug("Skipping switch turn_off for %s; service unavailable", entity_id)
                 continue
-            if state and state.state == "off":
+            if _state_is_reported(state) and state.state == "off":
                 continue
             try:
                 if should_abort and should_abort():

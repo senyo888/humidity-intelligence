@@ -143,12 +143,12 @@ def _projection_effect(current, projected, rh_band):
 def room_options(room, rh_band, temp_band, airing, gate):
     """Estimate warming or cooling without adding or removing water vapour."""
     if gate:
-        return dict.fromkeys(("airing", "warming", "cooling", "waiting"), gate), gate, {}
+        return dict.fromkeys(("airing", "warming", "cooling", "waiting"), gate), gate, {}, None
     unknown = "The estimate needs a qualified indoor pair and both target bands."
     options = {"airing": airing, "warming": unknown, "cooling": unknown,
                "waiting": "A later qualified room reading can show whether conditions have changed."}
     if not room or not temp_band:
-        return options, "Indoor temperature estimate unavailable.", {}
+        return options, "Indoor temperature estimate unavailable.", {}, None
     t, h = room.temperature, room.humidity
     need = band_position(h.value, rh_band)
     tl, th = temp_band
@@ -173,6 +173,10 @@ def room_options(room, rh_band, temp_band, airing, gate):
                 "unchanged": "Humidity shows no change at this precision.",
                 "same_distance": "Humidity would cross the target range and finish just as far outside it.",
                 "worse": "Humidity would move away from target."}
+    # A comfortable destination can still be a poor answer to "would RH
+    # improve?" when humidity is already in range. Keep this distinction
+    # with the unrounded projections, independent of the window verdict.
+    effect = "in_range" if need == "in" else "no_improvement"
     for key, direction in (("warming", "warmer"), ("cooling", "cooler")):
         if key not in chosen:
             options[key] = f"No distinctly {direction} temperature fits within the comfort band."
@@ -182,9 +186,12 @@ def room_options(room, rh_band, temp_band, airing, gate):
             options[key] = f"At {dest:g} °C, condensation is possible."
             continue
         note = outcomes[outcome]
+        if need != "in" and outcome in ("fit", "closer"):
+            effect = f"{key}_{outcome}"
         if outcome == "same_distance" and need == "in":
             note = "The estimate sits just outside the target range."
         elif outcome == "closer" and band_position(projected, rh_band) != need:
+            effect = f"{key}_crossing"
             edge = "above" if projected > rh_band[1] else "below"
             note = f"Humidity moves closer but could cross {edge} the target range."
         options[key] = f"At {dest:g} °C, about {displayed_rh(projected):.1f}% RH. " + note
@@ -198,7 +205,7 @@ def room_options(room, rh_band, temp_band, airing, gate):
             if matches:
                 summary = " or ".join(matches) + " " + wording + "."
                 break
-    return options, summary, {key: choice[-1] for key, choice in chosen.items()}
+    return options, summary, {key: choice[-1] for key, choice in chosen.items()}, effect
 
 
 def valid_temperature_band(band):

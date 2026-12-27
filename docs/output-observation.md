@@ -47,6 +47,19 @@ resolution, Manual ownership, and Stability calculations remain unchanged.
 An observed `on` state means Home Assistant reports On. It does not prove command
 completion, physical airflow, moisture production, or device health.
 
+In the 2.3.1 beta, output records and humidifier diagnostics distinguish
+`reported`, `assumed`, `restored` and `unknown` in `observation_basis`.
+An assumed or saved value cannot confirm On, Off, speed or humidifying.
+Linked diagnostic readings with those markers cannot establish a fault or
+an all-clear. The Native Outputs fallback in Mobile and Tablet revision 75
+also identifies assumed and restored values.
+
+**Humidifier limitation.** A device that only supplies assumed state cannot
+start from HI demand alone. HI needs a reported Off before requesting On.
+When demand ends, a callable output with uncertain state can receive one
+best-effort Off. Missing and unavailable outputs receive no humidifier
+command. Manual, isolation and ownership protections still apply.
+
 Only supported diagnostic device classes have automatic meanings. Other sources
 remain context until explicitly confirmed. Exact binary, enumeration, or numeric
 rules determine reported attention. Unknown enumeration values remain unknown;

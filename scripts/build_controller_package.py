@@ -33,7 +33,9 @@ V23_ASSIST_FILES = {"assist.py", "helpers/assist_agents.py"}
 V23_ENVIRONMENT_FILE = "helpers/environment.py"
 V23_CONVERSATION_FILE = "helpers/conversation.py"
 V23_ROOM_FILES = {"helpers/attention.py", "helpers/equipment.py"}
-V23_ROOM_VERSIONS = {"2.3.0-beta.18", "2.3.0-beta.19", "2.3.0-beta.20", "2.3.0-beta.21", "2.3.0-beta.22", "2.3.0-beta.23", "2.3.0-rc.1", "2.3.0-rc.2", "2.3.0"}
+V231_REQUEST_FILE = "helpers/evidence_request.py"
+V231_REQUEST_VERSIONS = {"2.3.1-beta.1"}
+V23_ROOM_VERSIONS = {*V231_REQUEST_VERSIONS, "2.3.0-beta.18", "2.3.0-beta.19", "2.3.0-beta.20", "2.3.0-beta.21", "2.3.0-beta.22", "2.3.0-beta.23", "2.3.0-rc.1", "2.3.0-rc.2", "2.3.0"}
 V23_ENVIRONMENT_VERSIONS = {*V23_ROOM_VERSIONS, "2.3.0-beta.14", "2.3.0-beta.15", "2.3.0-beta.16", "2.3.0-beta.17"}
 V23_CONVERSATION_VERSIONS = {"2.3.0-beta.7", "2.3.0-beta.8", "2.3.0-beta.9", "2.3.0-beta.10", "2.3.0-beta.11", "2.3.0-beta.12", "2.3.0-beta.13", *V23_ENVIRONMENT_VERSIONS}
 V23_ASSIST_VERSIONS = {"2.3.0-beta.5", "2.3.0-beta.6", *V23_CONVERSATION_VERSIONS}
@@ -346,6 +348,8 @@ def build_package(repository: Path, commitish: str, output: Path) -> dict[str, o
         manifest_version = str(manifest_document.get("version") or "")
         contract_id = _contract_for_version(manifest_version)
 
+        if V231_REQUEST_FILE in selected_paths and manifest_version not in V231_REQUEST_VERSIONS:
+            raise PackageBuildError("Structured requests require a supported 2.3.1 package")
         if V23_ROOM_FILES & selected_paths and manifest_version not in V23_ROOM_VERSIONS:
             raise PackageBuildError("Room and equipment explanations require a supported room answer package")
         if V23_ENVIRONMENT_FILE in selected_paths and manifest_version not in V23_ENVIRONMENT_VERSIONS:
@@ -373,6 +377,8 @@ def build_package(repository: Path, commitish: str, output: Path) -> dict[str, o
                 required.add(V23_ENVIRONMENT_FILE)
             if manifest_version in V23_ROOM_VERSIONS:
                 required |= V23_ROOM_FILES
+            if manifest_version in V231_REQUEST_VERSIONS:
+                required.add(V231_REQUEST_FILE)
             missing = sorted(required - selected_paths)
             if missing:
                 raise PackageBuildError(f"Required V2.3 file is missing: {missing[0]}")

@@ -41,6 +41,8 @@ House review must assess these authority boundaries as well as internal consiste
 
 ## Canonical Version Model
 
+- `2.3.1-beta.1` is an unpublished candidate. **UI revision advanced** against `2.3.0`. Mobile and Tablet advance from 74 to 75 for assumed and restored output labels. Refresh the mappings and replace both full layouts through revision 74. The stamp format and its interpretation are unchanged, so schema 1 and generator contract 1 still apply. The standalone card is unchanged. The controller package now requires `helpers/evidence_request.py`. [Candidate changes and rollback](releases/v2.3.1-beta.1.md).
+
 - `2.3.0` was published on 20 December 2026. **UI revision advanced** against `2.3.0-rc.2`. Mobile and Tablet advance from 71 to 74, superseding the unpublished revisions 72 and 73. The Stability dialog rechecks its return target when a dashboard moves the card. Refresh the mappings and replace both full layouts. Stamp schema 1 and generator contract 1 remain compatible because the stamp format and interpretation are unchanged. The standalone card is unchanged. [Upgrade and rollback](releases/v2.3.0.md).
 
 ### Previous UI decisions

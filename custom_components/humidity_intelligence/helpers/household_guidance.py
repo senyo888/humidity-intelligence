@@ -1,10 +1,12 @@
-"""Safe whole-house window guidance from an already validated HI publication."""
+"""Window guidance from a current HI publication, narrowed to the permitted scope."""
 
 import hashlib
 import json
+import math
 import re
 from dataclasses import dataclass, replace
 
+from ..outdoor.physics import MAX_AGE, MAX_SPREAD
 from .conversation import (
     CHECK,
     CHOICE_LABELS,
@@ -46,6 +48,11 @@ STALE = Reply(
 )
 CHANGED = Reply("unavailable", "changed", "The situation has changed. Please ask again.")
 ROOMS = " Check the advice for each room."
+_NO_ROOM = Reply(
+    "unavailable", "room_unavailable",
+    "I can’t match that to a shared room. Can you give me its full name? "
+    "HI’s Room names in explanations setting controls which rooms I can check.",
+)
 
 
 _READING_GAPS = {
@@ -57,6 +64,130 @@ _READING_GAPS = {
     "mapping": "The sensor setup is incomplete.",
 }
 _EXPOSURE = "HI needs confirmation that the outdoor readings reflect the air coming into every room."
+
+
+_ALIGNMENT = {
+    "timing": (
+        "The readings are too far apart in time.",
+        f"HI needs the indoor and outdoor readings within {MAX_SPREAD // 60} minutes of each other.",
+    ),
+    "bridge": (
+        "The bridge received the readings too far apart.",
+        f"HI needs the bridge reports within {MAX_SPREAD // 60} minutes of each other.",
+    ),
+    "future": (
+        "A reading has a time in the future.",
+        "Check the source clock and wait for a fresh comparison.",
+    ),
+    "exposure": (
+        "A temperature and humidity pair has different recorded locations.",
+        "Check that each pair measures the same air and that its locations match.",
+    ),
+}
+
+_CLOCKS = {
+    "ha_report": (
+        "HI checks verified reports. A new matching report can count even if the value is unchanged. "
+        "A cached value alone cannot refresh it."
+    ),
+    "value_change": (
+        "HI is timing numeric changes. Seeing the same value again doesn’t refresh that time. "
+        "A new verified report can count when HI has matching reports for the full comparison."
+    ),
+}
+_POSITIONS = {"conditional", "adverse", "steady", "uncertain"}
+
+
+def _gap_code(row):
+    """Rebuild only a coherent, bounded evaluator code. No display fields or timestamps."""
+    gap = row.get("reading_gap")
+    if not isinstance(gap, dict) or row.get("status") != "incomplete" or row.get("direction") is not None:
+        return None
+    side, channel = gap.get("side"), gap.get("channel")
+    cause, issue, basis = gap.get("cause"), gap.get("issue"), gap.get("timing_basis")
+    if (cause != row.get("cause") or side not in ("indoor", "outdoor", "comparison")
+            or row.get("outdoor_qualified") is not (side != "outdoor")
+            or basis != row.get("timing_basis") or basis not in ("physical_sample", "ha_report", "value_change")):
+        return None
+    if side == "comparison":
+        if channel is not None or cause != "alignment" or issue not in ("timing", "bridge"):
+            return None
+    elif channel not in ("temperature", "humidity", "both"):
+        return None
+    if cause == "alignment":
+        if (not isinstance(issue, str) or issue not in _ALIGNMENT or issue == "bridge" and basis != "ha_report"
+                or side != "comparison" and issue != "future" and channel != "both"):
+            return None
+    elif cause == "metadata":
+        if issue not in ("time", "location"):
+            return None
+    elif cause not in ("stale", "invalid", "unavailable", "identity", "mapping") or issue is not None:
+        return None
+    return {"side": side, "cause": cause, "timing_basis": basis,
+            **({"channel": channel} if channel else {}), **({"issue": issue} if issue else {})}
+
+
+def _gap_answer(code, *, room, detail, unconfirmed, partial, structured, shortlist=None, intent=None):
+    cause, side, basis = code["cause"], code["side"], code["timing_basis"]
+    issue, channel = code.get("issue"), code.get("channel")
+    kind = "temperature and humidity" if channel == "both" else channel
+    location = f" in the {room}" if room and side == "indoor" else ""
+    if room and not location:
+        location = f" for the {room} comparison"
+    readings = "indoor and outdoor readings" if side == "comparison" else f"{side} {kind}"
+    subject = f"the {readings}{location}"
+    lead = f"The {readings}{location}"
+    verb = "are" if channel == "both" else "is"
+    if cause == "alignment":
+        problem = {
+            "timing": f"{lead} are too far apart in time.",
+            "bridge": f"The bridge received {subject} too far apart in time.",
+            "future": f"{lead} {'have' if channel == 'both' else 'has'} a time in the future.",
+            "exposure": f"{lead} have different recorded locations.",
+        }[issue]
+        step = _ALIGNMENT[issue][1]
+    elif cause == "stale":
+        problem = f"{lead} {verb} out of date."
+        if detail == "conditions":
+            fresh = "fresh temperature and humidity readings" if channel == "both" else f"a fresh {kind} reading"
+            source = f"from the {room}" if side == "indoor" and room else f"{side}s"
+            current = "ones are" if channel == "both" else "one is"
+            problem = (f"HI needs {fresh} {source}{location if side == 'outdoor' else ''} "
+                       f"because the current {current} out of date.")
+        step = (f"All readings must be no more than {MAX_AGE // 60} minutes old "
+                f"and within {MAX_SPREAD // 60} minutes of one another.")
+    elif cause == "metadata":
+        problem = f"HI can’t verify the {'location' if issue == 'location' else 'timing'} of {subject}."
+        step = ("Each temperature and humidity pair must measure the same air." if issue == "location"
+                else "HI needs timing evidence for all four readings.")
+    else:
+        problem = f"HI can’t use {subject}. " + _READING_GAPS[cause]
+        step = "HI needs a complete, verified comparison."
+    hold = "HI can’t advise on airing yet."
+    if intent == "benefit":
+        hold = "HI needs a valid comparison of indoor and outdoor air before it can suggest opening a window."
+    elif intent == "closing":
+        hold = "HI can’t tell whether closing a window would improve humidity."
+    text = f"{problem} {step if detail else hold}"
+    if shortlist:
+        text = f"{problem} HI can’t advise for the whole house. {shortlist}"
+    if detail and basis in _CLOCKS and (cause == "stale" or issue in ("timing", "bridge", "time")):
+        text += " " + _CLOCKS[basis]
+    if partial and not shortlist:
+        text += " HI can still compare some rooms separately."
+    if unconfirmed:
+        text += " " + _EXPOSURE
+    reason = "stale_input" if cause == "stale" else cause
+    if structured:
+        facts = {"reading_gap": code}
+        if room:
+            facts["room"] = room
+        if partial:
+            facts["partial"] = True
+        if unconfirmed:
+            facts["outdoor_coverage_unconfirmed"] = True
+        return Summary("unavailable", reason, text, facts)
+    return Reply("unavailable", reason, text)
 
 
 def _incomplete(cause, facts, attrs, *, detail):
@@ -77,6 +208,12 @@ def _incomplete(cause, facts, attrs, *, detail):
             "HI can’t advise on windows for the whole house because coverage is incomplete.",
         )
     value_change = cause == "metadata" and attrs.get("timing_basis") == "value_change"
+    if cause == "alignment" and (issue := facts.get("alignment_issue")) in _ALIGNMENT:
+        reason, step = _ALIGNMENT[issue]
+        text = f"HI can’t advise on airing yet. {reason}"
+        if detail:
+            text += " " + step
+        return Reply("unavailable", cause, text + (" " + _EXPOSURE if unconfirmed else ""))
     if cause == "stale":
         reply = STALE
     elif cause in _READING_GAPS:
@@ -98,7 +235,10 @@ _FOLLOW_UP_GAPS = {
         "from known locations. An unchanged reading may be too old to compare."
     ),
     "metadata": "HI needs the time and location of the readings before it can compare indoor and outdoor air.",
-    "alignment": "HI can’t advise on airing until the indoor and outdoor readings line up in time and location.",
+    "alignment": (
+        "HI can’t tell whether timing or location blocked the window comparison. "
+        "It needs readings close together in time, with each pair measuring the same air."
+    ),
     "stale": "A reading is out of date. HI needs a fresh indoor and outdoor comparison before it can advise on airing.",
     "unavailable": "A reading is unavailable. HI needs indoor and outdoor readings before it can advise on airing.",
 }
@@ -118,12 +258,13 @@ def _precautions(rows, attrs, past):
             )
     if conditional and attrs["temperature_band"] is not None:
         low, high = attrs["temperature_band"]
-        outside = attrs["outdoor"][0]
-        if any(outside < r["indoor"][0] <= low for r in conditional):
+        pairs = [(r["indoor"][0], r["comparison_outdoor_temperature"]
+                  if "comparison_outdoor_temperature" in r else attrs["outdoor"][0]) for r in conditional]
+        if any(outside < inside <= low for inside, outside in pairs):
             caveat += " A room at or below its temperature target could cool further."
-        elif any(outside < r["indoor"][0] <= low + 0.5 for r in conditional):
+        elif any(outside < inside <= low + 0.5 for inside, outside in pairs):
             caveat += " Watch the room temperature while airing."
-        if any(outside > r["indoor"][0] >= high for r in conditional):
+        if any(outside > inside >= high for inside, outside in pairs):
             caveat += " A room at or above its temperature target could warm further."
     if any("saturation_note" in r for r in rows):
         caveat += " Check the condensation risk in the room guidance."
@@ -165,7 +306,191 @@ def group_references(summary, attrs, past):
     return references, digest(comparison) if pair else None
 
 
-def guidance(facts, attrs, past, *, approved=(), detail=False):
+def _consistent_rooms(attrs):
+    rows = attrs["rooms"]
+    included, configured, qualified = (attrs.get(k) for k in ("included_rooms", "configured_rooms", "qualified_rooms"))
+    return (rows and all(type(n) is int for n in (included, configured, qualified))
+            and 0 <= qualified <= included == len(rows) <= configured
+            and all(isinstance(r.get("key"), str) and r["key"] for r in rows)
+            and len({r["key"] for r in rows}) == included
+            and all(r["status"] in _POSITIONS or r["status"] == "incomplete" for r in rows)
+            and sum(r["status"] in _POSITIONS for r in rows) == qualified)
+
+
+def _independent_comparison(row, attrs):
+    return (row.get("outdoor_qualified") is True and row.get("indoor")
+            and row.get("timing_basis") in ("physical_sample", "ha_report", "value_change")
+            and attrs.get("timing_basis") in ("mixed", row["timing_basis"])
+            and (attrs["timing_basis"] != "mixed" or "comparison_outdoor_temperature" in row))
+
+
+def _partial(facts, attrs, past, approved, room, detail, structured):
+    """Keep the first house limitation separate from the requested room's own result."""
+    rows = attrs["rooms"]
+    cause = facts["why"]
+    unconfirmed = facts.get("outdoor_coverage_unconfirmed") is True
+    qualified = attrs.get("qualified_rooms")
+    if not _consistent_rooms(attrs):
+        return None
+    if room and room in approved:
+        row, = (r for r in rows if room_label(r) == room)
+        if row["status"] != "incomplete":
+            # A failed combined room can lack a single cause/channel. It
+            # cannot supply or invalidate a separate room's comparison.
+            if not _independent_comparison(row, attrs):
+                return GAP
+            answer = _qualified(row["status"], [row], attrs, past, approved)
+            if not isinstance(answer, Summary):
+                return GAP
+            note = " Whole-house coverage is incomplete." + (" " + _EXPOSURE if unconfirmed else "")
+            return replace(answer, facts={**answer.facts, "coverage_notice": note})
+    failed = next((r for r in rows if r["status"] == "incomplete"), None)
+    primary = _gap_code(failed) if failed else None
+    if failed and (not room or room_label(failed) == room or room not in approved) and (
+                   not primary or primary != attrs.get("reading_gap") or primary["cause"] != cause
+                   or primary["timing_basis"] != attrs.get("timing_basis") and attrs.get("timing_basis") != "mixed"
+                   or cause == "alignment" and primary["issue"] != facts.get("alignment_issue")):
+        return None
+    if not failed and (cause not in ("coverage", "unavailable") or "reading_gap" in attrs):
+        return None
+    partial = qualified > 0 and room is None
+    if room:
+        if room not in approved:
+            # A station-wide gap still supports the legacy anonymous fallback.
+            if primary and primary["side"] == "outdoor" and attrs.get("timing_basis") != "mixed":
+                return None
+            return _NO_ROOM
+        code = _gap_code(row)
+        if not code or attrs.get("timing_basis") not in ("mixed", code["timing_basis"]):
+            return GAP
+    else:
+        if not primary:
+            return None
+        code = primary
+        if (code["side"] != "outdoor" or attrs["timing_basis"] == "mixed") and room_label(failed) in approved:
+            room = room_label(failed)
+    shortlist = None
+    if partial and detail in {"benefit", "closing"} and not unconfirmed:
+        # Keep the house hold. A room can independently support an airing
+        # benefit or a reason to hold off, never a reported window position.
+        status = "adverse" if detail == "closing" else "conditional"
+        candidates = [r for r in rows if r["status"] == status]
+        if candidates and all(_independent_comparison(r, attrs) for r in candidates):
+            result = _qualified(status, candidates, attrs, past, approved)
+            if isinstance(result, Summary):
+                groups = result.facts["comparisons"]
+                if detail == "closing":
+                    shortlist = _closing_context(groups)
+                else:
+                    names = [name for group in groups for name in group.get("rooms", ())]
+                    shortlist = (f"Airing could help in {_places(names, len(candidates))}."
+                                 + coverage_note(groups) + " " + result.facts["precautions"])
+    if partial and detail == "closing" and not shortlist:
+        shortlist = "HI can’t tell whether closing a window would improve humidity."
+    # A named room with a gap or a house with no qualified rooms has no
+    # shortlist. The requested action only changes how we explain the hold.
+    intent = detail if detail in {"benefit", "closing"} else None
+    return _gap_answer(code, room=room, detail=False if intent else detail, unconfirmed=unconfirmed,
+                       partial=partial, structured=structured, shortlist=shortlist,
+                       intent=None if partial else intent)
+
+
+@dataclass(frozen=True)
+class TemperatureFocus:
+    """Indoor RH projections use the same publication and grants as airing."""
+
+    explain: bool = False
+    only_on_gap: bool = False
+
+
+_EFFECTS = {
+    "warming_fit": "Warming {where} could bring relative humidity down into range.",
+    "warming_closer": "Warming {where} could lower relative humidity towards target.",
+    "warming_crossing": "Warming {where} could bring humidity closer but leave it below target.",
+    "cooling_fit": "Cooling {where} could bring relative humidity up into range.",
+    "cooling_closer": "Cooling {where} could raise relative humidity towards target.",
+    "cooling_crossing": "Cooling {where} could bring humidity closer but leave it above target.",
+    "in_range": "Humidity is already on target in {where}.",
+    "no_improvement": "HI found no temperature change within the comfort range that would improve humidity in {where}.",
+}
+
+
+def _places(names, count):
+    places = [f"the {name}" for name in names]
+    if count > len(names):
+        other = " other" if names else ""
+        n = count - len(names)
+        places.append(f"{n}{other} room" + ("s" if n != 1 else ""))
+    return " and ".join((", ".join(places[:-1]), places[-1])) if len(places) > 1 else places[0]
+
+
+def _temperature_effect(attrs, approved, room, focus):
+    """Only project HI's classified results. Never parse card prose or estimate from raw readings."""
+    if not _consistent_rooms(attrs):
+        return GAP
+    if room and room not in approved:
+        return _NO_ROOM
+    rows = [r for r in attrs["rooms"] if not room or room_label(r) == room]
+    if not attrs.get("temperature_band"):
+        return Reply("unavailable", "temperature_target", "HI needs an indoor temperature target for this estimate.")
+    groups = {}
+    for row in rows:
+        effect = row.get("temperature_effect")
+        if room and (row.get("partial_indoor") or row.get("reading_source")):
+            return Reply("unavailable", "indoor_readings",
+                         f"Only part of the {room} has usable readings. "
+                         "HI needs matched temperature and humidity readings from each part to estimate the effect.")
+        if not effect or row.get("partial_indoor") or row.get("reading_source"):
+            continue
+        if (effect not in _EFFECTS or not row.get("indoor")
+                or row.get("timing_basis") not in ("physical_sample", "ha_report", "value_change")
+                or attrs.get("timing_basis") not in ("mixed", row["timing_basis"])):
+            return GAP
+        if row["status"] == "incomplete":
+            # The outdoor pair or the timing *between* the pairs can
+            # fail without invalidating an independent indoor estimate.
+            gap = _gap_code(row)
+            if not gap or gap["side"] not in {"comparison", "outdoor"}:
+                continue
+        else:
+            position = row.get("humidity_position")
+            if (row.get("cause") or "reading_gap" in row or position not in ("in", "high", "low")
+                    or (effect == "in_range") != (position == "in")
+                    or effect.startswith("warming_") and position != "high"
+                    or effect.startswith("cooling_") and position != "low"):
+                return GAP
+        group = groups.setdefault(effect, {"count": 0, "rooms": []})
+        group["count"] += 1
+        if (name := room_label(row)) in approved:
+            group["rooms"].append(name)
+    checked = sum(group["count"] for group in groups.values())
+    if not checked:
+        where = f" in the {room}" if room else ""
+        return Reply("unavailable", "indoor_readings",
+                     f"HI needs a current, matched indoor temperature and humidity pair{where} to estimate that.")
+
+    lines = [_EFFECTS[effect].format(where=_places(groups[effect]["rooms"], groups[effect]["count"]))
+             for effect in _EFFECTS if effect in groups]
+    facts = {"focus": "temperature_effect", "effects": groups, "checked": checked}
+    if room:
+        facts["room"] = room
+    elif checked < attrs["configured_rooms"]:
+        facts["partial"] = True
+        lines.append(f"HI could assess {checked} of {attrs['configured_rooms']} configured rooms.")
+    if any(code.startswith(("warming_", "cooling_")) for code in groups) or focus.explain:
+        if focus.explain:
+            notice = ("For the same amount of water vapour, warmer air has lower relative humidity "
+                      "and cooler air has higher relative humidity. HI only compares temperatures in your comfort range.")
+        else:
+            notice = "That assumes a temperature within your comfort range and no change in water vapour."
+        if focus.explain or any(code.startswith("cooling_") for code in groups):
+            notice += " Air conditioning can also remove moisture."
+        facts["notice"] = notice
+        lines.append(notice)
+    return Summary("answered", "temperature_effect", " ".join(lines), facts)
+
+
+def guidance(facts, attrs, past, *, approved=(), detail=False, room=None, structured=False):
     """Use fixed codes of the same publication. No private quantities enter prose."""
     position, cause = facts["whole_house"], facts.get("why")
     paused = facts["paused"]
@@ -193,7 +518,24 @@ def guidance(facts, attrs, past, *, approved=(), detail=False):
             if paused
             else "HI has put routine window advice on hold. Check Current Air Control for the reason.",
         )
+    if isinstance(detail, TemperatureFocus):
+        if not detail.only_on_gap:
+            return _temperature_effect(attrs, approved, room, detail)
+        # A target list normally keeps the qualified airing comparisons.
+        # When the house comparison fails, an independent indoor result
+        # can still establish in-range humidity from this same publication.
+        if position == "incomplete" and not room and not paused:
+            indoor = _temperature_effect(attrs, approved, None, detail)
+            if isinstance(indoor, Summary):
+                return replace(indoor, facts={**indoor.facts, "airing_incomplete": True,
+                                             "configured": attrs["configured_rooms"]})
+            if indoor.reason == "indoor_readings":
+                return Reply("unavailable", "indoor_readings",
+                             "HI needs a current, complete indoor reading before it can list rooms on target.")
+        detail = False
     if position == "incomplete":
+        if result := _partial(facts, attrs, past, approved, room, detail, structured):
+            return result
         return _incomplete(cause, facts, attrs, detail=detail)
     if not facts["house_qualified"] or paused:
         return GAP
@@ -202,8 +544,13 @@ def guidance(facts, attrs, past, *, approved=(), detail=False):
         return GAP
     if len(rows) != attrs["included_rooms"] or len(rows) != attrs["configured_rooms"]:
         return GAP
+    return _qualified(position, rows, attrs, past, approved)
+
+
+def _qualified(position, rows, attrs, past, approved):
+    """Validate both complete house comparisons and independently qualified single rooms."""
     positions = {r["status"] for r in rows}
-    if not positions <= {"conditional", "adverse", "steady", "uncertain"}:
+    if not positions <= _POSITIONS:
         return GAP
     if position != ("mixed" if len(positions) > 1 else next(iter(positions))):
         return GAP
@@ -211,6 +558,15 @@ def guidance(facts, attrs, past, *, approved=(), detail=False):
     # must agree with the published need, even when the verdict was a hold.
     for r in rows:
         need, change = r.get("humidity_position"), r.get("direction")
+        basis = r.get("timing_basis")
+        if ("reading_gap" in r or r.get("cause") is not None or r.get("outdoor_qualified", True) is not True
+                or basis == "ha_report" and r.get("report_timing") != "aligned"
+                or basis == "value_change" and r.get("change_timing") != "aligned"):
+            return GAP
+        if "comparison_outdoor_temperature" in r:
+            temp = r["comparison_outdoor_temperature"]
+            if attrs.get("timing_basis") != "mixed" or type(temp) not in (float, int) or not math.isfinite(temp):
+                return GAP
         if need not in {"high", "low", "in"} or change not in {"higher", "lower", "overlap"}:
             return GAP
         helpful = (need, change) in {("high", "lower"), ("low", "higher")}
@@ -330,6 +686,11 @@ def focus_room(reply, name, detail=None):
                 details.pop("explanation", None)
                 if group["advice"] == "adverse" and not group.get("temperature_hold"):
                     details.pop("advice", None)
+            if clock := _CLOCKS.get(group.get("timing_basis")):
+                line += " " + clock
+        if note := reply.facts.get("coverage_notice"):
+            line += note
+            facts["incomplete"] = True
         return Summary(
             "answered",
             "room_guidance",
@@ -342,10 +703,7 @@ def focus_room(reply, name, detail=None):
     ]
     if 1 < len(matches) <= 4:
         return Reply("unavailable", "clarify", "Which do you mean, " + " or ".join(matches) + "?")
-    return Reply(
-        "unavailable", "room_unavailable",
-        "I can’t match that to a room I can share here. Try its name on the HI card or ask for whole-house advice.",
-    )
+    return _NO_ROOM
 
 
 def _conditions(group):
@@ -504,6 +862,9 @@ def focus_group(reply, focus, size, *, paired=False):
             parts.append(group["explanation"])
     if focus == "conditions":
         parts.append("HI needs a fresh comparison before the advice can change.")
+    if focus in {"conditions", "detail"} and len(bases := {g.get("timing_basis") for g in groups}) == 1:
+        if clock := _CLOCKS.get(next(iter(bases))):
+            parts.append(clock)
     # An airing precaution can apply to several groups. Preserve each distinct sentence once.
     cautions = " ".join(
         dict.fromkeys(
@@ -532,6 +893,92 @@ def focus_group(reply, focus, size, *, paired=False):
         names = [name for group in groups for name in group.get("rooms", ())]
         facts = {"focus": focus, "rooms": names, "count": size, "unnamed": size - len(names)}
     return Summary("answered", "room_comparison", " ".join(parts), facts)
+
+
+def humidity_rooms(reply, position):
+    """Filter a current authorised comparison by humidity, independent of airing advice."""
+    if not isinstance(reply, Summary) or reply.status != "answered":
+        return reply
+    if "comparisons" in reply.facts:
+        matches = [g for g in reply.facts["comparisons"] if g["humidity"] == position]
+        count = sum(g["count"] for g in matches)
+        names = [name for g in matches for name in g.get("rooms", ())]
+    elif position == "in_range" and reply.reason == "temperature_effect":
+        # A qualified indoor estimate remains useful if outdoor data is missing.
+        # No other temperature effect establishes a unique humidity position.
+        matches = []
+        group = reply.facts["effects"].get("in_range", {})
+        count, names = group.get("count", 0), group.get("rooms", [])
+    else:
+        return reply
+    band = {"in_range": "within", "above_target": "above", "below_target": "below"}[position]
+    if not count:
+        text = f"No rooms in the current comparison are {band} the humidity target."
+    else:
+        hidden = count - len(names)
+        if names:
+            listing = ", ".join(names[:-1]) + " and " + names[-1] if len(names) > 1 else names[0]
+            if hidden:
+                text = f"Of the {count} rooms {band} the humidity target, I can name {listing}."
+                text += " One name isn’t shared here." if hidden == 1 else f" {hidden} names aren’t shared here."
+            else:
+                text = f"{listing} {'is' if count == 1 else 'are'} {band} the humidity target."
+        else:
+            lead = "One room is" if count == 1 else f"{count} rooms are"
+            text = f"{lead} {band} the humidity target. No names are shared here."
+        text += coverage_note(matches)
+        # A room can be in range even when airing could take it outside
+        # the band. Keep such qualifications attached to the right rooms.
+        for g in matches:
+            if g["advice"] != "steady":
+                why = g["explanation"]
+                if not why.startswith("HI "):
+                    why = why[:1].lower() + why[1:]
+                text += f" For {_places(g.get('rooms', []), g['count'])}, {why}"
+        notes = dict.fromkeys(g["precautions"] for g in matches if g.get("precautions"))
+        if notes:
+            text += " " + " ".join(notes)
+    facts = {"focus": "rooms", "humidity": position, "rooms": names, "count": count, "unnamed": count - len(names)}
+    if "comparisons" in reply.facts:
+        facts["comparisons"] = matches
+    elif reply.facts.get("airing_incomplete"):
+        checked, configured = reply.facts["checked"], reply.facts["configured"]
+        facts.update(checked=checked, configured=configured, partial=checked < configured, airing_incomplete=True)
+        text += (f" HI could check indoor humidity in {checked} of {configured} rooms."
+                 " Whole-house airing advice is still unavailable.")
+    elif reply.facts.get("partial"):
+        facts["partial"] = True
+        text += " HI could only assess some rooms."
+    return Summary("answered", "room_comparison", text, facts)
+
+
+def _closing_context(groups):
+    """Describe only verified reasons to stop airing. Never reverse an opening recommendation."""
+    parts = []
+    for group in groups:
+        if group["advice"] != "adverse":
+            continue
+        where = _places(group.get("rooms", ()), group["count"])
+        parts.append(f"In {where}, " + _reason(group))
+        if group.get("precautions") and group["precautions"] not in parts:
+            parts.append(group["precautions"])
+    if not parts:
+        return "HI can’t establish that closing a window would improve humidity."
+    return " ".join(parts + ["HI can’t confirm which windows are open here."])
+
+
+def closing_answer(reply):
+    """Keep the closing limitation together with the authorised room evidence."""
+    if reply.status != "answered" or not isinstance(reply, Summary):
+        return reply
+    if reply.reason == "room_guidance":
+        note = ("HI can’t confirm whether a window is open here."
+                if reply.facts["comparison"]["advice"] == "adverse"
+                else "HI can’t establish that closing a window would improve humidity.")
+        return yes(reply.reason, f"{reply.answer} {note}")
+    if groups := reply.facts.get("comparisons"):
+        return yes("room_comparison", _closing_context(groups))
+    return reply
 
 
 def _benefit(reply):

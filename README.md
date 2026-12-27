@@ -34,7 +34,7 @@ Ask which rooms need attention, what triggered an alert or whether opening a win
 
 Ask about **window advice**, **air control**, **Stability Score**, **humidification**, **output monitoring** or **the dashboard**. All six tools are read-only.
 
-In [signed-in Assist](docs/assist-answers.md), follow up in the same conversation within two minutes. Say “the whole house” to broaden the question. An [authenticated Model Context Protocol client](docs/mcp-answers.md) or an [approved shared device](docs/household-answers.md) sends the full question each time. Each connection has its own setup.
+In [signed-in Assist](docs/assist-answers.md), follow up in the same conversation within two minutes. Say “the whole house” to broaden the question. An [authenticated Model Context Protocol client](docs/mcp-answers.md) supplies the subject and any room on every request. An [approved shared device](docs/household-answers.md) sends the full question each time. Each connection has its own setup.
 
 HI flags incomplete readings and counts rooms even when their names stay private.
 
@@ -807,6 +807,20 @@ CO emergency pressure. Details are in
 ---
 
 ## Release Notes
+
+### v2.3.1-beta.1 — Talking with HI (unpublished)
+
+Ask for an update in your own words, then follow up on the part that
+matters to you. Compatible assistants can request specific evidence through
+the existing read-only tools. HI checks access and current conditions again
+for each request. A missing window comparison can still leave useful indoor
+readings available.
+
+HI rechecks returning ventilation outputs, limits repeated ordinary requests
+and hands shared outputs back to any remaining AQ demand. Assumed or restored
+output states leave current operation unknown. Refresh the mappings and
+replace saved Mobile and Tablet cards with **revision 75** exports.
+[Conversation examples, output limitations and rollback](docs/releases/v2.3.1-beta.1.md)
 
 ### v2.3.0 — HI MCP (Current Stable)
 
