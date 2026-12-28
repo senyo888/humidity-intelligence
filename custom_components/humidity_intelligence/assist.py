@@ -6,9 +6,11 @@ import hashlib
 import json
 import logging
 import re
+from collections import deque
 from copy import deepcopy
 from dataclasses import dataclass, replace
 from time import monotonic, time
+from weakref import ref
 
 from homeassistant.auth.models import TOKEN_TYPE_NORMAL
 from homeassistant.components import websocket_api
@@ -129,7 +131,32 @@ def _selected(agent, row):
     return configured == API_ID or isinstance(configured, list) and API_ID in configured
 
 
+def requires_overview(text: str, *, previous: bool = False) -> bool:
+    """Identify missing overview reads, never authorise a response or an action."""
+    if not isinstance(text, str) or not text.strip():
+        return False
+    # A conjunction can join sources of one update or separate two requests.
+    # Preserve the former before considering the individual clauses.
+    if conversation_choice(text) == "check_in":
+        return True
+    for part in re.split(r"[?!.;]|\b(?:and|also|then|plus)\b", text, flags=re.I):
+        if not (part := part.strip()):
+            continue
+        if part != text and conversation_choice(part) == "check_in":
+            return True
+        if previous:
+            words = re.sub(r"\bupdates\b", "update", question_words(part))
+            if follow_up(part) in {"detail", "conditions"} or evidence.update_without_subject(words):
+                return True
+        proposed = evidence.propose({"topic": "overview", "scope": "house"}, part)
+        if proposed and proposed.topic == "overview":
+            return True
+    return False
+
+
 class _Assist(llm.API):
+    requires_overview = staticmethod(requires_overview)
+
     def __init__(self, hass, entry):
         super().__init__(hass=hass, id=API_ID, name="HI signed-in answers")
         self.entry = entry
@@ -340,6 +367,28 @@ def _guidance_room(requested, witness):
     return room_label(witness[-1]) if witness and witness[-1] is not None else requested
 
 
+class _IssuedData(dict):
+    """Ordinary JSON fields with weak-reference support for local delivery."""
+
+    __slots__ = ("__weakref__",)
+
+
+def _overview_reply(result):
+    """Use the same authorised summary for the original read and final handoff."""
+    if result.reason == "monitoring" and result.status == "answered":
+        facts = result.facts
+        if "badges" not in facts and facts["attention"] == "neutral" and not any(
+            facts[k] for k in ("limits", "manual_alert", "unmatched_alert", "co_exception", "emergency_response_selected")
+        ):
+            scope = "watching for alerts only" if facts["alerts_only"] else "monitoring conditions"
+            return replace(
+                result,
+                answer=f"At its last check, HI was {scope}. Want to check the Stability Score or window advice?",
+                facts={**facts, "focus": "last_decision"},
+            )
+    return result
+
+
 class _Answer(llm.Tool):
     integration = DOMAIN
     annotations = llm.ToolAnnotations(read_only=True, destructive=False, open_world=False)
@@ -351,6 +400,8 @@ class _Answer(llm.Tool):
         self.description = _TOPICS[name]
         self.parameters = evidence.parameters(name, signed_in=True)
         self.uid, self.agent, self.login = caller[0].id, caller[1], caller[2]
+        self._issued = deque(maxlen=16)
+        self._overview_detail = None
 
     def _proposed(self, user, chat, text, fields, *, air=None):
         """Route a model-selected read without requiring the dashboard to recognise a sentence."""
@@ -505,7 +556,7 @@ class _Answer(llm.Tool):
         # Use exact delivery, including the original warning and any missing evidence.
         return Reply("answered", "moisture_check", " ".join(parts))
 
-    def _reply(self, context, args):
+    def _caller(self, context):
         caller = self.api.caller(context)
         if (
             not caller
@@ -515,10 +566,13 @@ class _Answer(llm.Tool):
             or caller[1] is not self.agent
             or caller[2] != self.login
         ):
-            return DENIED
+            return None
         chat = current_chat_log.get()
         if not chat.llm_api or chat.llm_api.llm_context is not context:
-            return DENIED
+            return None
+        return caller, chat
+
+    def _reply(self, caller, chat, args):
         # Only HA supplies the actual question. A prior topic cannot supply evidence.
         message = chat.content[chat.turn_start]
         if message.role != "user" or not isinstance(message.content, str) or len(message.content) > 240:
@@ -911,6 +965,8 @@ class _Answer(llm.Tool):
             projection = "closing_conditions"
         elif not window or projection not in {"benefit", "conditions", "closing"}:
             projection = projection in {"detail", "conditions"}
+        if choice_of_topic == "check_in" and topic == CONTROL:
+            self._overview_detail = bool(projection)
         reply, witness = self.api.publications.read(
             user, topic, detail=projection,
             room=subject.selector if scoped_group else window.room if window and not hint[1] else None,
@@ -1124,20 +1180,8 @@ class _Answer(llm.Tool):
             subject.overview = True
         if window and detail == "closing":
             return closing_answer(result)
-        if choice_of_topic == "check_in" and result.reason == "monitoring" and topic == CONTROL:
-            facts = result.facts
-            if "badges" in facts:
-                return result
-            if facts["attention"] == "neutral" and not any(
-                facts[k] for k in ("limits", "manual_alert", "unmatched_alert",
-                                   "co_exception", "emergency_response_selected")
-            ):
-                scope = "watching for alerts only" if facts["alerts_only"] else "monitoring conditions"
-                return replace(
-                    result,
-                    answer=f"At its last check, HI was {scope}. Want to check the Stability Score or window advice?",
-                    facts={**facts, "focus": "last_decision"},
-                )
+        if choice_of_topic == "check_in" and topic == CONTROL:
+            return _overview_reply(result)
         if result.reason == "collecting" and collecting_progress(result.status, result.reason, result.facts):
             valid, needed = result.facts["valid_samples"], result.facts["required_samples"]
             if focus == "progress":
@@ -1153,13 +1197,35 @@ class _Answer(llm.Tool):
             return reporting_count(result)
         if focus == "latest" and result.reason == "movement":
             return replace(result, facts={**result.facts, "focus": "latest_change"})
-        if topic == CONTROL and (choice_of_topic == "check_in" or hint and hint[0] in PANEL_FOCUS):
+        if topic == CONTROL and hint and hint[0] in PANEL_FOCUS:
             # The focused panel already explains this check. A general fan
             # summary would replace the zone, notification or alert answer.
             return result
         if focus in {"detail", "conditions", "latest"}:
             return explain_detail(topic, result, conditions=focus == "conditions")
         return result
+
+    def recheck_overview(self, hass, llm_context, original_result):
+        """Synchronously refresh a buffered overview before first output. Never re-route."""
+        try:
+            checked = self._caller(llm_context) if hass is self.api.hass else None
+            if checked:
+                caller, chat = checked
+                for data, session, log, api, message, start, signature, detail in reversed(self._issued):
+                    if data() is not original_result or original_result is None:
+                        continue
+                    if (session() is not chat_session.current_session.get() or log() is not chat
+                            or api() is not chat.llm_api or start != chat.turn_start
+                            or message() is not chat.content[start]
+                            or signature != hashlib.sha256(json.dumps(original_result, sort_keys=True).encode()).digest()):
+                        break
+                    if detail is None:
+                        return None
+                    fresh, _ = self.publications.read(caller[0], CONTROL, detail=detail, check_in=True)
+                    return evidence.response(_overview_reply(fresh))
+        except Exception:  # noqa: BLE001 - do not release an old draft on a failed check
+            _LOGGER.debug("HI Assist could not verify a buffered overview")
+        return evidence.response(DENIED)
 
     async def async_call(self, hass, tool_input, llm_context):
         reply = DENIED
@@ -1170,7 +1236,21 @@ class _Answer(llm.Tool):
                 and isinstance(tool_input.tool_args, dict)
                 and not tool_input.external
             ):
-                reply = self._reply(llm_context, self.parameters(tool_input.tool_args))
+                checked = self._caller(llm_context)
+                if checked:
+                    caller, chat = checked
+                    # The original projection is synchronous. Keep no answer or
+                    # conversation text, and never serialise a delivery capability.
+                    self._overview_detail = None
+                    reply = self._reply(caller, chat, self.parameters(tool_input.tool_args))
+                    data = _IssuedData(evidence.response(reply))
+                    if reply.status != "denied":
+                        self._issued.append((
+                            ref(data), ref(chat_session.current_session.get()), ref(chat), ref(chat.llm_api),
+                            ref(chat.content[chat.turn_start]), chat.turn_start,
+                            hashlib.sha256(json.dumps(data, sort_keys=True).encode()).digest(), self._overview_detail,
+                        ))
+                    return llm.ToolResult(data=data)
         except Exception:  # noqa: BLE001 - never relay exception details to the model
             _LOGGER.debug("HI Assist withheld a response after a validation failure")
         return llm.ToolResult(data=evidence.response(reply))

@@ -259,3 +259,78 @@ def test_co_fan_speed_gap_preserves_one_recovery_edge_only():
 
     for isolated in (False, True):
         asyncio.run(run(isolated))
+
+
+def test_humidity_recovery_yields_to_a_new_decision_between_fans():
+    """A pending evaluation or time gate can supersede the second retry."""
+    from datetime import datetime
+    from unittest.mock import patch
+
+    async def run(interrupt):
+        module, _ = _load_target_modules()
+        fans = (FAN, "fan.example_second")
+        rh = "sensor.example_rh"
+        entry = SimpleNamespace(entry_id=ENTRY_ID, options={}, data={
+            "target_profile": "winter",
+            "telemetry": [
+                dict(sensor_type="humidity", entity_id=rh, room="Example", level="level2"),
+                dict(sensor_type="co", entity_id=CO, room="Example", level="level2"),
+            ],
+            "zones": {"zone2": dict(enabled=True, level="level2", rooms=["Example"], outputs=list(fans),
+                                    triggers=["humidity_high"], thresholds={"humidity_high": 2},
+                                    output_level=33, boost_output_level=66)},
+            "time_gate": dict(enabled=True, start="08:00", end="18:00", outside_action="safe_state"),
+        })
+        hass = _FakeHass(entry, {
+            rh: _FakeState(71), CO: _FakeState(0, {"unit_of_measurement": "ppm"}),
+            **{fan: _FakeState("on", {"percentage": 66}) for fan in fans},
+        })
+        engine = module.HIAutomationEngine(hass, entry)
+        flags = hass.data[module.DOMAIN][ENTRY_ID]["hi_input_booleans"]
+        original = hass.services.async_call
+        clock = datetime(2026, 1, 1, 17, 59, 59)
+        interrupted = False
+
+        async def send(domain, service, data=None, blocking=False):
+            nonlocal clock, interrupted
+            await original(domain, service, data, blocking)
+            if interrupted or service != "set_percentage":
+                return
+            interrupted = True
+            if interrupt == "co":
+                await _report(engine, CO, 200, unit_of_measurement="ppm")
+            elif interrupt == "release":
+                await _report(engine, rh, 49)
+            elif interrupt == "disabled":
+                flags["air_control_enabled"].is_on = False
+                await engine.async_request_evaluate()
+            elif interrupt == "time":
+                clock = clock.replace(hour=18, minute=1)
+            else:
+                await _report(engine, fans[1], "off")
+
+        with patch.object(module.dt_util, "now", lambda: clock), patch.object(module, "_HUMIDITY_DROP_DELAY", 0):
+            try:
+                await engine.async_start()
+                assert not _calls(engine)
+                hass.services.async_call = send
+                async with engine._get_evaluate_lock():
+                    for fan in fans:
+                        await _report(engine, fan, "on", percentage=33)
+                    task = engine._humidity_recheck_task
+                    await asyncio.sleep(0)
+                    assert task and not task.done() and not _calls(engine)
+                await asyncio.wait_for(task, 2)
+                calls = _calls(engine)
+                assert interrupted
+                assert [eid for eid, _, pct in calls if pct == 66] == [FAN], (interrupt, calls)
+                if interrupt == "co":
+                    assert {eid for eid, _, pct in calls if pct == 100} == set(fans)
+                if interrupt in ("time", "off"):
+                    assert calls == [(FAN, "set_percentage", 66)]
+                    assert fans[1] not in engine._ventilation_attempts
+            finally:
+                await engine.async_stop()
+
+    for reason in ("co", "release", "disabled", "time", "off"):
+        asyncio.run(run(reason))

@@ -742,6 +742,55 @@ class Household(HouseholdFixture):
         self.score([43, 49], age=9999)
         assert (await self.both(MOVEMENT))["reason"] == "expired"
 
+    async def test_humidity_speed_loss_leaves_household_and_mcp_humidifier_evidence_intact(self):
+        module = import_module(fixtures.PACKAGE + ".automations.engine")
+        rh, fan = "sensor.example_rh", "fan.example"
+        self.hass.states.async_set(rh, "71", {"unit_of_measurement": "%"})
+        self.hass.states.async_set(fan, "on", {"percentage": 100})
+        cfg = dict(
+            target_profile="winter", telemetry=[dict(sensor_type="humidity", entity_id=rh,
+                                                    room="Example", level="level2")],
+            zones={"zone2": dict(enabled=True, level="level2", rooms=["Example"], outputs=[fan],
+                                 triggers=["humidity_high"], thresholds={"humidity_high": 2},
+                                 output_level=66, boost_output_level=100)},
+        )
+        engine = module.HIAutomationEngine(self.hass, NS(entry_id=self.entry.entry_id, data=cfg, options={}))
+        self.addAsyncCleanup(engine.async_stop)
+        # Use the fixture's real registered humidifier and reader permissions.
+        # Seed only the outstanding ventilation selection, without reconciling it.
+        self.decide("alert", "alert", "humidity_danger", "critical", [
+            ("why", "ventilation", "alert.measurement_at_or_above_threshold", "observed"),
+            ("action", "ventilation", "alert.output_level_selected", "selected"),
+        ])
+        details = engine._inferred_alert_details([])
+        engine._track_humidity_response((engine._select_alert_detail(details),))
+        cycle = self.runtime["completed_control"]
+        stamps = cycle["started"], cycle["finished"], cycle["expires"]
+        lanes = cycle["lanes"]
+        before = await self.both(HUMIDIFY)
+        mcp = (await self.call(HUMIDIFY)).data
+        self.assertEqual(before["status"], "answered")
+        self.assertIn("lanes", mcp)
+        calls = []
+
+        def capture(call):
+            calls.append((call.service, call.data["entity_id"], call.data.get("percentage")))
+
+        for service in ("turn_on", "set_percentage", "set_preset_mode"):
+            self.hass.services.async_register("fan", service, fixtures.core.callback(capture))
+        old = self.hass.states.get(fan)
+        self.hass.states.async_set(fan, "on", {"percentage": 66})
+        with patch.object(module, "_HUMIDITY_DROP_DELAY", 0):
+            await engine._handle_ventilation_change(fan, old, self.hass.states.get(fan))
+            await asyncio.wait_for(engine._humidity_recheck_task, 2)
+        await self.hass.async_block_till_done()
+        self.assertEqual(calls, [("set_percentage", fan, 100)])
+        self.assertIs(self.runtime["completed_control"], cycle)
+        self.assertIs(cycle["lanes"], lanes)
+        self.assertEqual((cycle["started"], cycle["finished"], cycle["expires"]), stamps)
+        self.assertEqual(await self.both(HUMIDIFY), before)
+        self.assertEqual((await self.call(HUMIDIFY)).data, mcp)
+
     async def test_household_humidifier_shared_output(self):
         initial = await self.both(HUMIDIFY)
         assert initial["facts"]["demand"] == "mixed"

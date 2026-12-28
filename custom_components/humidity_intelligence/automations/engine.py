@@ -110,6 +110,7 @@ _DISPLAY_OUTPUT_SUMMARY_MAX_BYTES = 192
 _VENTILATION_RETRY_DELAYS = (30, 120)
 _VENTILATION_RECOVERY_WINDOW = 30
 _VENTILATION_RELEASE_RECHECK = 300
+_HUMIDITY_DROP_DELAY = 5
 
 
 @dataclass
@@ -121,6 +122,15 @@ class _VentilationAttempt:
     reported: bool
     attempts: int = 0
     retry_at: float = 0.0
+
+
+@dataclass
+class _HumidityWatch:
+    """A confirmed fan can lose its target twice before one extra evaluation."""
+
+    level: str
+    edges: int = 0
+    due: float | None = None
 
 
 @dataclass
@@ -217,6 +227,8 @@ class HIAutomationEngine:
         self._pending_recovery_targets: set[str] | None = None
         self._ventilation_attempts: dict[str, _VentilationAttempt] = {}
         self._managed_ventilation: dict[str, str] = {}
+        self._humidity_targets: dict[str, _HumidityWatch] = {}
+        self._humidity_recheck_task: asyncio.Task | None = None
         self.guidance_sources: tuple[str, ...] = ()
         self._guidance_evaluated_inputs: tuple | None = None
         self.guidance_alert_sources: tuple[tuple[str, str, str], ...] = ()
@@ -289,6 +301,7 @@ class HIAutomationEngine:
         self._stopped = True
         self._evaluate_pending = False
         self._recovering_outputs.clear()
+        self._humidity_targets.clear()
         self._awaiting_output_report.clear()
         self._recovery_windows.clear()
         self._cancel_co_recovery_rechecks()
@@ -301,6 +314,7 @@ class HIAutomationEngine:
         tasks = {
             task for task in (
                 self._evaluate_task, self._startup_recheck_task, self._recovery_task,
+                self._humidity_recheck_task,
                 self._co_clear_recheck_task, *self._aq_tasks.values(),
                 *self._visual_alert_tasks.values(), *self._humidifier_retry_tasks.values(),
                 *self._visual_alert_retiring,
@@ -318,6 +332,7 @@ class HIAutomationEngine:
                 self._unsub()
                 self._unsub = None
         self._startup_recheck_task = None
+        self._humidity_recheck_task = None
         self._recovery_task = None
         self._ventilation_attempts.clear()
         self._managed_ventilation.clear()
@@ -379,6 +394,8 @@ class HIAutomationEngine:
         # A provider can briefly drop percentage while remaining On. Preserve
         # a full-speed edge through that gap, without chasing a speed ramp.
         lost_co_response = self._co_response_interrupted(eid, old, new, first_report)
+        if eid in self._humidity_targets:
+            self._observe_humidity_speed(eid, old, new)
         intent = self._managed_ventilation.get(eid)
         if intent and _ventilation_matches(eid, new, intent):
             self._ventilation_attempts.pop(eid, None)
@@ -400,6 +417,81 @@ class HIAutomationEngine:
             # Preserve the existing humidifier watcher on a conflicting mapping.
             # Its state updates must not echo emergency commands.
             await self.async_request_evaluate(recovery_targets=set() if self._co_emergency_active else None)
+
+    def _track_humidity_response(self, selection) -> None:
+        """Keep one budget per uninterrupted humidity-danger fan target."""
+        targets = {}
+        if (selection and not self._stopped and not self._fan_outputs_isolated()
+                and not self._manual_override_active()
+                and selection[0].get("trigger_type") == "humidity_danger"):
+            level = selection[0]["boost_level"]
+            for eid in selection[0]["outputs"]:
+                if eid.startswith("fan.") and level != FAN_OUTPUT_LEVEL_AUTO:
+                    old = self._humidity_targets.get(eid)
+                    targets[eid] = old if old and old.level == level else _HumidityWatch(level)
+        self._humidity_targets = targets
+        if self._humidity_recheck_task and not any(w.due is not None for w in targets.values()):
+            self._humidity_recheck_task.cancel()
+            self._humidity_recheck_task = None
+
+    def _observe_humidity_speed(self, eid: str, old: Any, new: Any) -> None:
+        watch = self._humidity_targets[eid]
+        if not _reported_lower_speed(new, watch.level):
+            watch.due = None
+            return
+        if (watch.edges >= 2 or watch.due is not None or self._co_emergency_active
+                or not _ventilation_matches(eid, old, watch.level)
+                or str(old.attributes.get("preset_mode", "")).lower() == "auto"
+                or type(old.attributes.get("percentage")) not in (int, float)
+                or self._manual_override_active() or self._fan_outputs_isolated()):
+            return
+        # Allow one transient recovery before a sustained loss. Further echoes
+        # cannot keep moving the deadline or renew a spent wake.
+        watch.edges += 1
+        watch.due = asyncio.get_running_loop().time() + _HUMIDITY_DROP_DELAY
+        if self._humidity_recheck_task is None:
+            self._humidity_recheck_task = asyncio.create_task(self._recheck_humidity_speed())
+
+    async def _recheck_humidity_speed(self) -> None:
+        """Wait for all admitted drops to settle, including late siblings."""
+        loop = asyncio.get_running_loop()
+        try:
+            while not self._stopped:
+                async with self._get_evaluate_lock():
+                    waiting = {eid: w for eid, w in self._humidity_targets.items() if w.due is not None}
+                    if not waiting:
+                        return
+                    delay = max(w.due for w in waiting.values()) - loop.time()
+                    if delay <= 0:
+                        for watch in waiting.values():
+                            watch.edges = 2
+                            watch.due = None
+                        break
+                await asyncio.sleep(delay)
+            else:
+                return
+        finally:
+            if self._humidity_recheck_task is asyncio.current_task():
+                self._humidity_recheck_task = None
+        await self.async_request_evaluate(humidity_check=set(waiting))
+
+    async def _confirm_humidity_response(self, targets: set[str]) -> None:
+        """Check the existing winner under the evaluation lock, without republishing a cycle."""
+        if (not self.alert_handling_enabled or self._control_lock_status()[1]
+                or self._fan_outputs_isolated() or not self._gate_evaluation().allowed
+                or self._pause_active() or self._missing_required_telemetry(self._level_avg("humidity", None))):
+            return
+        # Humidity danger is the highest ordinary lane. CO always takes the
+        # full evaluation path. No selection, cleanup or other lane is run here.
+        details = self._configured_alert_details()
+        details.extend(self._inferred_alert_details(details))
+        for detail in details:
+            if (detail["trigger_type"] == "humidity_danger" and _alert_can_control(detail)
+                    and _alert_identity(detail) == self._active_alert_identity):
+                await self._set_fan_outputs_level(
+                    detail["outputs"], detail["boost_level"], humidity_check=targets
+                )
+                return
 
     def _co_response_interrupted(self, eid: str, old: Any, new: Any, first_report: bool) -> bool:
         """Only a reported Off or partial speed proves a lost response."""
@@ -510,7 +602,9 @@ class HIAutomationEngine:
                 record.attempts = len(_VENTILATION_RETRY_DELAYS)
         await self.async_request_evaluate()
 
-    async def async_request_evaluate(self, *, recovery_targets: set[str] | None = None) -> None:
+    async def async_request_evaluate(
+        self, *, recovery_targets: set[str] | None = None, humidity_check: set[str] | None = None
+    ) -> None:
         """Run evaluation unless stopped, coalescing concurrent requests.
 
         A request during an active cycle queues a follow-up and returns without
@@ -537,7 +631,14 @@ class HIAutomationEngine:
                     self._evaluate_pending = False
                     self._recovery_targets = recovery_targets
                     self._pending_recovery_targets = None
-                    await self._evaluate()
+                    if humidity_check is not None and not self._co_emergency_triggered():
+                        try:
+                            await self._confirm_humidity_response(humidity_check)
+                        except Exception:
+                            _LOGGER.exception("Could not confirm HI humidity response")
+                    else:
+                        await self._evaluate()
+                    humidity_check = None
                     if not self._evaluate_pending:
                         break
                     recovery_targets = self._pending_recovery_targets
@@ -944,6 +1045,7 @@ class HIAutomationEngine:
         except Exception:
             _LOGGER.exception("Unhandled error in HI automation evaluation cycle")
         finally:
+            self._track_humidity_response(selection)
             self._refresh_core_entities()
             # Publish no new authority. Readers can verify which observations belong
             # to a completed decision, even when two cycles have identical text.
@@ -5164,15 +5266,25 @@ class HIAutomationEngine:
         level: Any,
         *,
         allow_manual_override: bool = False,
+        humidity_check: set[str] | None = None,
     ) -> None:
         def blocked() -> bool:
-            return self._stopped or self._fan_outputs_isolated() or (
-                not allow_manual_override and self._manual_override_active()
+            return (
+                self._stopped or self._fan_outputs_isolated()
+                or (not allow_manual_override and self._manual_override_active())
+                or (humidity_check is not None and (
+                    self._evaluate_pending or self._control_lock_status()[1] is not None
+                    or self._pause_active() or not self._gate_evaluation().allowed
+                ))
             )
 
         normalized = _normalize_fan_level(level, ZONE_OUTPUT_LEVEL_DEFAULT)
         for eid in dict.fromkeys(outputs):
+            # A queued evaluation owns any changed demand, including CO.
+            # Never clear ordinary retry budgets on this interrupted check.
             if blocked():
+                if humidity_check is not None:
+                    return
                 self._ventilation_attempts.clear()
                 if (self._fan_outputs_isolated() and eid in self._managed_ventilation
                         and normalized == FAN_OUTPUT_LEVEL_AUTO):
@@ -5182,6 +5294,14 @@ class HIAutomationEngine:
                         self._managed_ventilation[eid] = normalized
                 continue
             if not eid.startswith(("fan.", "switch.")):
+                continue
+            # A delayed humidity wake must not start a stopped fan, retry a
+            # sibling or act on a stale target. Keep the full published selection.
+            if humidity_check is not None and (
+                eid not in humidity_check or eid not in self._humidity_targets
+                or self._humidity_targets[eid].level != normalized
+                or not _reported_lower_speed(self.hass.states.get(eid), normalized)
+            ):
                 continue
             self._managed_ventilation[eid] = normalized
             # Only CO can bypass Manual. It never spends or waits for an
@@ -5422,6 +5542,15 @@ def _ventilation_available(state: Any) -> bool:
     """Unknown can be callable. Registry placeholders do not establish recovery."""
     return (state is not None and state.state != "unavailable"
             and not state.attributes.get("restored"))
+
+
+def _reported_lower_speed(state: Any, level: str) -> bool:
+    if not _state_is_reported(state) or state.state != "on":
+        return False
+    if str(state.attributes.get("preset_mode", "")).lower() == "auto":
+        return False
+    speed = state.attributes.get("percentage")
+    return type(speed) in (int, float) and 0 < speed < int(level)
 
 
 def _ventilation_matches(eid: str, state: Any, intent: str) -> bool:

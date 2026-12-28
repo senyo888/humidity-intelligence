@@ -70,6 +70,93 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
             await self.hass.async_block_till_done()
             await asyncio.sleep(0)
 
+    async def test_confirmed_humidity_fan_loss_is_bounded_and_leaves_other_outputs_alone(self):
+        """Exercise native HA events through to services, with a busy engine and command echoes."""
+        from unittest.mock import patch
+
+        module = importlib.import_module(PACKAGE + ".automations.engine")
+        fan, other, rh = "fan.example", "fan.other", "sensor.example_humidity"
+        entry = SimpleNamespace(entry_id="example", options={}, data={
+            "target_profile": "winter",
+            "telemetry": [dict(sensor_type="humidity", entity_id=rh, room="Example", level="level2")],
+            "zones": {
+                "zone1": dict(enabled=True, level="level1", rooms=["Other"], outputs=[other]),
+                "zone2": dict(enabled=True, level="level2", rooms=["Example"], outputs=[fan],
+                              triggers=["humidity_high"], thresholds={"humidity_high": 2},
+                              output_level=66, boost_output_level=100),
+            },
+        })
+        manual = SimpleNamespace(is_on=False)
+        self.hass.data[module.DOMAIN] = {entry.entry_id: {
+            "hi_input_booleans": {"air_control_manual_override": manual},
+        }}
+        writes = []
+
+        @core.callback
+        def capture(call):
+            writes.append((call.service, call.data["entity_id"], call.data.get("percentage")))
+
+        for service in ("turn_on", "set_percentage", "set_preset_mode"):
+            self.hass.services.async_register("fan", service, capture)
+
+        async def speed(percentage, **attrs):
+            self.hass.states.async_set(fan, "on", dict(percentage=percentage, **attrs))
+            await self.drain_feedback()
+
+        self.hass.states.async_set(rh, "71", {"unit_of_measurement": "%"})
+        self.hass.states.async_set(other, "on", {"preset_mode": "auto"})
+        await speed(100)
+        engine = module.HIAutomationEngine(self.hass, entry)
+        self.addAsyncCleanup(engine.async_stop)
+        await engine.async_start()
+        await self.drain_feedback()
+        self.assertFalse(writes)
+        with patch.object(module, "_HUMIDITY_DROP_DELAY", 0):
+            for attrs in ({"preset_mode": "auto"}, {"assumed_state": True}, {"restored": True}):
+                await speed(66, **attrs)
+                await speed(100)
+                self.assertIsNone(engine._humidity_recheck_task)
+            async with engine._get_evaluate_lock():
+                await speed(66)
+                wake = engine._humidity_recheck_task
+                await speed(100)
+                await speed(66)
+                await speed(33)
+                self.hass.states.async_set(other, "on", {"percentage": 33})
+                await self.drain_feedback()
+                self.assertIs(engine._humidity_recheck_task, wake)
+                self.assertFalse(writes)
+            await asyncio.wait_for(wake, 2)
+            await self.drain_feedback()
+            self.assertEqual(writes, [("set_percentage", fan, 100)])
+            writes.clear()
+            for _ in range(4):
+                await speed(100)
+                await speed(66)
+                self.assertIsNone(engine._humidity_recheck_task)
+            self.assertFalse(writes)
+
+        self.hass.states.async_set(other, "on", {"preset_mode": "auto"})
+        for cancel in ("manual", "unload"):
+            self.hass.states.async_set(rh, "65", {"unit_of_measurement": "%"})
+            await self.drain_feedback()
+            await speed(100)
+            self.hass.states.async_set(rh, "71", {"unit_of_measurement": "%"})
+            await self.drain_feedback()
+            writes.clear()
+            await speed(66)
+            wake = engine._humidity_recheck_task
+            self.assertIsNotNone(wake)
+            if cancel == "manual":
+                manual.is_on = True
+                await engine.async_request_evaluate()
+                manual.is_on = False
+            else:
+                await engine.async_stop()
+            await self.drain_feedback()
+            self.assertTrue(wake.cancelled())
+            self.assertFalse(writes)
+
     async def test_co_recovers_only_returning_outputs_and_bounds_provider_echoes(self):
         """Exercise HA state subscriptions, coalesced recovery and real service routing."""
         module = importlib.import_module(PACKAGE + ".automations.engine")

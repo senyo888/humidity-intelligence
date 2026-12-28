@@ -169,6 +169,22 @@ An unresolved Auto or switch Off release can retry on the periodic check at
 least five minutes after the last attempt. Confirmed release ends AQ-only
 ownership, including during isolation. Manual relinquishes ordinary ownership.
 
+During humidity danger, an already running fan that reported the selected
+speed and then reports a lower positive percentage can get one extra check
+per continuous speed target. Each affected fan must remain below target for
+at least five seconds. A shared task waits for the last admitted drop and
+the evaluation lock. One transient recovery can precede a second drop.
+Further changes cannot keep moving the deadline or renew a spent check.
+An Auto preset, assumed or restored state, missing speed or Off report
+cannot establish a drop for this check.
+
+The check confirms the active humidity decision and reuses the ordinary
+fan writer and retry budget. Manual, isolation, pause and the global gates
+still apply. A pending evaluation stops further corrections, and CO keeps
+its normal priority. The check alone neither runs unrelated outputs nor
+replaces or refreshes the completed control and humidifier evidence.
+A reported speed can reflect a provider update. It cannot prove motor speed.
+
 Within the AQ lane, each level keeps its own run window. The newest trigger
 owns each shared output even at lower speed. Simultaneous starts prefer
 level 2. Renewing continuous demand preserves this order. Expiry immediately

@@ -577,6 +577,36 @@ helper into its output path. Test the actual client with personalisation
 enabled, an active alert, a denial and an ordinary question. Compare both
 the final text and spoken answer with the current tool result.
 
+### Rechecking a buffered overview
+
+A signed-in client that buffers the whole reply can check HI again just
+before it displays or speaks the answer. Call the original issuing tool's
+synchronous `recheck_overview(hass, llm_context, result.data)` inside the
+same active turn, with the original API context and the exact result object.
+Use the underlying HI tool if Home Assistant has wrapped its name.
+Each tool recognises only its 16 most recent non-denied results. A copy,
+an altered result or a result outside that limit receives a denial.
+The check reads current authorised evidence without a new model call or
+a change of conversation topic. It adds no tool, service or grant.
+
+- For an overview, use the returned `answer` in full, including any new
+  priority, limitation or caution. Discard the earlier draft. A denial
+  or unavailable result must also replace any earlier claim.
+- Only an identified non-overview returns `None`. Its usual delivery rules
+  still apply. This check does not refresh other topics.
+- For a skipped call, the registered `humidity_intelligence_assist` API
+  exposes `requires_overview(text, previous=False)`. It can flag an
+  explicit check-in within a mixed question. Set `previous=True`
+  only after a verified overview in the immediately preceding turn for the
+  same user, agent and conversation within two minutes. This identifies a
+  follow-up without reading any household data or granting access.
+- If the required read, issuing tool or check is missing, withhold the
+  unverified overview. Keep any unverified part of a mixed request separate.
+  Never repeat an action to verify a reply.
+
+A client that has already streamed the draft cannot retract those words.
+The last check covers the instant of handoff. Later changes need a new read.
+
 ## Environmental and panel questions
 
 Ask “How are the four top badges?”, “Is the study at risk of mould?” or “Is Zone 1 active?” using the existing dashboard question. Meaning and navigation help still work without telemetry. Current answers require a valid publication. A risk is an estimate, a skipped zone check leaves demand unknown, and a visual alert request cannot confirm delivery of a notification.

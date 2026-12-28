@@ -104,7 +104,115 @@ class AssistFixture(home.HouseholdFixture):
             return (await self.call(name, instance=chat.llm_api)).data
 
 
+def test_missing_overview_guard_keeps_greetings_and_new_topics_separate():
+    for question in (
+        "How’s HI today?", "Back to HI, fill me in.", "Can I have a summary from hi",
+        "What’s the Stability Score and how is HI doing?", "Any updates from Spook and HI?",
+        "Give me the HI status and turn on the fan", "Any advice from HI?",
+    ):
+        assert assist.requires_overview(question), question
+    for question in ("Why?", "Please explain", "What needs to change?", "Any updates?"):
+        assert not assist.requires_overview(question), question
+        assert assist.requires_overview(question, previous=True), question
+    for question in (
+        "Hi", "Hi there!", "Hi Bella, what time is it?", "Give me a summary from Spook",
+        "Can you say hello and hi to everyone?",
+        "Hi, how has the house been today?", "Should I open a window?", "What’s HI’s Stability Score?",
+        "Is there an HI update available?", "Is the HI card current?", "How is HI in the study?",
+        "Does HI have any alerts?", "What is Humidity Intelligence?", "Switch the lights on",
+    ):
+        assert not assist.requires_overview(question, previous=True), question
+
+
 class Assist(AssistFixture):
+    async def test_buffered_overview_rechecks_current_evidence_without_another_turn(self):
+        def publish(alert):
+            family = "alert" if alert else "zone"
+            variant = "humidity_danger" if alert else "zone2"
+            home.Household.decide(
+                self, "alert" if alert else "bathroom", family, variant, "critical" if alert else "active",
+                [("why", "ventilation", "alert.measurement_at_or_above_threshold" if alert
+                  else "zone.humidity_delta", "observed"),
+                 ("action", "ventilation", family + ".output_level_selected", "selected")],
+            )
+            self.runtime["completed_control"].update(
+                observed_alerts=(variant,) if alert else (), evaluated_zones=(False, not alert),
+                started=time.time(), finished=time.time(), expires=time.monotonic() + 330,
+            )
+
+        provider = next(api for api in llm.async_get_apis(self.hass) if api.id == API)
+        self.assertTrue(provider.requires_overview("How’s HI today?"))
+        self.assertTrue(provider.requires_overview("Please explain", previous=True))
+        self.assertFalse(provider.requires_overview("Hi"))
+        for name in (home.CONTROL, home.DASHBOARD):
+            publish(False)
+            async with self.turn(self.first, "How’s HI today?") as chat:
+                api = chat.llm_api
+                tool = next(t for t in api.tools if t.name == name)
+                args = dict(topic="overview", purpose="current", scope="house") if name == home.CONTROL else {}
+                original = (await self.call(name, instance=api, **args)).data
+                self.assertEqual(original["reason"], "zone_demand")
+                recheck = tool.recheck_overview
+                ctx = api.llm_context
+                self.assertEqual(recheck(self.hass, ctx, original), original)
+                self.assertEqual(recheck(self.hass, ctx, dict(original))["status"], "denied")
+                self.assertEqual(recheck(self.hass, None, original)["status"], "denied")
+                publish(True)
+                with patch.object(type(self.hass.services), "async_call", new_callable=AsyncMock) as writes:
+                    fresh = recheck(self.hass, ctx, original)
+                    self.assertEqual(fresh["reason"], "humidity_danger")
+                    self.assertEqual(fresh["delivery"], "preserve")
+                    self.assertNotEqual(original["answer"], fresh["answer"])
+                    self.assertEqual(fresh, recheck(self.hass, ctx, original))
+                    writes.assert_not_awaited()
+                self.runtime["completed_control"]["expires"] = time.monotonic() - 1
+                self.assertEqual(recheck(self.hass, ctx, original)["status"], "unavailable")
+                publish(False)
+                self.hass.states.async_set(self.pins["co"], "on")
+                self.assertNotEqual(recheck(self.hass, ctx, original)["reason"], "zone_demand")
+                self.hass.states.async_set(self.pins["co"], "off")
+                original["answer"] = "changed"
+                self.assertEqual(recheck(self.hass, ctx, original)["status"], "denied")
+            self.assertEqual(recheck(self.hass, ctx, original)["status"], "denied")
+
+    async def test_overview_handoff_is_bounded_and_rechecks_read_access(self):
+        async with self.turn(self.first, "How’s HI today?") as chat:
+            api = chat.llm_api
+            tool = next(t for t in api.tools if t.name == home.CONTROL)
+            other = next(t for t in api.tools if t.name == home.DASHBOARD)
+            ctx = api.llm_context
+            results = [(await self.call(home.CONTROL, instance=api)).data for _ in range(17)]
+            self.assertEqual(tool.recheck_overview(self.hass, ctx, results[0])["status"], "denied")
+            self.assertEqual(other.recheck_overview(self.hass, ctx, results[-1])["status"], "denied")
+            self.assertEqual(tool.recheck_overview(self.hass, ctx, results[1])["status"], "answered")
+            await self.auth.async_update_user(self.reader, group_ids=[])
+            self.assertEqual(tool.recheck_overview(self.hass, ctx, results[-1]), vars_reply(home.DENIED))
+            denied = (await self.call(home.CONTROL, instance=api)).data
+            await self.auth.async_update_user(self.reader, group_ids=[GROUP_ID_READ_ONLY])
+            self.assertEqual(tool.recheck_overview(self.hass, ctx, denied), vars_reply(home.DENIED))
+
+    async def test_buffered_holds_and_clarifications_stay_distinct_from_denials(self):
+        self.publish_house([(21, 61)], (19, 40), age=701)
+        for name, text, reason in (
+            (home.TOPIC, "And window advice", "alignment"),
+            (home.CONTROL, "Hi", "clarify"),
+        ):
+            async with self.turn(self.first, text) as chat:
+                api = chat.llm_api
+                tool = next(t for t in api.tools if t.name == name)
+                original = (await self.call(name, instance=api)).data
+                self.assertEqual(original["reason"], reason)
+                self.assertIsNone(tool.recheck_overview(self.hass, api.llm_context, original))
+            self.assertEqual(tool.recheck_overview(self.hass, api.llm_context, original)["status"], "denied")
+
+        async with self.turn(self.first, "How’s HI today?") as chat:
+            api = chat.llm_api
+            tool = next(t for t in api.tools if t.name == home.CONTROL)
+            original = (await self.call(home.CONTROL, instance=api)).data
+            self.assertEqual(original["status"], "answered")
+            await self.allow(self.second)
+            self.assertEqual(tool.recheck_overview(self.hass, api.llm_context, original)["status"], "denied")
+
     async def test_short_updates_advice_score_and_alerts_switch_without_a_card_selection(self):
         self.publish_house([(21, 61)], (19, 40), age=701)
         self.score([40, 45, 43])
