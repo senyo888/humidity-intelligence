@@ -748,17 +748,14 @@ class _NoStringResource(dict):
 
 
 class _FakeLovelaceResources:
-    def __init__(self, items, *, loaded=False, load_error=None):
+    def __init__(self, items, *, loaded):
         self._items = list(items)
         self.loaded = loaded
-        self.load_error = load_error
         self.load_calls = 0
         self.items_calls = 0
 
     async def async_load(self):
         self.load_calls += 1
-        if self.load_error is not None:
-            raise self.load_error
 
     def async_items(self):
         self.items_calls += 1
@@ -4441,13 +4438,13 @@ def test_frontend_dependency_status_detects_lovelace_async_items_urls():
             _NoStringResource({"url": "/hacsfiles/lovelace-card-mod/card-mod.js"}),
             _NoStringResource({"url": "/hacsfiles/lovelace-card-mod/mod-card.js"}),
         ],
-        loaded=False,
+        loaded=True,
     )
     hass.data["lovelace"] = SimpleNamespace(resources=resources)
 
     status = asyncio.run(services_mod._async_frontend_dependency_status(hass))
 
-    assert resources.load_calls == 1
+    assert resources.load_calls == 0
     assert resources.loaded is True
     assert resources.items_calls == 1
     assert status == {
@@ -4581,14 +4578,24 @@ def test_frontend_dependency_status_missing_lovelace_is_not_inspectable():
     for dependency in ("apexcharts-card", "button-card", "card-mod", "mod-card"):
         assert dependency not in status
 
-    resources = _FakeLovelaceResources([], loaded=False, load_error=RuntimeError("storage offline"))
-    hass.data["lovelace"] = SimpleNamespace(resources=resources)
-    failed_load_status = asyncio.run(services_mod._async_frontend_dependency_status(hass))
 
-    assert failed_load_status["status"] == "not_inspectable"
-    assert "could not be loaded" in failed_load_status["reason"]
-    for dependency in ("apexcharts-card", "button-card", "card-mod", "mod-card"):
-        assert dependency not in failed_load_status
+def test_frontend_dependency_inspection_requires_explicit_readiness():
+    frontend = _load_frontend_dependencies_module()
+    hass = SimpleNamespace(data={})
+    for marker in (False, None, 1, "true"):
+        resources = _FakeLovelaceResources([{"url": "/local/card-mod.js"}], loaded=marker)
+        hass.data["lovelace"] = SimpleNamespace(resources=resources)
+        result = asyncio.run(frontend.async_frontend_dependency_status(hass))
+        assert result["status"] == "not_inspectable"
+        assert "card-mod" not in result
+        assert resources.loaded is marker
+        assert resources.load_calls == resources.items_calls == 0
+
+    del resources.loaded
+    result = asyncio.run(frontend.async_frontend_dependency_status(hass))
+    assert result["status"] == "not_inspectable"
+    assert not hasattr(resources, "loaded")
+    assert resources.load_calls == resources.items_calls == 0
 
 
 def test_diagnostics_summary_can_surface_shared_frontend_dependency_status_without_live_bloat():

@@ -70,6 +70,15 @@ Please review the bundle before attaching if you are concerned about privacy. Th
 - unavailable or unknown configured entities
 - diagnostics warnings
 
+### Optional dashboard resources
+
+HI reads resource declarations that Home Assistant has already loaded.
+Until then, setup and Options show **Not inspectable** and diagnostics
+report `not_inspectable`. Open a dashboard and check again once Home
+Assistant has loaded its resources. HI leaves loading and migration to
+Home Assistant. Environmental control continues. A detected URL confirms
+a declaration only. It cannot tell you how many times the browser loaded the card.
+
 ## What Is Redacted
 
 The diagnostics platform uses Home Assistant `async_redact_data` plus HI's own URL and token sanitising.

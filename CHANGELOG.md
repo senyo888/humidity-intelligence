@@ -17,6 +17,7 @@ This project follows a practical changelog format for Home Assistant and HACS us
 - Filter interleaved retries in the optional Zigbee2MQTT listener. Update the [separate listener](docs/ventilation-guidance.md#optional-verified-reports-for-zigbee2mqtt) to use this fix.
 - Recheck returning ventilation outputs during CO protection. Bound repeated ordinary requests and reconcile shared AQ outputs when a provider returns or a run window ends.
 - Separate assumed and restored states from reported operation. An assumed-only humidifier cannot confirm Off for a new turn-on request.
+- Check only dashboard resources already loaded by Home Assistant. Setup, Options and diagnostic checks no longer trigger migration of legacy Lovelace resources.
 - Added ventilation and humidifier categories for discovery. Home Assistant uses the standard icon for logo requests. Cards retain the original high-resolution artwork.
 - The release check and controller package builder recognise this beta. Refresh mappings and replace Mobile and Tablet cards with revision 76. [Compatibility and rollback](docs/releases/v2.3.1-beta.1.md)
 
