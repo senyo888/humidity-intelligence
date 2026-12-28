@@ -484,6 +484,113 @@ class Assist(AssistFixture):
                     self.assertNotIn("Kitchen", str(data))
                     self.assertNotIn("rain", data["answer"])
 
+    async def test_partial_closing_conditions_keep_both_holds_and_recheck_the_filtered_rooms(self):
+        def publish(*, inside=19, outside=(9, 35), representative=True, gate=None, partial=False, saturation=False):
+            data = self.publish_house(
+                [(19, 63), (26, 25), (21, 48)] if saturation else [(inside, 65), (22, 65), (21, 47)],
+                outside, ages={"2t" if saturation else "2h": None}, representative=representative, gate=gate,
+            )
+            for row, label in zip(data["rooms"], ("Studio/Office", "Hall", "Private name"), strict=True):
+                row["display_name"] = label
+            if partial:
+                data["rooms"][0]["reading_source"] = "Private member"
+            self.place(data)
+            return data
+
+        publish()
+        await self.room_options("assist_room_names")
+        for typed in (True, False):
+            for verb, change, expected in (
+                ("close", {}, "warmer"),
+                ("close", {"inside": 22}, None),
+                ("close", {"inside": 26, "outside": (35, 12)}, "cooler"),
+                ("close", {"outside": (35, 48), "saturation": True}, "cooler"),
+                ("open", {}, None),
+                ("close", {"representative": False}, None),
+                ("close", {"partial": True}, "warmer"),
+                ("close", {"gate": "co"}, None),
+            ):
+                with self.subTest(typed=typed, verb=verb, change=change):
+                    publish()
+                    current = dict(topic="windows", scope="house", purpose="current") if typed else {}
+                    previous = dict(topic="previous", scope="previous", purpose="detail") if typed else {}
+                    async with self.turn(self.first, f"Should I {verb} a window to improve humidity?") as chat:
+                        cid = chat.conversation_id
+                        first = (await self.call(home.TOPIC, instance=chat.llm_api, **current)).data
+                    self.assertEqual(first["reason"], "metadata")
+                    self.assertEqual("cold" in first["answer"], verb == "close")
+                    publish(**change)
+                    async with self.turn(self.first, "What needs to change?", conversation_id=cid) as chat:
+                        response = await self.call(home.TOPIC, instance=chat.llm_api, **previous)
+                        result = response.data
+                        self.assertEqual(await assist.async_render_answer(response), result["answer"])
+                    self.assertEqual(result["delivery"], "preserve")
+                    self.assertNotIn("facts", result)
+                    self.assertNotIn("Private", str(result))
+                    self.assertNotIn("Hall", str(result))
+                    text = result["answer"].lower()
+                    if change.get("gate"):
+                        self.assertEqual(result["reason"], "co")
+                    else:
+                        self.assertEqual((result["status"], result["reason"]), ("unavailable", "metadata"))
+                        self.assertIn("four readings", text)
+                    for direction in ("warmer", "cooler"):
+                        self.assertEqual(direction in text, expected == direction, result)
+                    if expected:
+                        self.assertIn("could", text)
+                        self.assertIn("whole house", text)
+                    if change.get("partial"):
+                        self.assertIn("part of", text)
+                    if change.get("saturation"):
+                        self.assertIn(". check the condensation risk", text)
+
+    async def test_explain_missing_indoor_pair_adds_context_without_guessing_a_member(self):
+        def publish(*, complete=False, partial=False, gate=None):
+            data = self.timed_rooms(ages={} if complete or partial else {"0h": None}, gate=gate)
+            row = data["rooms"][0]
+            row["display_name"] = "Studio/Office"
+            if partial:
+                row.update(partial_indoor=True, reading_source="Private member")
+            elif not complete:
+                # A combined area does not identify a single failed channel.
+                row.pop("reading_gap", None)
+                data.pop("reading_gap", None)
+            self.place(data)
+
+        publish()
+        await self.room_options("assist_room_names")
+        for partial in (False, True):
+            publish(partial=partial)
+            async with self.turn(self.first, "Would warming or cooling any rooms improve humidity?") as chat:
+                cid = chat.conversation_id
+                await self.call(home.TOPIC, instance=chat.llm_api, topic="temperature_effect", scope="house")
+            async with self.turn(self.first, "Office", conversation_id=cid) as chat:
+                first = (await self.call(home.TOPIC, instance=chat.llm_api, topic="previous",
+                                         scope="room", purpose="current")).data
+            self.assertEqual(first["reason"], "indoor_readings")
+            async with self.turn(self.first, "Please explain", conversation_id=cid) as chat:
+                reply = await self.call(home.TOPIC, instance=chat.llm_api, topic="previous",
+                                        scope="previous", purpose="reason")
+                result = reply.data
+                self.assertEqual(await assist.async_render_answer(reply), result["answer"])
+            self.assertEqual((result["status"], result["reason"], result["delivery"]),
+                             ("unavailable", "indoor_readings", "preserve"))
+            self.assertNotIn("facts", result)
+            self.assertNotIn(first["answer"], result["answer"])
+            self.assertIn("Studio/Office", result["answer"])
+            self.assertIn("temperature", result["answer"].lower())
+            self.assertIn("humidity", result["answer"].lower())
+            if partial:
+                self.assertIn("part of", result["answer"].lower())
+            else:
+                self.assertIn("15 minutes", result["answer"])
+                self.assertIn("10 minutes", result["answer"])
+            for forbidden in ("Private", "Study", "failed", "fault", "out of date"):
+                self.assertNotIn(forbidden, str(result))
+            publish(complete=True)
+            recovered = await self.question(self.first, home.TOPIC, "Please explain", conversation_id=cid)
+            self.assertEqual(recovered["facts"]["room"], "Studio/Office")
+
     async def test_window_shortlist_conditions_then_fresh_humidity_group(self):
         def publish(*, cold=True, gap=False, swap=False, gate=None):
             data = self.publish_house(

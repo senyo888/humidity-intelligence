@@ -137,9 +137,11 @@ on airing and why. That comparison cannot confirm an open window or
 predict how humidity would change after closing it. After a question
 about one shared room, “What about closing it?” checks that room again.
 After a house list, “What needs to change?” checks the current reasons
-for that advice. For example, HI can explain that it needs a fresh
-comparison when the outdoor air is warmer. To ask about one room, name
-it. These questions never operate a window.
+for that advice. If HI can’t verify the timing for the whole house, it
+can still explain what would help in rooms it could check. For example,
+warmer outdoor air could lift a cold limit in those rooms. HI needs a
+fresh comparison before it can recommend airing. To ask about one room,
+name it. These questions never operate a window.
 
 If no room has a usable comparison, HI explains what prevents it from
 suggesting opening a window or assessing whether closing one would help.
@@ -152,7 +154,11 @@ It can’t tell whether closing one would improve humidity.
 Try “Would warming or cooling any rooms improve relative humidity?”
 Then ask “And the study?” or “Why?” HI checks the indoor readings again.
 A room can have a useful estimate even when its readings are too far
-apart in time from the outdoor readings for window advice.
+apart in time from the outdoor readings for window advice. If the indoor
+pair is missing, “Please explain” tells you why the estimate needs both
+readings and how recent and close together they must be. If HI can use
+readings from only part of a combined area, it explains why that part
+alone can’t represent the whole area.
 
 The estimate stays within the configured comfort range. It assumes
 unchanged water vapour. Air conditioning can also remove moisture.

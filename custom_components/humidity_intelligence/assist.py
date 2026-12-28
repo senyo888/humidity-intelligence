@@ -905,7 +905,11 @@ class _Answer(llm.Tool):
             # Pass the opening intent to the gap explanation without turning
             # the room hint into a request for a whole-house shortlist.
             projection = focus
-        if not window or projection not in {"benefit", "conditions", "closing"}:
+        if recheck_list and detail == "closing" and focus == "conditions":
+            # A partial publication needs the filter as well as the follow-up
+            # purpose. Only the current publication can supply the holds.
+            projection = "closing_conditions"
+        elif not window or projection not in {"benefit", "conditions", "closing"}:
             projection = projection in {"detail", "conditions"}
         reply, witness = self.api.publications.read(
             user, topic, detail=projection,

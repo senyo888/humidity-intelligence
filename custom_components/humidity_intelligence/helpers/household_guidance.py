@@ -170,9 +170,16 @@ def _gap_answer(code, *, room, detail, unconfirmed, partial, structured, shortli
         hold = "HI can’t tell whether closing a window would improve humidity."
     text = f"{problem} {step if detail else hold}"
     if shortlist:
-        text = f"{problem} HI can’t advise for the whole house. {shortlist}"
+        if not detail:
+            text = f"{problem} HI can’t advise for the whole house. {shortlist}"
+        elif cause == "metadata" and issue == "time":
+            text = f"{problem} It needs verified times for all four readings before it can advise for the whole house."
+        else:
+            text += " HI can’t advise for the whole house yet."
     if detail and basis in _CLOCKS and (cause == "stale" or issue in ("timing", "bridge", "time")):
         text += " " + _CLOCKS[basis]
+    if detail and shortlist:
+        text += " " + shortlist
     if partial and not shortlist:
         text += " HI can still compare some rooms separately."
     if unconfirmed:
@@ -370,16 +377,21 @@ def _partial(facts, attrs, past, approved, room, detail, structured):
         if (code["side"] != "outdoor" or attrs["timing_basis"] == "mixed") and room_label(failed) in approved:
             room = room_label(failed)
     shortlist = None
-    if partial and detail in {"benefit", "closing"} and not unconfirmed:
+    closing_conditions = detail == "closing_conditions"
+    if closing_conditions:
+        detail = "conditions"
+    if partial and (detail in {"benefit", "closing"} or closing_conditions) and not unconfirmed:
         # Keep the house hold. A room can independently support an airing
         # benefit or a reason to hold off, never a reported window position.
-        status = "adverse" if detail == "closing" else "conditional"
+        status = "conditional" if detail == "benefit" else "adverse"
         candidates = [r for r in rows if r["status"] == status]
         if candidates and all(_independent_comparison(r, attrs) for r in candidates):
             result = _qualified(status, candidates, attrs, past, approved)
             if isinstance(result, Summary):
                 groups = result.facts["comparisons"]
-                if detail == "closing":
+                if closing_conditions:
+                    shortlist = _temperature_changes(groups, result.facts["precautions"])
+                elif detail == "closing":
                     shortlist = _closing_context(groups)
                 else:
                     names = [name for group in groups for name in group.get("rooms", ())]
@@ -437,6 +449,10 @@ def _temperature_effect(attrs, approved, room, focus):
     for row in rows:
         effect = row.get("temperature_effect")
         if room and (row.get("partial_indoor") or row.get("reading_source")):
+            if focus.explain:
+                return Reply("unavailable", "indoor_readings",
+                             f"HI could use readings from only part of the {room}. Humidity can vary across the area, "
+                             "so HI needs temperature and humidity from each part at about the same time.")
             return Reply("unavailable", "indoor_readings",
                          f"Only part of the {room} has usable readings. "
                          "HI needs matched temperature and humidity readings from each part to estimate the effect.")
@@ -466,6 +482,11 @@ def _temperature_effect(attrs, approved, room, focus):
     checked = sum(group["count"] for group in groups.values())
     if not checked:
         where = f" in the {room}" if room else ""
+        if focus.explain:
+            return Reply("unavailable", "indoor_readings",
+                         f"Relative humidity depends on temperature. To estimate how it would change{where}, "
+                         "HI needs temperature and humidity readings from the same air, "
+                         f"no more than {MAX_AGE // 60} minutes old and within {MAX_SPREAD // 60} minutes of each other.")
         return Reply("unavailable", "indoor_readings",
                      f"HI needs a current, matched indoor temperature and humidity pair{where} to estimate that.")
 
@@ -947,6 +968,23 @@ def humidity_rooms(reply, position):
         facts["partial"] = True
         text += " HI could only assess some rooms."
     return Summary("answered", "room_comparison", text, facts)
+
+
+def _temperature_changes(groups, precautions):
+    """Explain current temperature limits separately from the house timing gap."""
+    held = [g for g in groups if g.get("temperature_hold")]
+    if not held:
+        return None
+    parts = []
+    for hold in dict.fromkeys(g["temperature_hold"] for g in held):
+        change = "warmer" if hold == "cold" else "cooler"
+        parts.append(f"Where it’s too {hold} to air, {change} outdoor air could lift that limit.")
+    if any(g.get("partial_area") for g in held):
+        parts.append("HI could use readings from only part of a combined area.")
+    parts.append("HI would need to compare the readings again.")
+    if precautions:
+        parts.append(precautions)
+    return " ".join(parts)
 
 
 def _closing_context(groups):
