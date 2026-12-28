@@ -229,3 +229,33 @@ def test_aq_only_release_survives_missing_service_and_ends_at_confirmed_feedback
             await engine.async_stop()
 
     asyncio.run(run())
+
+
+def test_co_fan_speed_gap_preserves_one_recovery_edge_only():
+    async def run(isolated):
+        engine, _, flags = _fixture(emergency=True)
+        flags["air_control_manual_override"].is_on = True
+        flags["air_isolate_fan_outputs"].is_on = isolated
+        engine.hass.states._values[FAN] = _FakeState("on", {"percentage": 100})
+        try:
+            await engine.async_start()
+            _calls(engine)
+            for speed in (100, 33, 66):
+                for attrs in ({}, {"preset_mode": "auto"}, {"percentage": "unknown"},
+                              {"percentage": -1}, {"percentage": 101}):
+                    await _report(engine, FAN, "on", **attrs)
+                    assert not _calls(engine)
+                await _report(engine, FAN, "on", percentage=speed)
+                expected = [(FAN, "set_percentage", 100)] if speed == 33 and not isolated else []
+                assert _calls(engine) == expected
+                assert not engine._co_recovery_rechecks
+            assert engine._co_emergency_active
+            await _report(engine, FAN, "on", percentage=100)
+            await _report(engine, FAN, "on", preset_mode="auto")
+            await _report(engine, FAN, "off")
+            assert _calls(engine) == ([] if isolated else [(FAN, "turn_on", None), (FAN, "set_percentage", 100)])
+        finally:
+            await engine.async_stop()
+
+    for isolated in (False, True):
+        asyncio.run(run(isolated))

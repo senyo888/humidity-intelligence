@@ -708,9 +708,8 @@ def focus_room(reply, name, detail=None):
 
 def _conditions(group):
     if hold := group.get("temperature_hold"):
-        return (
-            f"The outdoor air is too {hold}. HI needs a new comparison without that temperature hold."
-        )
+        change = "Warmer" if hold == "cold" else "Cooler"
+        return f"It’s too {hold} outside. {change} outdoor air could clear the temperature hold."
     if group["advice"] == "conditional":
         return _reason(group)
     if group["advice"] == "uncertain":
@@ -834,10 +833,8 @@ def focus_group(reply, focus, size, *, paired=False):
                 parts.append(f"{heading} — {status}.")
         elif focus == "conditions":
             step = _conditions(group)
-            if len(groups) > 2:
-                if hold := group.get("temperature_hold"):
-                    step = f"it’s too {hold} outside. HI needs that hold to clear."
-                elif group["advice"] == "steady":
+            if len(groups) > 2 and not group.get("temperature_hold"):
+                if group["advice"] == "steady":
                     step = "already in range. There’s no humidity reason to air."
                 elif group["advice"] == "adverse":
                     step = {
@@ -993,6 +990,27 @@ def _benefit(reply):
         return focus_room(reply, groups[0]["rooms"][0], "detail")
     scoped = Summary("answered", "room_comparison", "", {"comparisons": groups, "room_counts": {"conditional": n}})
     return focus_group(scoped, "rooms", None)
+
+
+def shortlist_conditions(reply, intent):
+    """Explain a fresh house filter without offering unrelated rooms or prior counts."""
+    if not isinstance(reply, Summary) or not reply.facts.get("comparisons"):
+        return gated_conditions(reply)
+    closing = intent == "closing"
+    advice = "adverse" if closing else "conditional"
+    groups = [g for g in reply.facts["comparisons"] if g["advice"] == advice]
+    if not groups:
+        if closing:
+            return yes("room_comparison", "HI can’t establish that closing a window would improve humidity. "
+                       "It would need a comparison showing a reason to hold off on airing.")
+        return yes("room_comparison", "HI needs a fresh comparison showing that airing could bring humidity "
+                   "closer to target. No room currently qualifies.")
+    counts = {advice: sum(g["count"] for g in groups)}
+    scoped = replace(reply, facts={"comparisons": groups, "room_counts": counts})
+    text = focus_group(scoped, "conditions", None).answer
+    if closing:
+        text += " HI can’t confirm which windows are open here."
+    return yes("room_comparison", text)
 
 
 def gated_conditions(reply):

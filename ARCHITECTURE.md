@@ -153,6 +153,9 @@ returns, including a callable `unknown` state, or when a reliable report
 returns after a gap. They add no guidance inputs. During CO a recovery wake
 rechecks only the affected outputs, including a provider that briefly reports
 On or full speed before reporting Off or a lower speed after reload.
+For a fan that remains On, a missing or invalid percentage between full and
+partial speed preserves the pending check. The gap alone does not prove
+a speed drop. A fresh full-speed report resolves the check.
 A 30-second per-output window admits the
 return, its first reliable mismatch and a second interruption after a confirmed
 match. Further unresolved CO feedback in that window schedules one recheck at
@@ -545,9 +548,13 @@ are unchanged.
 
 CO activates from any valid source meeting its start threshold. Clearing a latched
 emergency requires every configured CO source below the existing clear threshold
-for a fresh continuous two-minute monotonic hold. Invalid/missing evidence resets
-the hold even during coalesced evaluations. Waiting deadlines never own or cancel
-a running evaluation. This corrects clearance behavior without changing thresholds,
+for a fresh continuous two-minute monotonic hold. Missing, invalid, assumed
+or restored readings reset the hold even during coalesced evaluations.
+A valid high value still triggers protection with either marker. Diagnostics
+count a marked CO source as missing a current report. If only a marked
+value meets the start threshold, explanations distinguish that unconfirmed
+reading from the selected or blocked response. Waiting deadlines never own
+or cancel a running evaluation. This corrects clearance behavior without changing thresholds,
 priority, Manual exception, outputs or humidifier independence.
 The engine separately owns the active evaluation. Successful stop closes admission,
 discards queued follow-ups and cancels/drains evaluation and background tasks before

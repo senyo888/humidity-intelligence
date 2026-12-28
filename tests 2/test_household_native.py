@@ -862,6 +862,25 @@ class Household(HouseholdFixture):
         # The direct tool and the dashboard use the same demand evidence.
         assert (await self.call(HUMIDIFY)).data["lanes"]["level2"]["demand"] == "not_established"
 
+    async def test_household_co_reading_uncertainty_does_not_describe_the_response(self):
+        for evidence in ("observed", "not_confirmed"):
+            for code, state in (("co.output_level_selected", "selected"),
+                                ("co.output_isolated", "blocked"), ("co.output_unmapped", "unmapped")):
+                self.decide("co_emergency", "co_emergency", "threshold_active", "critical", [
+                    ("why", "safety", "co.reading_above_threshold", evidence),
+                    ("action", "safety", code, state),
+                ])
+                result = await self.both(CONTROL)
+                text = result["answer"]
+                self.assertIn("Follow the CO alert", text)
+                self.assertIn("not a current alarm check", text)
+                self.assertEqual("restored or assumed" in text, evidence == "not_confirmed")
+                self.assertEqual("recorded threshold was reached" in text, evidence == "observed")
+                self.assertNotIn("safety response was unconfirmed", text)
+                self.assertEqual(result["facts"]["emergency_response_selected"], state == "selected")
+                self.assertEqual("safety response was blocked" in text, state == "blocked")
+                self.assertEqual("could not match" in text, state == "unmapped")
+
     async def test_household_clearance_vs_selected(self):
         self.decide(
             "co_emergency",

@@ -74,6 +74,11 @@ def control(d, *, fan_context=False):
     attention = d["attention"]
     if attention not in _LEVELS:
         raise ValueError
+    limits = sorted({(_LIMIT[x["status"]], x["scope"]) for x in d["limitations"]})
+    # In a threshold decision, the unconfirmed safety fact is the input.
+    # Output selection, isolation and missing mappings are independent.
+    marked_co = (mode == "co_emergency" and why == "threshold_active"
+                 and ("unconfirmed", "safety") in limits)
     # The control answer alone does not distinguish a schedule from a presence hold.
     if mode == "global_gate":
         family, reason = "hold", "automatic_hold"
@@ -83,7 +88,8 @@ def control(d, *, fan_context=False):
         family, reason = "co_emergency", why
         line = (
             "HI recorded a carbon monoxide emergency. Follow the CO alert. "
-            + _CO[why]
+            + ("A restored or assumed CO value reached the threshold. HI couldn’t verify a current high reading."
+               if marked_co else _CO[why])
             + " This is not a current alarm check."
         )
     elif mode == "alert":
@@ -142,7 +148,6 @@ def control(d, *, fan_context=False):
         parts.append("HI recorded an alert during manual control.")
     if d["manual_co_exception"]:
         parts.append("Carbon monoxide emergency protection can still act.")
-    limits = sorted({(_LIMIT[x["status"]], x["scope"]) for x in d["limitations"]})
     if mode == "global_gate":
         # A missing presence input would otherwise produce a distinctive system
         # limitation. Keep the generic hold and any actual actuation failures.
@@ -156,6 +161,8 @@ def control(d, *, fan_context=False):
         "humidifier": "humidification",
     }
     for limitation, scope in limits:
+        if marked_co and (limitation, scope) == ("unconfirmed", "safety"):
+            continue
         if shared_notice and (limitation, scope) == ("unmapped", "safety"):
             continue
         if limitation == "unavailable":

@@ -641,3 +641,60 @@ def test_voc_index_does_not_change_control_cycle_or_output_calls():
         baseline = asyncio.run(evaluate(False, co_value))
         assert baseline[0] == expected_mode
         assert asyncio.run(evaluate(True, co_value)) == baseline
+
+
+@pytest.mark.parametrize("marker", ["assumed_state", "restored"])
+def test_marked_co_low_interrupts_clearance_even_if_replaced_before_evaluation(monkeypatch, marker):
+    async def run():
+        source = "sensor.example_co_b"
+        mod, engine, hass, entry = environment([
+            ("sensor.example_co_a", "co", 1, "ppm"), (source, "co", 1, "ppm"),
+        ])
+        now = [1000.0]
+        monkeypatch.setattr(mod, "time", SimpleNamespace(monotonic=lambda: now[0]))
+        quality = importlib.import_module(f"{PKG}.helpers.air_quality").aq_source_summary
+
+        def reading(value, marked):
+            state = _FakeState(value, {"unit_of_measurement": "ppm", marker: marked})
+            hass.states._values[source] = state
+            return SimpleNamespace(data={"entity_id": source, "new_state": state})
+
+        try:
+            reading(15, True)
+            assert engine._co_emergency_triggered()
+            high = engine._co_display_facts()
+            assert high.variant == "threshold_active" and high.lines[0].truth == "not_confirmed"
+            assert "measured" not in high.lines[0].args
+            hass.states.get("sensor.example_co_a").state = "16"
+            reading(20, True)
+            current = engine._co_display_facts().lines[0]
+            assert current.truth == "observed" and current.args["measured"] == 16
+            hass.states.get("sensor.example_co_a").state = "1"
+            reading(1, True)
+            assert not engine._co_clear_ready()
+            assert engine._co_below_since is None
+            assert engine._co_display_facts().variant == "clearance_unavailable"
+            summary = quality(hass, entry.data)
+            assert not summary["complete"] and summary["by_type"]["co"]["available"] == 1
+            reading(1, False)
+            assert quality(hass, entry.data)["complete"]
+            assert not engine._co_clear_ready()
+            now[0] += 119.999
+            async with engine._get_evaluate_lock():
+                await engine._handle_change(reading(1, True))
+                await engine._handle_change(reading(1, False))
+            assert engine._co_below_since is None
+            now[0] = 1120.0
+            assert not engine._co_clear_ready()
+            assert engine._co_display_facts().variant == "clearance_hold"
+            now[0] += 119.999
+            assert not engine._co_clear_ready()
+            now[0] = 1240.0
+            assert engine._co_clear_ready()
+            reading(1, True)
+            assert not engine._co_clear_ready()
+            assert engine._co_below_since is None
+        finally:
+            await engine.async_stop()
+
+    asyncio.run(run())

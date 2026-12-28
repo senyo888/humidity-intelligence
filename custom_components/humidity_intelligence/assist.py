@@ -56,7 +56,8 @@ from .helpers.household_answers import (
     sample_progress,
 )
 from .helpers.household_guidance import (
-    DENIED, Reply, Summary, TemperatureFocus, closing_answer, compare_pair, group_references, humidity_rooms, other_choice,
+    DENIED, Reply, Summary, TemperatureFocus, closing_answer, compare_pair, group_references, humidity_rooms,
+    other_choice, shortlist_conditions,
 )
 from .household import _resolve_request, _with_hint
 from .household_publications import Publications
@@ -253,7 +254,8 @@ class _Subject:
     selection: str | None = None
     preceding_selection: str | None = None
     named_room_only: bool = False
-    gap_filter: str | None = None
+    window_filter: str | None = None
+    window_gap: bool = False
     target_list: bool = False
     pending_risk: str | None = None
     alert_signature: bytes | None = None
@@ -306,7 +308,8 @@ class _Subject:
         self.overview = self.pending_update = False
         self.alert_signature = self.room_signature = None
         self.named_room_only = False
-        self.gap_filter = None
+        self.window_filter = None
+        self.window_gap = False
         self.target_list = False
         self.pending_risk = None
         if self.start != chat.turn_start or self.conversation != chat.conversation_id:
@@ -574,10 +577,19 @@ class _Answer(llm.Tool):
         if (self.name in {GUIDANCE, DASHBOARD} and (position := evidence.humidity_group(words))):
             # A property is a new filter, never a guess about a numbered
             # group or a request to expand a named-room permission.
-            explicit = "rooms" in words.split() and bool(re.search(r"\b(?:humidity|rh|hi)\b", words))
+            tokens = set(words.split())
+            subset = tokens & {"these", "those", "them", "their"}
+            if previous and subject.target_list and subset:
+                return Reply("unavailable", "clarify", "Do you mean the whole house or a particular room?")
+            plural = bool(tokens & {"rooms", "areas"} and not subset and "ones" not in tokens)
+            explicit = plural and bool(tokens & {"humidity", "rh", "hi"})
+            # A house search may have found just one room. Keep that room for
+            # "why", but accept a new house filter when the user asks for one.
+            new_group = subject.window_filter and plural
             contextual = (previous and previous.topic in {"windows", "temperature_effect"}
-                          and not (subject.count or subject.selection or subject.selector))
-            if contextual and subject.named_room_only and not subject.target_list and not explicit:
+                          and not (subject.count or subject.selection)
+                          and (not subject.selector or new_group))
+            if contextual and subject.named_room_only and not (subject.target_list or explicit or new_group):
                 return subject.await_name(chat, subject.topic, Reply(
                     "unavailable", "clarify", "Which room do you mean? Please give me the full name."
                 ))
@@ -617,14 +629,18 @@ class _Answer(llm.Tool):
             else:
                 subject.record(chat, selected.topic, _guidance_room(selected.room, witness))
             return result
-        if (previous and subject.gap_filter and previous.topic == "windows" and self.name in {GUIDANCE, DASHBOARD}
-                and args.get("topic") in (None, "windows", "previous") and args.get("scope") != "room"
-                and (follow_up(words) in {"conditions", "detail"} or evidence.alignment_followup(words))):
-            # The timing gap belongs to the house. An explanation of it is
-            # distinct from a request to identify a room in the shortlist.
-            focus = "conditions" if follow_up(words) == "conditions" else "detail"
-            hint = ("logo", None, WindowFocus(None, subject.gap_filter, None))
-            return self._read(caller[0], chat, GUIDANCE, hint, focus=focus)
+        if (previous and subject.window_filter and previous.topic == "windows" and not previous.room
+                and self.name in {GUIDANCE, DASHBOARD} and args.get("topic") in (None, "windows", "previous")
+                and args.get("scope") != "room" and "there" not in words.split()
+                and not evidence.window_reference(words)):
+            # Conditions concern the current shortlist. A bare explanation
+            # can refer to a house timing gap, but cannot identify a room.
+            focus = follow_up(words)
+            if focus == "conditions" or (subject.window_gap and (
+                    focus == "detail" or evidence.alignment_followup(words))):
+                hint = ("logo", None, WindowFocus(None, subject.window_filter, None))
+                return self._read(caller[0], chat, GUIDANCE, hint,
+                                  focus="conditions" if focus == "conditions" else "detail")
         if (previous and subject.named_room_only and previous.topic == "windows"
                 and self.name in {GUIDANCE, DASHBOARD} and args.get("topic") in (None, "windows", "previous")
                 and follow_up(message.content) in {"there", "detail", "conditions", "reasons"}):
@@ -881,10 +897,10 @@ class _Answer(llm.Tool):
         window = hint[2] if hint and topic == GUIDANCE else None
         scoped_group = topic == GUIDANCE and focus in {"rooms", "reasons", "choice"} and subject.selector
         detail = window.detail if window else focus
-        # Recheck a prior gap with detail. If coverage has recovered, the
-        # window hint still limits the answer to the original request.
-        explain_gap = window and detail in {"benefit", "closing"} and focus in {"detail", "conditions"}
-        projection = focus if explain_gap else detail
+        # Recheck the whole publication, then project only the requested list.
+        recheck_list = (window and not window.room and detail in {"benefit", "closing"}
+                        and focus in {"detail", "conditions"})
+        projection = focus if recheck_list else detail
         if window and window.room and focus == "benefit":
             # Pass the opening intent to the gap explanation without turning
             # the room hint into a request for a whole-house shortlist.
@@ -910,6 +926,12 @@ class _Answer(llm.Tool):
                 "unavailable", "clarify",
                 "Which room should I check? You can also say “the whole house”.",
             )
+        if recheck_list and focus == "conditions" and reply.status == "answered":
+            subject.record(chat, GUIDANCE)
+            if getattr(reply, "facts", {}).get("comparisons"):
+                subject.named_room_only = True
+                subject.window_filter = detail
+            return shortlist_conditions(reply, detail)
         result = reply if choice else _with_hint(reply, hint)
         if hint and hint[1] and result.reason == "collecting":
             result = replace(result, facts={**result.facts, "unverified_colour": True})
@@ -955,17 +977,18 @@ class _Answer(llm.Tool):
             # pair, including when a timing gap kept the house on hold.
             comparisons = getattr(reply, "facts", {}).get("comparisons", ())
             filtered = detail == "closing" or any(g["advice"] == "conditional" for g in comparisons)
-            if explain_gap and comparisons and not filtered:
+            if recheck_list and comparisons and not filtered:
                 subject.record(chat, GUIDANCE)
                 subject.named_room_only = True
+                subject.window_filter = detail
                 return Reply("answered", "room_comparison",
                              "HI can compare the house again. It hasn’t identified a room where airing could help.")
             if (result.status == "unavailable" and result.reason in _RECHECK
                     or filtered and comparisons and result.reason != "room_guidance"):
                 subject.record(chat, GUIDANCE)
                 subject.named_room_only = True
-                if result.status == "unavailable":
-                    subject.gap_filter = detail
+                subject.window_filter = detail
+                subject.window_gap = result.status == "unavailable"
                 return closing_answer(result) if detail == "closing" else result
         if choice and not subject.pair and "comparisons" in getattr(reply, "facts", {}):
             # Do not turn a missing offer or a scoped question into a new
@@ -1033,6 +1056,11 @@ class _Answer(llm.Tool):
             # Two tool calls in one turn are not two delivered answers.
             previous_alert = (subject.alert_signature if subject.start < chat.turn_start
                               and subject.preceding(chat) else None)
+            single_benefit = (window and result.reason == "room_guidance" and (
+                (not window.room and detail == "benefit") or
+                (subject.window_filter == "benefit" and subject.selector == window.room
+                 and follow_up(message.content) in {"conditions", "detail"} and subject.previous(chat))
+            ))
             subject.record(
                 chat,
                 topic,
@@ -1041,6 +1069,8 @@ class _Answer(llm.Tool):
                 window.count if window and groups else None,
                 pair=pair,
             )
+            if single_benefit:
+                subject.window_filter = "benefit"
             if topic == CONTROL and hint and hint[0] in PANEL_FOCUS:
                 subject.selector = hint[0]
             if (topic == CONTROL and getattr(result, "facts", {}).get("family") == "moisture_alert"

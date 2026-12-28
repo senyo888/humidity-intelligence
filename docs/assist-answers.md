@@ -136,8 +136,10 @@ I close a window?” For closing, HI explains where it advises holding off
 on airing and why. That comparison cannot confirm an open window or
 predict how humidity would change after closing it. After a question
 about one shared room, “What about closing it?” checks that room again.
-If several rooms were listed, name the one you mean. These questions
-never operate a window.
+After a house list, “What needs to change?” checks the current reasons
+for that advice. For example, HI can explain that it needs a fresh
+comparison when the outdoor air is warmer. To ask about one room, name
+it. These questions never operate a window.
 
 If no room has a usable comparison, HI explains what prevents it from
 suggesting opening a window or assessing whether closing one would help.
@@ -172,8 +174,11 @@ is unique. HI needs readings from the whole area for a temperature estimate.
 After the house estimate, “Which rooms are in target?” uses the latest
 indoor assessment even if the outdoor readings are too old for airing advice.
 
-After a house comparison, ask “Which rooms are within target?” or
-“Name the rooms above the humidity target”. HI checks the latest comparison
+After house window advice, including a list of rooms, “Name the rooms
+that are in target” starts a fresh humidity comparison across the house.
+“Which of those rooms?” can need clarification because it refers to a
+previous list. You can also ask “Name the rooms above the humidity
+target”. HI checks the latest comparison
 and only names rooms shared with Assist. Other rooms still count. A room
 can be within target even when airing would take humidity out of range.
 If whole-house airing advice is unavailable, HI can still list rooms

@@ -208,6 +208,7 @@ class HIAutomationEngine:
         self._evaluate_pending = False
         self._ventilation_sources: set[str] = set()
         self._awaiting_output_report: set[str] = set()
+        self._co_speed_gaps: set[str] = set()
         self._recovery_windows: dict[str, _RecoveryWindow] = {}
         self._co_recovery_rechecks: dict[str, asyncio.TimerHandle] = {}
         self._recovering_outputs: set[str] = set()
@@ -361,7 +362,7 @@ class HIAutomationEngine:
                 getattr(state, "attributes", {}).get("unit_of_measurement"),
             )
             _, clear_threshold, _ = self._co_emergency_settings()
-            if value is None or value >= clear_threshold:
+            if not _state_is_reported(state) or value is None or value >= clear_threshold:
                 self._reset_co_clear_hold()
         if self._is_pause_timer_countdown_update(event):
             return
@@ -375,20 +376,9 @@ class HIAutomationEngine:
         first_report = eid in self._awaiting_output_report and _state_is_reported(new)
         if first_report:
             self._awaiting_output_report.discard(eid)
-        # A reloaded provider may publish its old matching state before
-        # switching to the actual Off or partial speed. Only the edge away
-        # from On/full speed matters, not subsequent ramp or preset updates.
-        lost_co_response = (
-            self._co_emergency_active and _state_is_reported(old) and old.state == "on"
-            and _state_is_reported(new) and (
-                new.state == "off" or (
-                    eid.startswith("fan.") and new.state == "on"
-                    and _ventilation_matches(eid, old, "100")
-                    and (speed := _to_float(new.attributes.get("percentage"))) is not None
-                    and 0 <= speed < 100
-                )
-            )
-        )
+        # A provider can briefly drop percentage while remaining On. Preserve
+        # a full-speed edge through that gap, without chasing a speed ramp.
+        lost_co_response = self._co_response_interrupted(eid, old, new, first_report)
         intent = self._managed_ventilation.get(eid)
         if intent and _ventilation_matches(eid, new, intent):
             self._ventilation_attempts.pop(eid, None)
@@ -411,6 +401,24 @@ class HIAutomationEngine:
             # Its state updates must not echo emergency commands.
             await self.async_request_evaluate(recovery_targets=set() if self._co_emergency_active else None)
 
+    def _co_response_interrupted(self, eid: str, old: Any, new: Any, first_report: bool) -> bool:
+        """Only a reported Off or partial speed proves a lost response."""
+        pending = eid in self._co_speed_gaps
+        self._co_speed_gaps.discard(eid)
+        if not self._co_emergency_active or not _state_is_reported(new):
+            return False
+        if new.state == "off":
+            return _state_is_reported(old) and old.state == "on"
+        if new.state != "on" or not eid.startswith("fan."):
+            return False
+        if not (pending or first_report or _ventilation_matches(eid, old, "100")):
+            return False
+        speed = _to_float(new.attributes.get("percentage"))
+        if speed is None or not 0 <= speed <= 100:
+            self._co_speed_gaps.add(eid)
+            return False
+        return speed < 100
+
     def _queue_recovery(self, eid: str) -> None:
         self._recovering_outputs.add(eid)
         if self._recovery_task is None:
@@ -432,6 +440,7 @@ class HIAutomationEngine:
         for handle in self._co_recovery_rechecks.values():
             handle.cancel()
         self._co_recovery_rechecks.clear()
+        self._co_speed_gaps.clear()
 
     async def _reevaluate_recovery(self) -> None:
         """Combine a burst of provider arrivals without replaying old commands."""
@@ -1104,7 +1113,10 @@ class HIAutomationEngine:
     def _co_clear_ready(self) -> bool:
         _, clear_threshold, _ = self._co_emergency_settings()
         sources = {item.get("entity_id") for item in self.telemetry if item.get("sensor_type") == "co"}
-        co_values = [_get_float(self.hass, entity_id, sensor_type="co") for entity_id in sources]
+        co_values = [
+            _get_float(self.hass, entity_id, sensor_type="co", require_reported=True)
+            for entity_id in sources
+        ]
         if not co_values or any(value is None for value in co_values):
             self._reset_co_clear_hold()
             return False
@@ -3632,30 +3644,27 @@ class HIAutomationEngine:
         start_threshold, clear_threshold, outputs = self._co_emergency_settings()
         sources = {item.get("entity_id") for item in self.telemetry
                    if item.get("sensor_type") == "co"}
-        readings = [_get_float(self.hass, source, sensor_type="co") for source in sources]
-        co_values = [value for value in readings if value is not None]
-        maximum = max(co_values) if co_values else None
+        readings = {source: _get_float(self.hass, source, sensor_type="co") for source in sources}
+        reported = [value for source, value in readings.items()
+                    if value is not None and _state_is_reported(self.hass.states.get(source))]
+        maximum = max(reported, default=None)
         lines: List[ReasonLine] = []
         if maximum is not None and maximum >= start_threshold:
             variant = "threshold_active"
-            lines.append(
-                ReasonLine(
-                    "why",
-                    "safety",
-                    "co.reading_above_threshold",
-                    "observed",
-                    (
-                        f"The highest configured CO reading is {maximum:g} ppm, at or "
-                        f"above the {start_threshold:g} ppm threshold."
-                    ),
-                    {
-                        "measured": maximum,
-                        "threshold": start_threshold,
-                        "unit": "ppm",
-                    },
-                )
-            )
-        elif not readings or len(co_values) != len(readings):
+            lines.append(ReasonLine(
+                "why", "safety", "co.reading_above_threshold", "observed",
+                f"The highest reported CO reading is {maximum:g} ppm, at or "
+                f"above the {start_threshold:g} ppm threshold.",
+                {"measured": maximum, "threshold": start_threshold, "unit": "ppm"},
+            ))
+        elif any(value is not None and value >= start_threshold for value in readings.values()):
+            variant = "threshold_active"
+            lines.append(ReasonLine(
+                "why", "safety", "co.reading_above_threshold", "not_confirmed",
+                "A restored or assumed CO value is at or above the emergency threshold. "
+                "HI keeps protection active while it waits for a current report.",
+            ))
+        elif not readings or len(reported) != len(readings):
             variant = "clearance_unavailable"
             lines.append(ReasonLine(
                 "why", "safety", "co.clearance_unavailable", "unavailable",
