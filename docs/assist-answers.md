@@ -57,6 +57,14 @@ If a moisture alert takes priority, ask “What needs to change?” to hear
 what HI needs to check again.
 “What does the Reason field mean?” explains how to read it.
 
+After an HI overview, “Please explain” asks what the current decision
+means. For example, HI can explain why a house average can hide a room
+outside its target, or which checks take priority over a zone request.
+During an automatic hold, HI explains which checks it skipped without
+revealing the private cause of the hold.
+“What needs to change?” asks what could lead to a different decision.
+HI checks the latest evidence each time.
+
 Stay in the same signed-in conversation and follow up on the preceding topic
 within two minutes. HI checks access again. If the subject is unclear, name
 the room or topic in a complete question. An explanation never operates equipment.
@@ -579,8 +587,8 @@ the final text and spoken answer with the current tool result.
 
 ### Rechecking a buffered overview
 
-A signed-in client that buffers the whole reply can check HI again just
-before it displays or speaks the answer. Call the original issuing tool's
+A signed-in client that buffers the whole reply can check an overview
+or a current Reason answer just before displaying or speaking it. Call the original issuing tool's
 synchronous `recheck_overview(hass, llm_context, result.data)` inside the
 same active turn, with the original API context and the exact result object.
 Use the underlying HI tool if Home Assistant has wrapped its name.
@@ -589,19 +597,22 @@ an altered result or a result outside that limit receives a denial.
 The check reads current authorised evidence without a new model call or
 a change of conversation topic. It adds no tool, service or grant.
 
-- For an overview, use the returned `answer` in full, including any new
+- For an overview, a current Reason field or a follow-up about either,
+  use the returned `answer` in full, including any new
   priority, limitation or caution. Discard the earlier draft. A denial
   or unavailable result must also replace any earlier claim.
-- Only an identified non-overview returns `None`. Its usual delivery rules
-  still apply. This check does not refresh other topics.
+- A Reason check reads only the authorised control decision. It does
+  not fetch the extra house readings an overview can include. A definition
+  of the field stays with dashboard help. For other identified results,
+  the hook returns `None` and their usual delivery rules still apply.
 - For a skipped call, the registered `humidity_intelligence_assist` API
-  exposes `requires_overview(text, previous=False)`. It can flag an
-  explicit check-in within a mixed question. Set `previous=True`
-  only after a verified overview in the immediately preceding turn for the
+  exposes `requires_overview(text, previous=False)`. It can flag a
+  missing overview or live Reason read even within a mixed question. Set `previous=True`
+  only after a verified overview or Reason answer in the preceding turn for the
   same user, agent and conversation within two minutes. This identifies a
   follow-up without reading any household data or granting access.
 - If the required read, issuing tool or check is missing, withhold the
-  unverified overview. Keep any unverified part of a mixed request separate.
+  unverified answer. Keep any unverified part of a mixed request separate.
   Never repeat an action to verify a reply.
 
 A client that has already streamed the draft cannot retract those words.

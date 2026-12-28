@@ -32,6 +32,7 @@ from .helpers.conversation import (
     delivery,
     follow_up,
     group_sizes,
+    plain_hold,
     question_words,
     room_label,
     spoken_room,
@@ -50,6 +51,7 @@ from .helpers.dashboard_topics import (
 from .helpers.household_answers import (
     DASHBOARD,
     air_quality_answer,
+    brief_decision,
     brief_panel_followup,
     explain_detail,
     missing_reports,
@@ -131,18 +133,24 @@ def _selected(agent, row):
     return configured == API_ID or isinstance(configured, list) and API_ID in configured
 
 
+def _live_reason(text):
+    """Use the same scope and source checks as a current decision read."""
+    decision = evidence.reason_subject(question_words(text))
+    return decision and evidence.reason_request({}, decision, None)
+
+
 def requires_overview(text: str, *, previous: bool = False) -> bool:
-    """Identify missing overview reads, never authorise a response or an action."""
+    """Flag missing overview or current Reason reads. Never authorise an answer."""
     if not isinstance(text, str) or not text.strip():
         return False
     # A conjunction can join sources of one update or separate two requests.
     # Preserve the former before considering the individual clauses.
-    if conversation_choice(text) == "check_in":
+    if conversation_choice(text) == "check_in" or _live_reason(text):
         return True
     for part in re.split(r"[?!.;]|\b(?:and|also|then|plus)\b", text, flags=re.I):
         if not (part := part.strip()):
             continue
-        if part != text and conversation_choice(part) == "check_in":
+        if part != text and (conversation_choice(part) == "check_in" or _live_reason(part)):
             return True
         if previous:
             words = re.sub(r"\bupdates\b", "update", question_words(part))
@@ -389,6 +397,71 @@ def _overview_reply(result):
     return result
 
 
+def _overview_context(result, *, conditions):
+    """Explain a quiet check or an automatic hold without inferring its private cause."""
+    facts = result.facts
+    humidity = facts.get("badges", {}).get("humidity")
+    lead = result.answer
+    if plain_hold(result):
+        detail = (
+            "The hold needs to lift before HI can check for routine ventilation demand again."
+            if conditions else
+            "HI skipped the routine ventilation checks. That leaves demand unknown, even if readings are available."
+        )
+    elif conditions:
+        detail = ("HI would need to detect an alert at a new check." if facts["alerts_only"] else
+                  "A new alert or demand for ventilation could change that decision at the next check.")
+    elif humidity:
+        # Only shorten a complete, unrestricted summary. Keep every warning
+        # and limitation intact when the current publication needs it.
+        if humidity["band"] == "in_target" and delivery(result) == "explain":
+            lead = f'HI was monitoring. The house average of {humidity["humidity_percent"]:g}% RH is within target.'
+            detail = "An individual room can still be too damp or too dry."
+        else:
+            detail = "The humidity figure is a house average. An individual room can be wetter or drier."
+    else:
+        detail = "A fresh fan reading could tell you whether it’s running now."
+    return replace(result, answer=f"{lead} {detail}",
+                   facts={**facts, "focus": "conditions" if conditions else "decision_and_operation"})
+
+
+@dataclass(frozen=True)
+class _ControlCheck:
+    """Keep only the requested view, never the previous decision or its text."""
+
+    overview: bool
+    focus: str | None
+
+    @property
+    def detail(self):
+        return self.focus in {"detail", "conditions"}
+
+    def render(self, result):
+        if self.overview and not self.detail:
+            return _overview_reply(result)
+        if result.status != "answered":
+            return result
+        facts = result.facts
+        if facts["family"] == "co_emergency" or "co_warning" in facts.get("panel", {}).get("triggers", ()):
+            return result
+        if self.detail and (facts["family"] == "monitoring" or plain_hold(result)):
+            return _overview_context(result, conditions=self.focus == "conditions")
+        if self.overview and facts["family"] in {"zone", "air_quality"} and delivery(result) == "explain":
+            # Give the reason briefly before explaining priority or a change.
+            brief = brief_decision(result)
+            if brief and not brief[1]:
+                result = replace(result, answer=(
+                    f"{brief[0]} The decision can’t confirm whether a fan ran or who started it."
+                ))
+        if self.focus == "reason_field":
+            # Only the checked meaning is available here. Never supply a machine
+            # code or private display text as a quotation from the user's card.
+            if result.facts["family"] == "moisture_alert":
+                result = explain_detail(CONTROL, result)
+            return Reply("answered", "explained", result.answer + " I can’t verify the exact wording on your screen.")
+        return explain_detail(CONTROL, result, conditions=self.focus == "conditions")
+
+
 class _Answer(llm.Tool):
     integration = DOMAIN
     annotations = llm.ToolAnnotations(read_only=True, destructive=False, open_world=False)
@@ -401,7 +474,7 @@ class _Answer(llm.Tool):
         self.parameters = evidence.parameters(name, signed_in=True)
         self.uid, self.agent, self.login = caller[0].id, caller[1], caller[2]
         self._issued = deque(maxlen=16)
-        self._overview_detail = None
+        self._control_check = None
 
     def _proposed(self, user, chat, text, fields, *, air=None):
         """Route a model-selected read without requiring the dashboard to recognise a sentence."""
@@ -603,6 +676,23 @@ class _Answer(llm.Tool):
                 and (args.get("topic") == "previous" or follow_up(message.content) in {"detail", "conditions", "there"})):
             subject.record(chat, None)
             return Reply("unavailable", "clarify", "Which part of the last answer should I check again?")
+        if self.name in {CONTROL, DASHBOARD} and (decision := evidence.reason_subject(words)):
+            if not evidence.reason_request(args, decision, previous):
+                return _CLARIFY
+            return self._read(caller[0], chat, CONTROL, None, focus="reason_field")
+        # The same checked follow-up can be read more than once in one
+        # turn, including through a different tool. Keep only the view.
+        if (self.name in {CONTROL, DASHBOARD} and subject.topic == CONTROL
+                and (subject.overview or subject.selector == "reason_field")
+                and not subject.multiple and subject.preceding(chat)
+                and (focus := follow_up(message.content)) in {"detail", "conditions"}):
+            expected = "overview" if subject.overview else "control"
+            if (args.get("topic") not in {None, "previous", expected}
+                    or args.get("scope") == "room" or args.get("purpose") == "comparison"
+                    or "there" in words.split() or evidence.window_reference(words)):
+                return _CLARIFY
+            return self._read(caller[0], chat, CONTROL, None, focus=focus,
+                              choice_of_topic="check_in" if subject.overview else "reason_field")
         if not follow_up(message.content) and evidence.update_without_subject(words):
             subject.record(chat, None)
             subject.pending_update = True
@@ -701,10 +791,6 @@ class _Answer(llm.Tool):
             return subject.await_name(chat, GUIDANCE, Reply(
                 "unavailable", "clarify", "Which room do you mean? Please give me the full name."
             ))
-        if self.name in {CONTROL, DASHBOARD} and (decision := evidence.reason_subject(words)):
-            if not evidence.reason_request(args, decision, previous):
-                return _CLARIFY
-            return self._read(caller[0], chat, CONTROL, None, focus="reason_field")
         air = evidence.air_focus(words)
         if (air in {"benefit", "closing"} and evidence.window_reference(words)
                 and self.name == GUIDANCE and (not previous or previous.topic != "windows" or not previous.room)):
@@ -965,8 +1051,11 @@ class _Answer(llm.Tool):
             projection = "closing_conditions"
         elif not window or projection not in {"benefit", "conditions", "closing"}:
             projection = projection in {"detail", "conditions"}
-        if choice_of_topic == "check_in" and topic == CONTROL:
-            self._overview_detail = bool(projection)
+        if topic == CONTROL:
+            if choice_of_topic == "check_in":
+                self._control_check = _ControlCheck(True, focus)
+            elif focus == "reason_field" or choice_of_topic == "reason_field":
+                self._control_check = _ControlCheck(False, focus)
         reply, witness = self.api.publications.read(
             user, topic, detail=projection,
             room=subject.selector if scoped_group else window.room if window and not hint[1] else None,
@@ -1167,21 +1256,15 @@ class _Answer(llm.Tool):
             subject.record(chat, topic, panel)
         else:
             subject.record(chat, None)
-        if topic == CONTROL and focus == "reason_field" and result.status == "answered":
-            # Only the checked meaning is available here. Never supply a machine
-            # code or private display text as a quotation from the user's card.
-            if (result.facts["family"] == "co_emergency"
-                    or "co_warning" in result.facts.get("panel", {}).get("triggers", ())):
-                return result
-            if result.facts["family"] == "moisture_alert":
-                result = explain_detail(CONTROL, result)
-            return Reply("answered", "explained", result.answer + " I can’t verify the exact wording on your screen.")
-        if choice_of_topic == "check_in" and subject.topic == CONTROL:
-            subject.overview = True
+        if self._control_check:
+            if subject.topic == CONTROL:
+                if self._control_check.overview:
+                    subject.overview = True
+                else:
+                    subject.selector = "reason_field"
+            return self._control_check.render(result)
         if window and detail == "closing":
             return closing_answer(result)
-        if choice_of_topic == "check_in" and topic == CONTROL:
-            return _overview_reply(result)
         if result.reason == "collecting" and collecting_progress(result.status, result.reason, result.facts):
             valid, needed = result.facts["valid_samples"], result.facts["required_samples"]
             if focus == "progress":
@@ -1206,12 +1289,12 @@ class _Answer(llm.Tool):
         return result
 
     def recheck_overview(self, hass, llm_context, original_result):
-        """Synchronously refresh a buffered overview before first output. Never re-route."""
+        """Refresh a buffered overview or Reason answer before first output. Never re-route."""
         try:
             checked = self._caller(llm_context) if hass is self.api.hass else None
             if checked:
                 caller, chat = checked
-                for data, session, log, api, message, start, signature, detail in reversed(self._issued):
+                for data, session, log, api, message, start, signature, check in reversed(self._issued):
                     if data() is not original_result or original_result is None:
                         continue
                     if (session() is not chat_session.current_session.get() or log() is not chat
@@ -1219,12 +1302,12 @@ class _Answer(llm.Tool):
                             or message() is not chat.content[start]
                             or signature != hashlib.sha256(json.dumps(original_result, sort_keys=True).encode()).digest()):
                         break
-                    if detail is None:
+                    if check is None:
                         return None
-                    fresh, _ = self.publications.read(caller[0], CONTROL, detail=detail, check_in=True)
-                    return evidence.response(_overview_reply(fresh))
+                    fresh, _ = self.publications.read(caller[0], CONTROL, detail=check.detail, check_in=check.overview)
+                    return evidence.response(check.render(fresh))
         except Exception:  # noqa: BLE001 - do not release an old draft on a failed check
-            _LOGGER.debug("HI Assist could not verify a buffered overview")
+            _LOGGER.debug("HI Assist could not verify a buffered control answer")
         return evidence.response(DENIED)
 
     async def async_call(self, hass, tool_input, llm_context):
@@ -1241,14 +1324,14 @@ class _Answer(llm.Tool):
                     caller, chat = checked
                     # The original projection is synchronous. Keep no answer or
                     # conversation text, and never serialise a delivery capability.
-                    self._overview_detail = None
+                    self._control_check = None
                     reply = self._reply(caller, chat, self.parameters(tool_input.tool_args))
                     data = _IssuedData(evidence.response(reply))
                     if reply.status != "denied":
                         self._issued.append((
                             ref(data), ref(chat_session.current_session.get()), ref(chat), ref(chat.llm_api),
                             ref(chat.content[chat.turn_start]), chat.turn_start,
-                            hashlib.sha256(json.dumps(data, sort_keys=True).encode()).digest(), self._overview_detail,
+                            hashlib.sha256(json.dumps(data, sort_keys=True).encode()).digest(), self._control_check,
                         ))
                     return llm.ToolResult(data=data)
         except Exception:  # noqa: BLE001 - never relay exception details to the model

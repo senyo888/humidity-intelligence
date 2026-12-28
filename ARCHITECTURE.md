@@ -940,7 +940,12 @@ command. A house coverage gap and the priority gates still apply.
 A signed-in question about the current Reason field selects a fresh
 house control decision even after a narrower panel question. The answer
 summarises the authorised decision without quoting private card text.
-An explicit request for a definition stays with dashboard help. During
+When a compatible client calls the delivery hook, the issuing tool checks
+the requested decision or explanation against current permissions and
+priority. An overview follow-up retains its focus through that check and
+uses only the newly authorised readings and warnings. A Reason answer never
+acquires a general overview’s optional house readings. Missing calls cannot
+authorise a draft. An explicit definition stays with dashboard help. During
 a moisture alert both opening and closing questions retain the published
 hold and coverage limits. Each explains the limit for the requested action.
 

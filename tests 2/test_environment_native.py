@@ -271,6 +271,60 @@ class EnvironmentalAnswers(test.AssistFixture):
                     self.assertNotIn("facts", answer.data, (question, answer.data))
             read.assert_not_called()
 
+    async def test_checked_overview_explains_the_current_decision_and_revalidates_its_readings(self):
+        sensors = publish_badges(self, study=51, kitchen=53, mean=53)
+        home.Household.decide(self, "normal", "normal", "monitoring", "neutral",
+                              [("why", "system", "normal.no_higher_priority_lane", "observed")])
+        for wording in ("How HI", "How’s HI today?"):
+            for purpose in (None, "current", "reason", "detail"):
+                cid = None
+                for text in (wording, "Please explain", "What needs to change?"):
+                    fields = {}
+                    if purpose:
+                        fields = (dict(topic="previous", scope="previous", purpose=purpose)
+                                  if cid else dict(topic="overview"))
+                    async with self.turn(self.first, text, conversation_id=cid) as chat:
+                        cid = chat.conversation_id
+                        api = chat.llm_api
+                        tool = next(t for t in api.tools if t.name == home.CONTROL)
+                        data = (await self.call(home.CONTROL, instance=api, **fields)).data
+                        self.assertEqual(data["facts"]["badges"]["humidity"]["humidity_percent"], 52)
+                        self.assertEqual(tool.recheck_overview(self.hass, api.llm_context, data), data)
+                        if text == wording:
+                            first = data["answer"]
+                        elif text == "Please explain":
+                            self.assertNotEqual(first, data["answer"])
+                            self.assertIn("house average", data["answer"])
+                            self.assertIn("individual room", data["answer"].lower())
+                            self.assertEqual(data["delivery"], "preserve")
+                            permissions = type(self.reader.permissions)
+                            check = permissions.check_entity
+                            with patch.object(permissions, "check_entity", lambda p, eid, policy:
+                                              eid != sensors["house_drift_7d"].entity_id and check(p, eid, policy)):
+                                limited = tool.recheck_overview(self.hass, api.llm_context, data)
+                            self.assertNotIn("badges", limited["facts"])
+                            self.assertNotIn("%", limited["answer"])
+                            self.assertNotIn("house average", limited["answer"])
+                        else:
+                            self.assertEqual(data["facts"]["focus"], "conditions")
+                            self.assertIn("next check", data["answer"])
+
+    async def test_dashboard_retains_a_checked_overview_across_structured_followups(self):
+        home.Household.decide(self, "normal", "normal", "monitoring", "neutral",
+                              [("why", "system", "normal.no_higher_priority_lane", "observed")])
+        cid = None
+        for text, focus in (("How HI", "last_decision"), ("Please explain", "decision_and_operation"),
+                            ("What needs to change?", "conditions")):
+            fields = dict(topic="previous", scope="previous", purpose="detail") if cid else {}
+            async with self.turn(self.first, text, conversation_id=cid) as chat:
+                cid = chat.conversation_id
+                api = chat.llm_api
+                tool = next(t for t in api.tools if t.name == home.DASHBOARD)
+                data = (await self.call(home.DASHBOARD, instance=api, **fields)).data
+                self.assertEqual(data["facts"]["focus"], focus)
+                self.assertEqual(tool.recheck_overview(self.hass, api.llm_context, data), data)
+                self.assertNotIn("badges", data["facts"])
+
     async def test_overview_and_alert_followups_keep_their_own_scope(self):
         publish_badges(self, study=51, kitchen=53, mean=53)
         home.Household.decide(self, "normal", "normal", "monitoring", "neutral",
@@ -424,6 +478,33 @@ class EnvironmentalAnswers(test.AssistFixture):
                 follow = await self.call(home.DASHBOARD, instance=chat.llm_api, topic="previous", purpose="detail")
                 self.assertEqual(follow.data["reason"], "clarify")
                 self.assertNotIn("facts", follow.data)
+
+    async def test_held_overview_followup_explains_missing_assessment_without_naming_the_gate(self):
+        publish_badges(self, study=50, kitchen=50, coverage=0.1)
+        examples = []
+        for variant in ("presence_away", "presence_unavailable", "time_outside_window"):
+            self.automatic_hold(variant)
+            for structured in (False, True):
+                cid = None
+                answers = []
+                for text in ("How HI", "Please explain", "What needs to change?"):
+                    fields = {"topic": "previous" if cid else "overview"} if structured else {}
+                    async with self.turn(self.first, text, conversation_id=cid) as chat:
+                        cid = chat.conversation_id
+                        api = chat.llm_api
+                        tool = next(t for t in api.tools if t.name == home.CONTROL)
+                        data = (await self.call(home.CONTROL, instance=api, **fields)).data
+                        self.assertEqual(tool.recheck_overview(self.hass, api.llm_context, data), data)
+                        self.assertEqual(data["reason"], "automatic_hold")
+                        self.assertTrue(data["facts"]["incomplete"])
+                        self.assertEqual(data["delivery"], "preserve")
+                        self.assertNotIn(variant, str(data))
+                        answers.append(data["answer"])
+                self.assertIn(answers[0], answers[1])
+                self.assertIn("demand unknown", answers[1])
+                self.assertIn("hold needs to lift", answers[2])
+                examples.append(answers)
+        self.assertTrue(all(row == examples[0] for row in examples))
 
     async def test_held_overview_is_optional_and_authorised_each_time(self):
         sensors = publish_badges(self, study=50, kitchen=50, coverage=0.1)
