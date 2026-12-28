@@ -79,18 +79,29 @@ readings still remain unavailable, and the warning never changes control outputs
 
 Any valid configured CO source at or above the existing start threshold can still
 activate the highest-priority emergency, including when another source is invalid.
-An active emergency clears only when **every configured CO source** has valid,
-normalized readings strictly below the existing clear threshold for a fresh,
-continuous two-minute hold. Missing/invalid evidence or a reading at the clear
-threshold resets the hold and cancels its waiting deadline. A recovered reading
-starts a new hold; it does not inherit time from before the interruption.
+A high value can trigger protection even if it is old, assumed or restored.
+HI distinguishes these cases from a confirmed recent high in the explanation.
 
-The hold uses monotonic elapsed time. CO state-change interruptions are recorded
-even while controller evaluations coalesce. The deadline releases its waiting-task
-ownership before requesting evaluation, so resetting the hold cannot cancel that evaluation.
-Stop separately owns and drains an active evaluation before successful unload.
-This corrects clearance behavior; thresholds, hold duration, lane priority, Manual
-exception, output ownership and humidifier independence remain intact.
+An active emergency clears only when **every configured CO source** has a valid
+reading strictly below the clear threshold for two continuous minutes. For each
+source, HI must observe a change in normalized concentration with an advancing
+Home Assistant change time. The first valid reading after startup, reload or a
+reading gap sets a baseline. An identical value, a change in formatting and a
+repeated report with updated attributes cannot renew that evidence.
+
+**Each change counts for less than four minutes.** This allows time for different
+sources to change and for the two-minute hold. The limit applies to the change
+seen in Home Assistant. It cannot establish when a device sampled the air.
+A sensor that keeps reporting the same low value, even zero, can therefore
+keep the emergency active indefinitely. A source can count as available in
+Diagnostics while its reading no longer qualifies for clearance.
+
+A missing, invalid, assumed or restored reading, an invalid timestamp, expiry
+or a value at or above the clear threshold resets the hold. If expiry and
+clearance fall together, expiry wins. HI checks for gaps even during a busy
+evaluation and starts a full two minutes once all sources qualify again.
+Thresholds, lane priority, Manual exception, output ownership and humidifier
+independence remain unchanged.
 
 Native Diagnostics, compact live Diagnostics and the support export include bounded
 `aq_inputs` counts by measurement type: configured, available, unsupported unit,

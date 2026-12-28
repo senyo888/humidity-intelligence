@@ -88,7 +88,7 @@ def control(d, *, fan_context=False):
         family, reason = "co_emergency", why
         line = (
             "HI recorded a carbon monoxide emergency. Follow the CO alert. "
-            + ("A restored or assumed CO value reached the threshold. HI couldn’t verify a current high reading."
+            + ("HI couldn’t verify a current high reading. The value may be stale, restored or assumed."
                if marked_co else _CO[why])
             + " This is not a current alarm check."
         )

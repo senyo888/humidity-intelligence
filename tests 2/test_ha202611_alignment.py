@@ -1,5 +1,6 @@
 """Unit, evidence and lifecycle regressions exposed by HA 2026.11."""
 import asyncio
+from datetime import datetime, timedelta, timezone
 import importlib
 import time
 from types import SimpleNamespace
@@ -171,6 +172,133 @@ def test_threshold_uses_unrounded_canonical_value():
     })
 
 
+def _co_clock(monkeypatch):
+    a, b = "sensor.example_co_a", "sensor.example_co_b"
+    mod, engine, hass, _ = environment([(a, "co", 15, "ppm"), (b, "co", 4, "ppm")])
+    clock = [3000.0]
+    monkeypatch.setattr(mod, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    monkeypatch.setattr(mod, "_co_wall_time", lambda: clock[0])
+
+    def publish(source, value, age=0, unit="ppm", **attrs):
+        state = _FakeState(value, {"unit_of_measurement": unit, **attrs})
+        state.last_changed = datetime.fromtimestamp(clock[0] - age, timezone.utc)
+        hass.states._values[source] = state
+        return state
+
+    publish(a, 15, 1800)
+    publish(b, 4, 1800)
+    assert engine._co_emergency_triggered()  # Old high still activates protection.
+    return engine, clock, publish, a, b
+
+
+def test_co_cached_sibling_cannot_clear_or_gain_time_by_reappearing(monkeypatch):
+    async def run():
+        engine, clock, publish, a, b = _co_clock(monkeypatch)
+        publish(a, 5)
+        assert not engine._co_clear_ready()
+        clock[0] += 123.5
+        assert not engine._co_clear_ready()
+        for value, unit in [(4, "ppm"), ("4.00", "ppm"), (4000, "ppb"),
+                            ("unavailable", "ppm"), (4, "ppm")]:
+            clock[0] += 1
+            publish(b, value, unit=unit, example=clock[0])
+            assert not engine._co_clear_ready()
+            assert engine._co_below_since is None
+            assert engine._co_clear_recheck_task is None
+            assert engine._co_display_facts().variant == "clearance_unavailable"
+        clock[0] += 1
+        publish(a, 3)
+        publish(b, 5000, unit="ppb")
+        assert not engine._co_clear_ready()
+        assert engine._co_below_since == clock[0]
+        clock[0] += 119.999
+        assert not engine._co_clear_ready()
+        clock[0] += 0.001
+        assert engine._co_clear_ready()
+        await engine.async_stop()
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("elapsed", [119, 120, 121])
+def test_co_replacement_during_busy_evaluation_checks_previous_expiry(monkeypatch, elapsed):
+    async def run():
+        engine, clock, publish, a, b = _co_clock(monkeypatch)
+        publish(a, 2)
+        publish(b, 5, age=120)
+        assert not engine._co_clear_ready()
+        start = engine._co_below_since
+        assert start == clock[0]
+        async with engine._get_evaluate_lock():
+            clock[0] += elapsed
+            await engine._handle_change(SimpleNamespace(data={
+                "entity_id": b, "new_state": publish(b, 6),
+            }))
+        if elapsed < 120:
+            assert engine._co_below_since == start
+            clock[0] = start + 120
+            assert engine._co_clear_ready()
+        else:
+            assert engine._co_below_since is None
+            assert not engine._co_clear_ready()
+            assert engine._co_below_since == clock[0]
+            clock[0] += 10
+            publish(a, 3)
+            assert not engine._co_clear_ready()
+            clock[0] += 110
+            assert engine._co_clear_ready()
+        await engine.async_stop()
+    asyncio.run(run())
+
+
+def test_co_exact_threshold_and_busy_high_take_priority(monkeypatch):
+    async def run():
+        engine, clock, publish, a, b = _co_clock(monkeypatch)
+        publish(a, 9.999999999999)
+        publish(b, 6)
+        assert not engine._co_clear_ready()
+        assert engine._co_below_since is not None
+        clock[0] += 120
+        publish(a, 10)
+        assert not engine._co_clear_ready()
+        assert engine._co_below_since is None
+        assert engine._co_display_facts().variant == "clearance_threshold_not_met"
+        engine._co_emergency_active = False
+        async with engine._get_evaluate_lock():
+            for value in (15, 2):
+                clock[0] += 1
+                await engine._handle_change(SimpleNamespace(data={
+                    "entity_id": a, "new_state": publish(a, value),
+                }))
+        assert engine._co_emergency_triggered()
+        assert not engine._co_clear_ready()
+        await engine.async_stop()
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("bad", ["regressing", "future", "missing", "naive", "expired"])
+def test_co_invalid_time_interrupts_and_same_value_cannot_renew(monkeypatch, bad):
+    async def run():
+        engine, clock, publish, a, b = _co_clock(monkeypatch)
+        publish(a, 5)
+        publish(b, 3)
+        assert not engine._co_clear_ready()
+        assert engine._co_below_since is not None
+        clock[0] += 120
+        state = publish(b, 2, age={"regressing": 121, "future": -1, "expired": 240}.get(bad, 0))
+        if bad == "missing":
+            del state.last_changed
+        if bad == "naive":
+            state.last_changed = state.last_changed.replace(tzinfo=None)
+        assert not engine._co_clear_ready()
+        assert engine._co_below_since is None
+        assert engine._co_display_facts().variant == "clearance_unavailable"
+        publish(b, 2)
+        assert not engine._co_clear_ready()
+        assert engine._co_below_since is None
+        await engine.async_stop()
+    asyncio.run(run())
+
+
 def test_co_activation_and_complete_clearance():
     async def run():
         _mod, engine, hass, _entry = environment([
@@ -184,6 +312,10 @@ def test_co_activation_and_complete_clearance():
         assert engine._co_below_since is None
         hass.states._values["sensor.example_co_b"] = _FakeState(9, {"unit_of_measurement": "ppm"})
         assert not engine._co_clear_ready()
+        assert engine._co_below_since is None  # First numeric state after an outage.
+        hass.states._values["sensor.example_co_b"] = _FakeState(8, {"unit_of_measurement": "ppm"})
+        assert not engine._co_clear_ready()
+        assert engine._co_below_since is not None
         engine._co_below_since = time.monotonic() - 180
         assert engine._co_clear_ready()
         hass.states._values["sensor.example_co_b"] = _FakeState(10, {"unit_of_measurement": "ppm"})
@@ -359,6 +491,15 @@ def test_latched_co_reason_matches_clearance_evidence_without_mutating_hold(read
         (f"sensor.example_co_{index}", "co", value, "ppm")
         for index, value in enumerate(readings)
     ])
+    # Establish a baseline without changing the readings under test.
+    originals = _hass.states._values.copy()
+    for eid, state in originals.items():
+        baseline = _FakeState(11, state.attributes)
+        baseline.last_changed -= timedelta(seconds=1)
+        _hass.states._values[eid] = baseline
+    engine._co_emergency_triggered()
+    _hass.states._values.update(originals)
+    engine._co_emergency_triggered()
     engine._co_emergency_active = True
     engine._co_below_since = 123.0
     before = (engine._co_below_since, engine._co_clear_generation, engine._co_clear_recheck_task)
@@ -395,7 +536,9 @@ def test_residual_slope_pair_requires_room_evidence_but_true_singleton_remains_s
 
 def test_co_hold_uses_continuous_monotonic_boundary(monkeypatch):
     async def run():
-        mod, engine, _hass, _entry = environment([('sensor.example_co', 'co', 9, 'ppm')])
+        mod, engine, _hass, _entry = environment([('sensor.example_co', 'co', 15, 'ppm')])
+        engine._co_emergency_triggered()
+        _hass.states._values['sensor.example_co'] = _FakeState(9, {"unit_of_measurement": "ppm"})
         now = [1000.0]
         monkeypatch.setattr(mod, 'time', SimpleNamespace(monotonic=lambda: now[0]))
         monkeypatch.setattr(mod, 'datetime', SimpleNamespace(now=lambda: (_ for _ in ()).throw(AssertionError('wall clock used'))))
@@ -679,12 +822,21 @@ def test_marked_co_low_interrupts_clearance_even_if_replaced_before_evaluation(m
             reading(1, False)
             assert quality(hass, entry.data)["complete"]
             assert not engine._co_clear_ready()
+            assert engine._co_below_since is None
+            hass.states._values["sensor.example_co_a"] = _FakeState(2, {"unit_of_measurement": "ppm"})
+            reading(2, False)
+            assert not engine._co_clear_ready()
+            assert engine._co_below_since is not None
             now[0] += 119.999
             async with engine._get_evaluate_lock():
                 await engine._handle_change(reading(1, True))
                 await engine._handle_change(reading(1, False))
             assert engine._co_below_since is None
             now[0] = 1120.0
+            assert not engine._co_clear_ready()
+            assert engine._co_below_since is None
+            hass.states._values["sensor.example_co_a"] = _FakeState(3, {"unit_of_measurement": "ppm"})
+            reading(3, False)
             assert not engine._co_clear_ready()
             assert engine._co_display_facts().variant == "clearance_hold"
             now[0] += 119.999

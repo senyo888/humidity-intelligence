@@ -816,6 +816,10 @@ the existing read-only tools. HI checks access and current conditions again
 for each request. A missing window comparison can still leave useful indoor
 readings available.
 
+CO clearance now requires a change less than four minutes old from every
+source throughout the two-minute hold. A steady low can leave protection
+active indefinitely. [CO clearance rules](docs/home-assistant-2026.11.md#air-quality-units-and-co-clearance)
+
 HI rechecks returning ventilation outputs, limits repeated ordinary requests
 and hands shared outputs back to any remaining AQ demand. Assumed or restored
 output states leave current operation unknown. Refresh the mappings and

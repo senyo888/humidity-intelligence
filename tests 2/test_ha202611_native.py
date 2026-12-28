@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 import sys
 import tempfile
+import time
 from types import ModuleType, SimpleNamespace
 import unittest
 import weakref
@@ -244,6 +245,62 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
         await self.drain_feedback()
         self.assertFalse(calls)
 
+    async def test_co_unit_only_change_never_establishes_a_low(self):
+        module = importlib.import_module(PACKAGE + ".automations.engine")
+        source = "sensor.example_co"
+        entry = SimpleNamespace(entry_id="example", options={}, data={
+            "telemetry": [{"sensor_type": "co", "entity_id": source, "level": "level1"}],
+        })
+        publish = self.hass.states.async_set
+        engine = module.HIAutomationEngine(self.hass, entry)
+        self.addAsyncCleanup(engine.async_stop)
+        ppm = {"unit_of_measurement": "ppm"}
+        ppb = {"unit_of_measurement": "ppb"}
+        for value, force in (("15", True), ("15.0", False)):
+            publish(source, "15", ppm)
+            self.assertTrue(engine._co_emergency_triggered())
+            self.assertFalse(engine._co_clear_ready())
+            publish(source, value, ppb, force_update=force)
+            self.assertFalse(engine._co_clear_ready())
+            self.assertIsNone(engine._co_below_since)
+            self.assertEqual(engine._co_display_facts().variant, "clearance_unavailable")
+            publish(source, "5000", ppb)
+            self.assertFalse(engine._co_clear_ready())
+            self.assertIsNotNone(engine._co_below_since)
+
+    async def test_co_expiry_wakes_without_events_and_cached_writes_do_not_renew(self):
+        module = importlib.import_module(PACKAGE + ".automations.engine")
+        source = "sensor.example_co"
+        entry = SimpleNamespace(entry_id="example", options={}, data={
+            "telemetry": [{"sensor_type": "co", "entity_id": source, "level": "level1"}],
+        })
+        self.hass.data[module.DOMAIN] = {entry.entry_id: {"hi_input_booleans": {
+            "air_control_manual_override": SimpleNamespace(is_on=True),
+            "air_isolate_fan_outputs": SimpleNamespace(is_on=True),
+        }}}
+        publish = self.hass.states.async_set
+        ppm = {"unit_of_measurement": "ppm"}
+        publish(source, "15", ppm, timestamp=time.time() - 1800)
+        engine = module.HIAutomationEngine(self.hass, entry)
+        self.addAsyncCleanup(engine.async_stop)
+        await engine.async_start()
+        self.assertTrue(engine._co_emergency_active)
+        self.assertEqual(engine._co_display_facts().lines[0].truth, "not_confirmed")
+        publish(source, "5", ppm, timestamp=time.time() - 239)
+        await self.drain_feedback()
+        self.assertIsNotNone(engine._co_below_since)
+        publish(source, "5", dict(ppm, example=1), force_update=True)
+        await self.drain_feedback()
+        publish(source, "5000", {"unit_of_measurement": "ppb"})
+        await self.drain_feedback()
+        self.assertIsNotNone(engine._co_below_since)
+        await asyncio.sleep(1.1)
+        await self.drain_feedback()
+        self.assertIsNone(engine._co_below_since)
+        self.assertIsNone(engine._co_clear_recheck_task)
+        self.assertTrue(engine._co_emergency_active)
+        self.assertEqual(engine._co_display_facts().variant, "clearance_unavailable")
+
     async def test_co_rechecks_reported_inputs_and_speed_after_attribute_only_changes(self):
         module = importlib.import_module(PACKAGE + ".automations.engine")
         fan, source = "fan.example", "sensor.example_co"
@@ -274,8 +331,11 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
         for marker in ("restored", "assumed_state"):
             publish(source, "5", ppm)
             await self.drain_feedback()
+            self.assertIsNone(engine._co_below_since)
+            publish(source, "4", ppm)
+            await self.drain_feedback()
             self.assertIsNotNone(engine._co_below_since)
-            publish(source, "5", {**ppm, marker: True})
+            publish(source, "4", {**ppm, marker: True})
             await self.drain_feedback()
             self.assertIsNone(engine._co_below_since)
             self.assertEqual(engine._co_display_facts().variant, "clearance_unavailable")

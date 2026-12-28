@@ -409,6 +409,8 @@ class _FakeState:
     def __init__(self, state, attrs=None):
         self.state = str(state)
         self.attributes = dict(attrs or {})
+        if self.attributes.get("unit_of_measurement") in ("ppm", "ppb"):
+            self.last_changed = datetime.now(timezone.utc)
 
 
 class _FakeStates:

@@ -562,16 +562,29 @@ contains bounded per-type counts, without source IDs or readings. This is an
 additive diagnostics-output contract; service names, call schemas and permissions
 are unchanged.
 
-CO activates from any valid source meeting its start threshold. Clearing a latched
-emergency requires every configured CO source below the existing clear threshold
-for a fresh continuous two-minute monotonic hold. Missing, invalid, assumed
-or restored readings reset the hold even during coalesced evaluations.
-A valid high value still triggers protection with either marker. Diagnostics
-count a marked CO source as missing a current report. If only a marked
-value meets the start threshold, explanations distinguish that unconfirmed
-reading from the selected or blocked response. Waiting deadlines never own
-or cancel a running evaluation. This corrects clearance behavior without changing thresholds,
-priority, Manual exception, outputs or humidifier independence.
+Any valid CO value at or above the start threshold triggers protection, including
+a stale, assumed or restored high. A high event remains latched if a low replaces
+it while evaluation is busy. Only the existing controller writes outputs.
+
+To clear, every configured CO source must stay strictly below the clear threshold
+with continuous evidence for two monotonic minutes. HI tracks changes in normalized
+concentration observed in Home Assistant. A source's first valid value at startup,
+after reload or after missing, invalid, assumed or restored evidence establishes
+a baseline. A different valid value with an advancing HA change timestamp can
+qualify for less than four minutes from that change. Both wall time and monotonic
+elapsed time bound its lifetime. A forced write, an attribute update or equivalent
+ppm and ppb values cannot extend it. Missing, future or regressing times invalidate
+the evidence. The earliest expiry or hold deadline requests a new evaluation.
+Expiry wins a tie. A gap resets the hold even when a fresh low arrives before the
+waiting evaluation runs. Waiting tasks cannot cancel a running evaluation.
+
+This time limit allows one hold period for the sources to change at different
+times and one for the hold itself. It bounds HA evidence and cannot establish
+physical sample age. A steady low can keep an emergency active indefinitely.
+Diagnostics count available numeric inputs separately from clearance evidence.
+The start and clear thresholds, priority, Manual exception, outputs and
+humidifier independence are unchanged.
+
 The engine separately owns the active evaluation. Successful stop closes admission,
 discards queued follow-ups and cancels/drains evaluation and background tasks before
 unload removes entry data. Runtime drainage precedes platform teardown; a failed

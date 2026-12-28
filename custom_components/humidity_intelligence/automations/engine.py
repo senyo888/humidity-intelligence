@@ -5,8 +5,9 @@ from __future__ import annotations
 import asyncio
 from dataclasses import dataclass
 import logging
-from math import isfinite
+from math import isclose, isfinite
 import time
+from time import time as _co_wall_time
 from datetime import datetime, timedelta
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
@@ -66,6 +67,9 @@ from ..helpers.seasonal import (
 CO_EMERGENCY_START = 15
 CO_EMERGENCY_CLEAR = 10
 CO_EMERGENCY_CLEAR_HOLD = timedelta(minutes=2)
+# One window to gather changes from different sources, one for the hold.
+# This bounds HA evidence, not the age of a physical measurement.
+_CO_CHANGE_MAX_AGE = 2 * CO_EMERGENCY_CLEAR_HOLD.total_seconds()
 _MONITORING_REASON = "HI is monitoring."
 _PARTIAL_MONITORING_REASON = "HI is monitoring the available readings."
 _RISK_ORDER = {"OK": 0, "Watch": 1, "Risk": 2, "Danger": 3, "Unknown": -1}
@@ -122,6 +126,57 @@ class _VentilationAttempt:
     reported: bool
     attempts: int = 0
     retry_at: float = 0.0
+
+
+@dataclass(frozen=True)
+class _COChange:
+    """Keep the source timestamp and cap its lifetime on both clocks."""
+
+    raw: float
+    ppm: float
+    stamp: float
+    until: float
+    wall_until: float
+    changed: bool
+
+    def recent(self, now: float, wall: float) -> bool:
+        return now < self.until and self.stamp <= wall < self.wall_until
+
+    def current(self, now: float, wall: float) -> bool:
+        return self.changed and self.recent(now, wall)
+
+
+def _co_change(state: Any, prior: _COChange | None, now: float, wall: float) -> _COChange | None:
+    """Only a change in concentration can renew the clearance evidence."""
+    if not _state_is_reported(state):
+        return None
+    ppm, _ = parse_aq_value("co", state.state, state.attributes.get("unit_of_measurement"))
+    changed = getattr(state, "last_changed", None)
+    if ppm is None or changed is None:
+        return None
+    try:
+        if changed.utcoffset() is None:
+            return None
+        stamp = changed.timestamp()
+    except (AttributeError, OSError, OverflowError, TypeError, ValueError):
+        return None
+    if not isfinite(stamp) or stamp > wall:
+        return None
+    if prior is not None and stamp < prior.stamp:
+        return None
+    raw = float(state.state)  # Already validated by parse_aq_value.
+    # Ignore equivalent units, formatting and forced writes for renewal.
+    # Always compare the actual value to the strict clearance threshold.
+    if prior is not None and isclose(prior.ppm, ppm, rel_tol=1e-12, abs_tol=1e-12):
+        return _COChange(raw, ppm, stamp, prior.until, prior.wall_until, prior.changed)
+    wall_until = stamp + _CO_CHANGE_MAX_AGE
+    # Changing only the unit can turn the same raw number into a low.
+    # Treat that reinterpretation as a baseline, even on a forced write.
+    changed_value = (
+        prior is not None and stamp > prior.stamp
+        and not isclose(prior.raw, raw, rel_tol=1e-12, abs_tol=1e-12)
+    )
+    return _COChange(raw, ppm, stamp, now + (wall_until - wall), wall_until, changed_value)
 
 
 @dataclass
@@ -213,6 +268,7 @@ class HIAutomationEngine:
         self._co_emergency_active = False
         self._co_below_since: Optional[float] = None
         self._co_clear_generation = 0
+        self._co_changes: dict[str, _COChange] = {}
         self._evaluate_lock: Optional[asyncio.Lock] = None
         self._evaluate_task: Optional[asyncio.Task] = None
         self._evaluate_pending = False
@@ -337,6 +393,8 @@ class HIAutomationEngine:
         self._ventilation_attempts.clear()
         self._managed_ventilation.clear()
         self._co_clear_recheck_task = None
+        self._co_changes.clear()
+        self._co_below_since = None
         self._aq_tasks.clear()
         self._aq_deadlines.clear()
         self._aq_trigger_order.clear()
@@ -371,14 +429,16 @@ class HIAutomationEngine:
             return
         if any(item.get("sensor_type") == "co" and item.get("entity_id") == event_data.get("entity_id")
                for item in self.telemetry):
+            start_threshold, clear_threshold, _ = self._co_emergency_settings()
             state = event_data.get("new_state")
-            value, _reason = parse_aq_value(
+            value, _ = parse_aq_value(
                 "co", getattr(state, "state", None),
                 getattr(state, "attributes", {}).get("unit_of_measurement"),
             )
-            _, clear_threshold, _ = self._co_emergency_settings()
-            if not _state_is_reported(state) or value is None or value >= clear_threshold:
-                self._reset_co_clear_hold()
+            # Retain a high even if a low replaces it before the lock is free.
+            if value is not None and value >= start_threshold:
+                self._co_emergency_active = True
+            self._observe_co(entity_id, state, clear_threshold, time.monotonic(), _co_wall_time())
         if self._is_pause_timer_countdown_update(event):
             return
         await self.async_request_evaluate()
@@ -1204,8 +1264,33 @@ class HIAutomationEngine:
             missing.append("temperature")
         return missing
 
+    def _co_sources(self) -> set[str]:
+        return {item.get("entity_id") or "" for item in self.telemetry if item.get("sensor_type") == "co"}
+
+    def _observe_co(self, source: str, state: Any, threshold: float,
+                    now: float, wall: float) -> bool:
+        prior = self._co_changes.get(source)
+        reading = _co_change(state, prior, now, wall)
+        if reading is None:
+            self._co_changes.pop(source, None)
+        else:
+            self._co_changes[source] = reading
+        low = reading is not None and reading.ppm < threshold and reading.current(now, wall)
+        # Check the old deadline before a fresh value can mask an interval
+        # without evidence, including events received during a busy evaluation.
+        if self._co_below_since is not None and (
+            not low or prior is None or not prior.current(now, wall)
+        ):
+            self._reset_co_clear_hold()
+        return low
+
     def _co_emergency_triggered(self) -> bool:
-        start_threshold, _, _ = self._co_emergency_settings()
+        start_threshold, clear_threshold, _ = self._co_emergency_settings()
+        if not self._co_emergency_active:
+            now, wall = time.monotonic(), _co_wall_time()
+            for source in self._co_sources():
+                state = self.hass.states.get(source) if source else None
+                self._observe_co(source, state, clear_threshold, now, wall)
         co_values = self._collect_values("co")
         if any(val >= start_threshold for val in co_values):
             self._co_emergency_active = True
@@ -1214,23 +1299,27 @@ class HIAutomationEngine:
 
     def _co_clear_ready(self) -> bool:
         _, clear_threshold, _ = self._co_emergency_settings()
-        sources = {item.get("entity_id") for item in self.telemetry if item.get("sensor_type") == "co"}
-        co_values = [
-            _get_float(self.hass, entity_id, sensor_type="co", require_reported=True)
-            for entity_id in sources
+        now, wall = time.monotonic(), _co_wall_time()
+        sources = self._co_sources()
+        if self._co_changes.keys() - sources:
+            self._reset_co_clear_hold()
+            self._co_changes = {k: v for k, v in self._co_changes.items() if k in sources}
+        # Observe every source, even when another is already ineligible.
+        lows = [
+            self._observe_co(source, self.hass.states.get(source) if source else None,
+                             clear_threshold, now, wall)
+            for source in sources
         ]
-        if not co_values or any(value is None for value in co_values):
+        if not lows or not all(lows):
             self._reset_co_clear_hold()
             return False
-        now = time.monotonic()
-        if all(val < clear_threshold for val in co_values):
-            if self._co_below_since is None:
-                self._co_below_since = now
-            ready = now - self._co_below_since >= CO_EMERGENCY_CLEAR_HOLD.total_seconds()
-            if not ready:
-                self._schedule_co_clear_recheck(now)
-            return ready
-        self._reset_co_clear_hold()
+        if self._co_below_since is None:
+            self._co_below_since = now
+        if now - self._co_below_since >= CO_EMERGENCY_CLEAR_HOLD.total_seconds():
+            return True
+        expiry = min(min(sample.until - now, sample.wall_until - wall)
+                     for sample in self._co_changes.values())
+        self._schedule_co_clear_recheck(now, expiry)
         return False
 
     def _reset_co_clear_hold(self) -> None:
@@ -1238,13 +1327,13 @@ class HIAutomationEngine:
         self._co_clear_generation += 1
         self._cancel_co_clear_recheck()
 
-    def _schedule_co_clear_recheck(self, now: float) -> None:
+    def _schedule_co_clear_recheck(self, now: float, expiry: float = float("inf")) -> None:
         if self._co_clear_recheck_task and not self._co_clear_recheck_task.done():
             return
         if self._co_below_since is None:
             return
         remaining = CO_EMERGENCY_CLEAR_HOLD.total_seconds() - (now - self._co_below_since)
-        delay = max(0.0, remaining)
+        delay = max(0.0, min(remaining, expiry))
         generation = self._co_clear_generation
 
         async def _co_clear_recheck() -> None:
@@ -3744,11 +3833,17 @@ class HIAutomationEngine:
         and readings at or above the clear threshold without changing the latch
         or its clearance timer."""
         start_threshold, clear_threshold, outputs = self._co_emergency_settings()
-        sources = {item.get("entity_id") for item in self.telemetry
-                   if item.get("sensor_type") == "co"}
+        now, wall = time.monotonic(), _co_wall_time()
+        sources = self._co_sources()
         readings = {source: _get_float(self.hass, source, sensor_type="co") for source in sources}
-        reported = [value for source, value in readings.items()
-                    if value is not None and _state_is_reported(self.hass.states.get(source))]
+        reported = []
+        for source in sources:
+            state = self.hass.states.get(source) if source else None
+            sample = _co_change(state, self._co_changes.get(source), now, wall)
+            if sample is None:
+                continue
+            if sample.recent(now, wall) and (sample.ppm >= clear_threshold or sample.changed):
+                reported.append(sample.ppm)
         maximum = max(reported, default=None)
         lines: List[ReasonLine] = []
         if maximum is not None and maximum >= start_threshold:
@@ -3763,15 +3858,15 @@ class HIAutomationEngine:
             variant = "threshold_active"
             lines.append(ReasonLine(
                 "why", "safety", "co.reading_above_threshold", "not_confirmed",
-                "A restored or assumed CO value is at or above the emergency threshold. "
-                "HI keeps protection active while it waits for a current report.",
+                "A CO value reached the emergency threshold. HI cannot confirm a current high reading "
+                "and keeps protection active.",
             ))
         elif not readings or len(reported) != len(readings):
             variant = "clearance_unavailable"
             lines.append(ReasonLine(
                 "why", "safety", "co.clearance_unavailable", "unavailable",
-                "The CO emergency remains active because valid readings from every "
-                "configured CO source are needed to prove clearance.",
+                "The CO emergency remains active. HI needs a recent, valid change in the CO "
+                "reading from every configured source before it can confirm clearance.",
             ))
         elif maximum < clear_threshold:
             variant = "clearance_hold"
