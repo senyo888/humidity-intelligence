@@ -25,7 +25,7 @@ SHARED_FILES = (
     "custom_components/humidity_intelligence/ui/ventilation_header.js",
     "custom_components/humidity_intelligence/ui/ventilation_history.js",
     "custom_components/humidity_intelligence/ui/ventilation_dialog.html",
-    "custom_components/humidity_intelligence/brand/logo.png",
+    "custom_components/humidity_intelligence/brand/icon@2x.png",
     "custom_components/humidity_intelligence/ui/inactivity.js",
     "custom_components/humidity_intelligence/ui/register.py",
     "custom_components/humidity_intelligence/ui/revision_status.js",

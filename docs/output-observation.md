@@ -51,7 +51,7 @@ In the 2.3.1 beta, output records and humidifier diagnostics distinguish
 `reported`, `assumed`, `restored` and `unknown` in `observation_basis`.
 An assumed or saved value cannot confirm On, Off, speed or humidifying.
 Linked diagnostic readings with those markers cannot establish a fault or
-an all-clear. The Native Outputs fallback in Mobile and Tablet revision 75
+an all-clear. The Native Outputs fallback in Mobile and Tablet revisions 75 and 76
 also identifies assumed and restored values.
 
 **Humidifier limitation.** A device that only supplies assumed state cannot

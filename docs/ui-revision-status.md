@@ -1,8 +1,10 @@
 # Rendered UI revision
 
 **v2.3.1-beta.1 (unpublished).** Mobile and Tablet advance from revision 74
-to 75. Native Outputs identifies assumed and restored values. Refresh
-the mappings and replace complete saved layouts through revision 74.
+to 76. Revision 75 added labels for assumed and restored values in Native
+Outputs. Revision 76 uses the same high-resolution artwork from the new
+icon path. Refresh the mappings and replace complete saved layouts through
+revision 75.
 Stamp schema 1, generator contract 1 and the standalone card are unchanged.
 [Upgrade and rollback](releases/v2.3.1-beta.1.md).
 

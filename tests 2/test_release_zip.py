@@ -33,7 +33,8 @@ class ReleaseZipTests(unittest.TestCase):
         self.component = self.repo / builder.PREFIX
         self.component.mkdir(parents=True)
         self.files = {name: b"fixture\n" for name in builder.REQUIRED}
-        self.files.update({"ui/cards/v2_mobile.yaml": b"type: markdown\ncontent: fixture\n",
+        self.files.update({"brand/logo.png": b"original artwork",
+                           "ui/cards/v2_mobile.yaml": b"type: markdown\ncontent: fixture\n",
                            "helpers/example.py": b"VALUE = 1\n",
                            "manifest.json": json.dumps({"domain": "humidity_intelligence", "version": "2.1.2-beta.1"}).encode()})
         for name, content in self.files.items():
@@ -79,6 +80,19 @@ class ReleaseZipTests(unittest.TestCase):
             zip_file.extractall(destination)
         self.assertEqual("2.1.2-beta.1", json.loads((destination / "manifest.json").read_bytes())["version"])
         self.assertFalse((destination / "humidity_intelligence").exists())
+
+    def test_card_artwork_must_match_the_committed_renderer(self):
+        (self.component / "ui/ventilation_card.py").write_text('IMAGE = "icon@2x.png"')
+        # Neither the historical logo nor an untracked icon can satisfy the reader.
+        missing = self.commit_all()
+        image = self.component / "brand/icon@2x.png"
+        image.write_bytes(b"hi-res")
+        with self.assertRaisesRegex(builder.PackageError, "brand/icon@2x.png"):
+            builder.source(self.repo, missing)
+        self.assertEqual(builder.source(self.repo, self.commit_all())[2]["brand/icon@2x.png"], b"hi-res")
+        image.write_bytes(b"")
+        with self.assertRaisesRegex(builder.PackageError, "brand/icon@2x.png"):
+            builder.source(self.repo, self.commit_all())
 
     def test_incomplete_candidate_cannot_build_or_verify_even_with_local_helper(self):
         manifest = self.component / "manifest.json"

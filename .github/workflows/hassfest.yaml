@@ -44,7 +44,7 @@ jobs:
           manifest_path = base / "manifest.json"
           if not manifest_path.is_file():
               raise SystemExit(f"Missing integration manifest: {manifest_path}")
-          for rel_path in ("brand/icon.png", "brand/logo.png"):
+          for rel_path in ("brand/icon.png", "brand/icon@2x.png"):
               brand_path = base / rel_path
               if not brand_path.is_file():
                   raise SystemExit(f"Missing local integration brand asset: {brand_path}")

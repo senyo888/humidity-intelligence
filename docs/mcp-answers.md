@@ -181,15 +181,15 @@ its own source permissions. A definition-only conversation cannot supply a
 live answer. Ask “What does the logo mean?” for general help.
 
 
-The additional `hi_explain_dashboard` tool explains revisions 68 through 75 of V2 Mobile
+The additional `hi_explain_dashboard` tool explains revisions 68 through 76 of V2 Mobile
 and Tablet, plus the standalone Ventilation Guidance card. It accepts English
 questions and can also explain a selected item without question text.
-Supply the saved card revision when known. In revisions 70 through 75 an amber Warning
+Supply the saved card revision when known. In revisions 70 through 76 an amber Warning
 can sit beside the selected response. On 68 and 69 an active warning could
 turn the primary status red. Check the reason for the decision in either case.
-On revisions 73 through 75, AQ level chips only appear while AQ is selected and no CO
+On revisions 73 through 76, AQ level chips only appear while AQ is selected and no CO
 emergency takes priority. Native Outputs shows a published CO emergency
-even when the CO switch is unavailable. The revision 75 fallback identifies
+even when the CO switch is unavailable. The fallback in revisions 75 and 76 identifies
 assumed and restored output states as unknown.
 A room in a quoted Warning label supplies no live evidence. “Why is the
 warning next to AQ there now?” uses the existing access checks for Current Air

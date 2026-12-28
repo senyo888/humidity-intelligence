@@ -24,7 +24,7 @@ FILENAME = "humidity_intelligence.zip"
 MAX_BYTES = 16 * 1024 * 1024
 MAX_FILES = 2000
 REQUIRED = {"manifest.json", "__init__.py", "config_flow.py", "services.yaml",
-            "strings.json", "translations/en.json", "brand/icon.png", "brand/logo.png"}
+            "strings.json", "translations/en.json", "brand/icon.png"}
 EVIDENCE_REQUEST = "helpers/evidence_request.py"
 VERSION = re.compile(r"(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-(?:beta|rc)\.[1-9]\d*)?")
 
@@ -77,6 +77,11 @@ def source(repository: Path, ref: str) -> tuple[str, str, dict[str, bytes]]:
         files[name] = git(repository, "cat-file", "blob", oid)
     if missing := REQUIRED - files.keys():
         raise PackageError(f"Missing required component files: {sorted(missing)}")
+    # Earlier commits of the same beta embedded logo.png instead.
+    renderer = files.get("ui/ventilation_card.py", b"")
+    artwork = "brand/icon@2x.png" if b"icon@2x.png" in renderer else "brand/logo.png"
+    if not files.get(artwork):
+        raise PackageError(f"Missing or empty required component file: {artwork}")
     manifest = json.loads(files["manifest.json"])
     version = manifest.get("version", "")
     if manifest.get("domain") != "humidity_intelligence" or not isinstance(version, str) or not VERSION.fullmatch(version):

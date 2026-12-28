@@ -819,7 +819,7 @@ readings available.
 HI rechecks returning ventilation outputs, limits repeated ordinary requests
 and hands shared outputs back to any remaining AQ demand. Assumed or restored
 output states leave current operation unknown. Refresh the mappings and
-replace saved Mobile and Tablet cards with **revision 75** exports.
+replace saved Mobile and Tablet cards with **revision 76** exports.
 [Conversation examples, output limitations and rollback](docs/releases/v2.3.1-beta.1.md)
 
 ### v2.3.0 — HI MCP (Current Stable)

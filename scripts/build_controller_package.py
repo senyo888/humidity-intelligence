@@ -94,7 +94,6 @@ INCLUDE_DIRECTORIES = {
 REQUIRED_PATHS = {
     "__init__.py",
     "brand/icon.png",
-    "brand/logo.png",
     "config_flow.py",
     "const.py",
     "diagnostics.py",
@@ -311,11 +310,15 @@ def build_package(repository: Path, commitish: str, output: Path) -> dict[str, o
     package_files: list[PackageFile] = []
     total_bytes = 0
     manifest_document: object | None = None
+    # Match the committed renderer, including earlier builds of the same beta.
+    artwork = "brand/logo.png"
     dashboard_help = bool(V23_DASHBOARD_HELP & selected_paths)
     assist = bool(V23_ASSIST_FILES & selected_paths)
     try:
         for object_id, _source_path, package_path in sorted(selected, key=lambda item: item[2]):
             content = _read_blob(repository, object_id)
+            if package_path == "ui/ventilation_card.py" and b"icon@2x.png" in content:
+                artwork = "brand/icon@2x.png"
             if package_path == "__init__.py" and b"_async_configure_assist(" in content:
                 assist = True
             if package_path == "mcp.py" and b".helpers.dashboard_help import" in content:
@@ -402,6 +405,8 @@ def build_package(repository: Path, commitish: str, output: Path) -> dict[str, o
         elif (V22_BETA2_GUIDANCE_FILES | {V22_REPORT_FILE} | V22_OPENING_FILES | {V22_COMBINED_FILE, V22_RESPONSE_FILE}) & selected_paths:
             raise PackageBuildError("Guidance files require the V2.2 package contract")
 
+        if not any(item.relative_path == artwork and item.size for item in package_files):
+            raise PackageBuildError(f"Missing or empty brand image: {artwork}")
         package_hash = _package_hash(package_files)
         artifact_manifest = {
             "schema_version": 1,

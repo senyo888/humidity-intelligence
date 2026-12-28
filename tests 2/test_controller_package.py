@@ -257,6 +257,16 @@ class ControllerPackageTests(unittest.TestCase):
                 with self.assertRaisesRegex(BUILDER.PackageBuildError, error):
                     BUILDER.build_package(ROOT, "HEAD", pathlib.Path(temp) / "package")
 
+    def test_controller_requires_the_high_resolution_card_image(self) -> None:
+        image = BUILDER.SOURCE_PREFIX + "/brand/icon@2x.png"
+        tree = [row for row in BUILDER._parse_tree(ROOT, "HEAD") if row[-1] != image]
+        with (tempfile.TemporaryDirectory() as temp,
+              unittest.mock.patch.object(BUILDER, "_parse_tree", return_value=tree)):
+            output = pathlib.Path(temp) / "package"
+            with self.assertRaisesRegex(BUILDER.PackageBuildError, "brand/icon@2x.png"):
+                BUILDER.build_package(ROOT, "HEAD", output)
+            self.assertFalse((output / "artifact-manifest.json").exists())
+
     def test_builder_refuses_an_existing_output_path(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             output = pathlib.Path(temporary) / "existing"

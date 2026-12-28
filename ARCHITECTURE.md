@@ -585,11 +585,10 @@ The installable integration package is tracked under
 `custom_components/humidity_intelligence/`, which is the conventional HACS integration
 layout. HACS must install that package only; repository documentation, tests, scripts,
 site files, legacy material, and `ui-gallery/` remain repository surfaces rather than
-Home Assistant runtime payload. Custom-integration branding is packaged only as
-`custom_components/humidity_intelligence/brand/icon.png` and `brand/logo.png` inside
-that component. The repository-root `brand/` pair is the authoring source; the
-component pair is its byte-identical release/install mirror, not a second authoring
-location.
+Home Assistant runtime payload. The repository-root `brand/` directory holds the 256 × 256 `icon.png`
+and 512 × 512 `icon@2x.png`. The component carries byte-identical copies in
+its own `brand/` directory. Home Assistant uses the square icon for logo requests.
+The ventilation cards embed the high-resolution file directly.
 
 The branch-bound controller package workflow is an external validation-artifact lane,
 not a second HI installation or release path. It may reproduce the exact tracked

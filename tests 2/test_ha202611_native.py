@@ -179,14 +179,21 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
         self.hass.data[brands.DOMAIN] = ()
         view = brands.BrandsIntegrationView(self.hass)
         with patch.object(view, "_serve_from_cache_or_cdn", side_effect=AssertionError("local image missing")):
-            for image in ("icon.png", "logo.png"):
+            # HA serves the standard icon for a missing logo. Card exports use
+            # the original high-resolution PNG directly.
+            for image, source in (
+                ("icon.png", "icon.png"),
+                ("icon@2x.png", "icon@2x.png"),
+                ("logo.png", "icon.png"),
+                ("dark_logo.png", "icon.png"),
+            ):
                 with self.subTest(image=image):
                     request = MagicMock(spec=web.Request, query={})
                     request.__getitem__.side_effect = {brands.KEY_AUTHENTICATED: True}.__getitem__
                     response = await view.get(request, domain, image)
                     self.assertEqual(response.status, 200)
                     self.assertEqual(response.content_type, "image/png")
-                    expected = await self.hass.async_add_executor_job((ROOT / "brand" / image).read_bytes)
+                    expected = await self.hass.async_add_executor_job((ROOT / "brand" / source).read_bytes)
                     self.assertTrue(expected.startswith(b"\x89PNG\r\n\x1a\n"))
                     self.assertEqual(response.body, expected)
 

@@ -1059,7 +1059,7 @@ class Household(HouseholdFixture):
                 expected = self.ask(route, topic)
                 assert expected.reason != "insufficient"
                 for text in ("Bella, " + phrase, phrase[:-1] + " right now?"):
-                    for revision in (68, 69, 70, 71, 72, 73, 74, 75):
+                    for revision in (68, 69, 70, 71, 72, 73, 74, 75, 76):
                         assert self.host.ask(route, question=text, layout="v2_tablet", revision=revision) == expected
             assert self.host.ask(route, question="Why is the fan on now?") == self.ask(route, CONTROL)
             assert (
