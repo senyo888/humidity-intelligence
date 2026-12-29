@@ -41,6 +41,10 @@ House review must assess these authority boundaries as well as internal consiste
 
 ## Canonical Version Model
 
+- `2.3.1-rc.1` is an unpublished release candidate. **UI unchanged and compatible** with `2.3.1-beta.1`. Both layouts retain revision 76, stamp schema 1 and generator contract 1 because the renderer, stamp and interpretation are unchanged. The standalone card is unchanged. **UI revision advanced** from 74 to 76 against `2.3.0`. Refresh mappings and replace complete Mobile and Tablet layouts through revision 75. Both packages still require `helpers/evidence_request.py`. [Upgrade and rollback](releases/v2.3.1-rc.1.md).
+
+- `2.3.1-beta.1` is an unpublished candidate. **UI revision advanced** against `2.3.0`. Mobile and Tablet advance from 74 to 76. Revision 75 added assumed and restored output labels. Revision 76 updates the shared renderer to embed the same artwork from `brand/icon@2x.png`. Refresh the mappings and replace both full layouts through revision 75. The stamp format and its interpretation are unchanged, so schema 1 and generator contract 1 still apply. The standalone card is unchanged. The controller package now requires `helpers/evidence_request.py`. [Candidate changes and rollback](releases/v2.3.1-beta.1.md).
+
 - `2.3.0` was published on 20 December 2026. **UI revision advanced** against `2.3.0-rc.2`. Mobile and Tablet advance from 71 to 74, superseding the unpublished revisions 72 and 73. The Stability dialog rechecks its return target when a dashboard moves the card. Refresh the mappings and replace both full layouts. Stamp schema 1 and generator contract 1 remain compatible because the stamp format and interpretation are unchanged. The standalone card is unchanged. [Upgrade and rollback](releases/v2.3.0.md).
 
 ### Previous UI decisions
@@ -855,7 +859,7 @@ separate implementation patch is explicitly approved.
 
 [Home Assistant](https://contributors.home-assistant.io/blog/2026/02/24/brands-proxy-api/) prefers the integration’s own `brand/` files. The [HACS validator](https://github.com/hacs/integration/blob/main/custom_components/hacs/validate/brands.py) checks the tracked component icon before using its external fallback. An external-only probe can report “No branding found” even with valid local images.
 
-Keep the raw result. Verify both tracked mirrors against the source PNGs, run the native local-image test in the [pinned HA environment](config-flow-testing.md), and [verify the exact ZIP](release-packaging.md). If those pass and the only branding finding is an external icon miss, record that specific finding as an external lookup limitation. Investigate missing, mismatched or unservable images and any separate HACS failure.
+Keep the raw result. Verify both `icon.png` and `icon@2x.png` against the repository PNGs, run the native local-image test in the [pinned HA environment](config-flow-testing.md), and [verify the exact ZIP](release-packaging.md). If those pass and the only branding finding is an external icon miss, record that specific finding as an external lookup limitation. Investigate missing, mismatched or unservable images and any separate HACS failure.
 
 ```sh
 python -X faulthandler -m pytest "tests 2/test_ha202611_native.py" -k local_brand_images

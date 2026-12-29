@@ -33,7 +33,9 @@ V23_ASSIST_FILES = {"assist.py", "helpers/assist_agents.py"}
 V23_ENVIRONMENT_FILE = "helpers/environment.py"
 V23_CONVERSATION_FILE = "helpers/conversation.py"
 V23_ROOM_FILES = {"helpers/attention.py", "helpers/equipment.py"}
-V23_ROOM_VERSIONS = {"2.3.0-beta.18", "2.3.0-beta.19", "2.3.0-beta.20", "2.3.0-beta.21", "2.3.0-beta.22", "2.3.0-beta.23", "2.3.0-rc.1", "2.3.0-rc.2", "2.3.0"}
+V231_REQUEST_FILE = "helpers/evidence_request.py"
+V231_REQUEST_VERSIONS = {"2.3.1-beta.1", "2.3.1-rc.1"}
+V23_ROOM_VERSIONS = {*V231_REQUEST_VERSIONS, "2.3.0-beta.18", "2.3.0-beta.19", "2.3.0-beta.20", "2.3.0-beta.21", "2.3.0-beta.22", "2.3.0-beta.23", "2.3.0-rc.1", "2.3.0-rc.2", "2.3.0"}
 V23_ENVIRONMENT_VERSIONS = {*V23_ROOM_VERSIONS, "2.3.0-beta.14", "2.3.0-beta.15", "2.3.0-beta.16", "2.3.0-beta.17"}
 V23_CONVERSATION_VERSIONS = {"2.3.0-beta.7", "2.3.0-beta.8", "2.3.0-beta.9", "2.3.0-beta.10", "2.3.0-beta.11", "2.3.0-beta.12", "2.3.0-beta.13", *V23_ENVIRONMENT_VERSIONS}
 V23_ASSIST_VERSIONS = {"2.3.0-beta.5", "2.3.0-beta.6", *V23_CONVERSATION_VERSIONS}
@@ -92,7 +94,6 @@ INCLUDE_DIRECTORIES = {
 REQUIRED_PATHS = {
     "__init__.py",
     "brand/icon.png",
-    "brand/logo.png",
     "config_flow.py",
     "const.py",
     "diagnostics.py",
@@ -309,11 +310,15 @@ def build_package(repository: Path, commitish: str, output: Path) -> dict[str, o
     package_files: list[PackageFile] = []
     total_bytes = 0
     manifest_document: object | None = None
+    # Match the committed renderer, including earlier builds of the same beta.
+    artwork = "brand/logo.png"
     dashboard_help = bool(V23_DASHBOARD_HELP & selected_paths)
     assist = bool(V23_ASSIST_FILES & selected_paths)
     try:
         for object_id, _source_path, package_path in sorted(selected, key=lambda item: item[2]):
             content = _read_blob(repository, object_id)
+            if package_path == "ui/ventilation_card.py" and b"icon@2x.png" in content:
+                artwork = "brand/icon@2x.png"
             if package_path == "__init__.py" and b"_async_configure_assist(" in content:
                 assist = True
             if package_path == "mcp.py" and b".helpers.dashboard_help import" in content:
@@ -346,6 +351,8 @@ def build_package(repository: Path, commitish: str, output: Path) -> dict[str, o
         manifest_version = str(manifest_document.get("version") or "")
         contract_id = _contract_for_version(manifest_version)
 
+        if V231_REQUEST_FILE in selected_paths and manifest_version not in V231_REQUEST_VERSIONS:
+            raise PackageBuildError("Structured requests require a supported 2.3.1 package")
         if V23_ROOM_FILES & selected_paths and manifest_version not in V23_ROOM_VERSIONS:
             raise PackageBuildError("Room and equipment explanations require a supported room answer package")
         if V23_ENVIRONMENT_FILE in selected_paths and manifest_version not in V23_ENVIRONMENT_VERSIONS:
@@ -373,6 +380,8 @@ def build_package(repository: Path, commitish: str, output: Path) -> dict[str, o
                 required.add(V23_ENVIRONMENT_FILE)
             if manifest_version in V23_ROOM_VERSIONS:
                 required |= V23_ROOM_FILES
+            if manifest_version in V231_REQUEST_VERSIONS:
+                required.add(V231_REQUEST_FILE)
             missing = sorted(required - selected_paths)
             if missing:
                 raise PackageBuildError(f"Required V2.3 file is missing: {missing[0]}")
@@ -396,6 +405,8 @@ def build_package(repository: Path, commitish: str, output: Path) -> dict[str, o
         elif (V22_BETA2_GUIDANCE_FILES | {V22_REPORT_FILE} | V22_OPENING_FILES | {V22_COMBINED_FILE, V22_RESPONSE_FILE}) & selected_paths:
             raise PackageBuildError("Guidance files require the V2.2 package contract")
 
+        if not any(item.relative_path == artwork and item.size for item in package_files):
+            raise PackageBuildError(f"Missing or empty brand image: {artwork}")
         package_hash = _package_hash(package_files)
         artifact_manifest = {
             "schema_version": 1,

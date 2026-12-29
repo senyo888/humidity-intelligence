@@ -226,6 +226,14 @@ it again. Cached values accompanying motion or battery messages, retained
 messages and values restored at startup cannot renew a reading. The evidence
 expires independently for each channel. A device using another reporting format can still qualify through its physical times or observed numeric changes.
 
+For reports with a transaction number, the listener filters retries for
+30 seconds from the first accepted report. It remembers up to 256 recent
+transaction and value pairs per device and measurement. Another report
+between two copies does not renew the first one. A new transaction number
+or a different value can supply a new report. Home Assistant still checks
+the mapped source, value and timing. This optional file is installed
+separately in Zigbee2MQTT. An HI upgrade leaves the installed copy unchanged.
+
 1. In Zigbee2MQTT, find the IEEE address for each device you want to include.
    In a local terminal generate its token with
    `python3 -c "import hashlib; print(hashlib.sha256(input('IEEE address: ').strip().lower().encode()).hexdigest())"`.

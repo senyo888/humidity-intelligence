@@ -33,7 +33,8 @@ class ReleaseZipTests(unittest.TestCase):
         self.component = self.repo / builder.PREFIX
         self.component.mkdir(parents=True)
         self.files = {name: b"fixture\n" for name in builder.REQUIRED}
-        self.files.update({"ui/cards/v2_mobile.yaml": b"type: markdown\ncontent: fixture\n",
+        self.files.update({"brand/logo.png": b"original artwork",
+                           "ui/cards/v2_mobile.yaml": b"type: markdown\ncontent: fixture\n",
                            "helpers/example.py": b"VALUE = 1\n",
                            "manifest.json": json.dumps({"domain": "humidity_intelligence", "version": "2.1.2-beta.1"}).encode()})
         for name, content in self.files.items():
@@ -79,6 +80,57 @@ class ReleaseZipTests(unittest.TestCase):
             zip_file.extractall(destination)
         self.assertEqual("2.1.2-beta.1", json.loads((destination / "manifest.json").read_bytes())["version"])
         self.assertFalse((destination / "humidity_intelligence").exists())
+
+    def test_card_artwork_must_match_the_committed_renderer(self):
+        (self.component / "ui/ventilation_card.py").write_text('IMAGE = "icon@2x.png"')
+        # Neither the historical logo nor an untracked icon can satisfy the reader.
+        missing = self.commit_all()
+        image = self.component / "brand/icon@2x.png"
+        image.write_bytes(b"hi-res")
+        with self.assertRaisesRegex(builder.PackageError, "brand/icon@2x.png"):
+            builder.source(self.repo, missing)
+        self.assertEqual(builder.source(self.repo, self.commit_all())[2]["brand/icon@2x.png"], b"hi-res")
+        image.write_bytes(b"")
+        with self.assertRaisesRegex(builder.PackageError, "brand/icon@2x.png"):
+            builder.source(self.repo, self.commit_all())
+
+    def test_incomplete_candidate_cannot_build_or_verify_even_with_local_helper(self):
+        manifest = self.component / "manifest.json"
+        manifest.write_text(json.dumps({"domain": "humidity_intelligence", "version": "2.3.1-beta.1"}))
+        incomplete = self.commit_all()
+        helper = "helpers/evidence_request.py"
+        (self.component / helper).write_text("VALUE = 1\n")
+        # An archive matching the incomplete commit used to pass verification.
+        archive = self.root / builder.FILENAME
+        archive.write_bytes(self.make_zip((name, (self.component / name).read_bytes()) for name in self.files))
+        output = self.root / "out"
+        with self.assertRaisesRegex(builder.PackageError, r"helpers/evidence_request\.py"):
+            builder.package(self.repo, incomplete, output=output)
+        self.assertFalse(output.exists())
+        with self.assertRaisesRegex(builder.PackageError, r"helpers/evidence_request\.py"):
+            builder.package(self.repo, incomplete, verify=archive)
+
+        complete = self.commit_all()
+        builder.package(self.repo, complete, output=output)
+        with zipfile.ZipFile(output / builder.FILENAME) as package:
+            self.assertEqual(package.read(helper), b"VALUE = 1\n")
+        with self.assertRaisesRegex(builder.PackageError, "inventory"):
+            builder.package(self.repo, complete, verify=archive)
+
+    def test_evidence_helper_version_boundary(self):
+        manifest = self.component / "manifest.json"
+        for version in ("2.3.0", "2.3.1-rc.1", "2.3.1", "2.3.2-beta.1"):
+            with self.subTest(version=version):
+                manifest.write_text(json.dumps({"domain": "humidity_intelligence", "version": version}))
+                commit = self.commit_all()
+                if version == "2.3.0":
+                    self.assertEqual(builder.source(self.repo, commit)[1], version)
+                else:
+                    with self.assertRaisesRegex(builder.PackageError, r"helpers/evidence_request\.py"):
+                        builder.source(self.repo, commit)
+        (self.component / "helpers/evidence_request.py").write_text("  \n")
+        with self.assertRaisesRegex(builder.PackageError, r"helpers/evidence_request\.py"):
+            builder.source(self.repo, self.commit_all())
 
     def test_pins_selected_version_and_validates_tag_identity(self):
         self.git("tag", "v2.1.2-beta.1")

@@ -1,5 +1,20 @@
 # Rendered UI revision
 
+**v2.3.1-rc.1 (unpublished).** Mobile and Tablet retain revision 76.
+Existing revision 76 cards from Beta 1 remain compatible. The renderer
+and stamp are unchanged, so stamp schema 1 and generator contract 1
+still apply. The standalone card is unchanged. For v2.3.0 revision 74
+or any layout through revision 75, refresh the mappings and replace the
+full saved layout. [Upgrade and rollback](releases/v2.3.1-rc.1.md).
+
+**v2.3.1-beta.1 (unpublished).** Mobile and Tablet advance from revision 74
+to 76. Revision 75 added labels for assumed and restored values in Native
+Outputs. Revision 76 uses the same high-resolution artwork from the new
+icon path. Refresh the mappings and replace complete saved layouts through
+revision 75.
+Stamp schema 1, generator contract 1 and the standalone card are unchanged.
+[Upgrade and rollback](releases/v2.3.1-beta.1.md).
+
 **v2.3.0 (Stable).** Mobile and Tablet advance from RC.2 revision 71 to revision 74.
 The cards retain verified CO emphasis, reflect the selected AQ response and
 place score warnings once above the details. The generator rechecks alert

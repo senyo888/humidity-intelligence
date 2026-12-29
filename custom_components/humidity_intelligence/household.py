@@ -22,7 +22,7 @@ from .const import CONF_CONNECTIONS, CONF_HOUSEHOLD, DOMAIN
 from .helpers.answers import QUESTIONS
 from .helpers.conversation import PANEL_FOCUS, WindowFocus, window_focus
 from .helpers.dashboard_help import BadgeQuery, explain_dashboard
-from .helpers.dashboard_topics import GUIDE_REVISION, LAYOUTS, TOPICS
+from .helpers.dashboard_topics import GUIDANCE, GUIDE_REVISION, LAYOUTS, TOPICS
 from .helpers.household_answers import DASHBOARD, panel_answer, sample_progress
 from .helpers.household_guidance import (
     CHANGED,
@@ -175,6 +175,14 @@ def _with_hint(reply, hint):
     ):
         return replace(reply, answer=reply.answer + " This house summary cannot identify a room’s result.")
     return reply
+
+
+def _read_options(topic, hint):
+    """Apply the same scope before projection at request and at delivery."""
+    if hint and topic == GUIDANCE and not hint[1]:
+        focus = hint[2]
+        return {"room": focus.room, "detail": focus.detail if focus.detail in ("detail", "conditions") else False}
+    return {"check_in": bool(hint and hint[0] == "check_in")}
 
 
 class HouseholdAnswers:
@@ -369,7 +377,7 @@ class HouseholdAnswers:
             topic, reply, hint = None, _INVALID, None
         witness = ()
         if topic:
-            reply, witness = self.publications.read(route.user, topic, check_in=bool(hint and hint[0] == "check_in"))
+            reply, witness = self.publications.read(route.user, topic, **_read_options(topic, hint))
             if reply == DENIED:
                 return None
         ref = object()
@@ -381,7 +389,7 @@ class HouseholdAnswers:
             return DENIED
         if saved.topic:
             fresh, witness = self.publications.read(
-                route.user, saved.topic, check_in=bool(saved.hint and saved.hint[0] == "check_in")
+                route.user, saved.topic, **_read_options(saved.topic, saved.hint)
             )
             if fresh in (DENIED, EXPIRED):
                 return fresh

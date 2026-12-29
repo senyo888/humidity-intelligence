@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 import sys
 import tempfile
+import time
 from types import ModuleType, SimpleNamespace
 import unittest
 import weakref
@@ -64,6 +65,295 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
         await dr.async_load(self.hass)
         await er.async_load(self.hass)
 
+    async def drain_feedback(self):
+        # HA can schedule indexed state callbacks in the next loop turn.
+        for _ in range(6):
+            await self.hass.async_block_till_done()
+            await asyncio.sleep(0)
+
+    async def test_confirmed_humidity_fan_loss_is_bounded_and_leaves_other_outputs_alone(self):
+        """Exercise native HA events through to services, with a busy engine and command echoes."""
+        from unittest.mock import patch
+
+        module = importlib.import_module(PACKAGE + ".automations.engine")
+        fan, other, rh = "fan.example", "fan.other", "sensor.example_humidity"
+        entry = SimpleNamespace(entry_id="example", options={}, data={
+            "target_profile": "winter",
+            "telemetry": [dict(sensor_type="humidity", entity_id=rh, room="Example", level="level2")],
+            "zones": {
+                "zone1": dict(enabled=True, level="level1", rooms=["Other"], outputs=[other]),
+                "zone2": dict(enabled=True, level="level2", rooms=["Example"], outputs=[fan],
+                              triggers=["humidity_high"], thresholds={"humidity_high": 2},
+                              output_level=66, boost_output_level=100),
+            },
+        })
+        manual = SimpleNamespace(is_on=False)
+        self.hass.data[module.DOMAIN] = {entry.entry_id: {
+            "hi_input_booleans": {"air_control_manual_override": manual},
+        }}
+        writes = []
+
+        @core.callback
+        def capture(call):
+            writes.append((call.service, call.data["entity_id"], call.data.get("percentage")))
+
+        for service in ("turn_on", "set_percentage", "set_preset_mode"):
+            self.hass.services.async_register("fan", service, capture)
+
+        async def speed(percentage, **attrs):
+            self.hass.states.async_set(fan, "on", dict(percentage=percentage, **attrs))
+            await self.drain_feedback()
+
+        self.hass.states.async_set(rh, "71", {"unit_of_measurement": "%"})
+        self.hass.states.async_set(other, "on", {"preset_mode": "auto"})
+        await speed(100)
+        engine = module.HIAutomationEngine(self.hass, entry)
+        self.addAsyncCleanup(engine.async_stop)
+        await engine.async_start()
+        await self.drain_feedback()
+        self.assertFalse(writes)
+        with patch.object(module, "_HUMIDITY_DROP_DELAY", 0):
+            for attrs in ({"preset_mode": "auto"}, {"assumed_state": True}, {"restored": True}):
+                await speed(66, **attrs)
+                await speed(100)
+                self.assertIsNone(engine._humidity_recheck_task)
+            async with engine._get_evaluate_lock():
+                await speed(66)
+                wake = engine._humidity_recheck_task
+                await speed(100)
+                await speed(66)
+                await speed(33)
+                self.hass.states.async_set(other, "on", {"percentage": 33})
+                await self.drain_feedback()
+                self.assertIs(engine._humidity_recheck_task, wake)
+                self.assertFalse(writes)
+            await asyncio.wait_for(wake, 2)
+            await self.drain_feedback()
+            self.assertEqual(writes, [("set_percentage", fan, 100)])
+            writes.clear()
+            for _ in range(4):
+                await speed(100)
+                await speed(66)
+                self.assertIsNone(engine._humidity_recheck_task)
+            self.assertFalse(writes)
+
+        self.hass.states.async_set(other, "on", {"preset_mode": "auto"})
+        for cancel in ("manual", "unload"):
+            self.hass.states.async_set(rh, "65", {"unit_of_measurement": "%"})
+            await self.drain_feedback()
+            await speed(100)
+            self.hass.states.async_set(rh, "71", {"unit_of_measurement": "%"})
+            await self.drain_feedback()
+            writes.clear()
+            await speed(66)
+            wake = engine._humidity_recheck_task
+            self.assertIsNotNone(wake)
+            if cancel == "manual":
+                manual.is_on = True
+                await engine.async_request_evaluate()
+                manual.is_on = False
+            else:
+                await engine.async_stop()
+            await self.drain_feedback()
+            self.assertTrue(wake.cancelled())
+            self.assertFalse(writes)
+
+    async def test_co_recovers_only_returning_outputs_and_bounds_provider_echoes(self):
+        """Exercise HA state subscriptions, coalesced recovery and real service routing."""
+        module = importlib.import_module(PACKAGE + ".automations.engine")
+        fan, relay = "fan.example", "switch.example"
+        entry = SimpleNamespace(entry_id="example", options={}, data={
+            "telemetry": [{"sensor_type": "co", "entity_id": "sensor.example_co",
+                           "room": "Example", "level": "level1"}],
+            "zones": {"zone1": {"enabled": True, "outputs": [fan, relay]}},
+            "ventilation_guidance": {"enabled": True},
+        })
+        isolation = SimpleNamespace(is_on=False)
+        self.hass.data[module.DOMAIN] = {entry.entry_id: {
+            "hi_input_booleans": {
+                "air_control_manual_override": SimpleNamespace(is_on=True),
+                "air_control_enabled": SimpleNamespace(is_on=False),
+                "air_isolate_fan_outputs": isolation,
+            },
+            "hi_timers": {"air_control_pause": SimpleNamespace(native_value="active")},
+        }}
+        calls = []
+        set_state = self.hass.states.async_set
+
+        @core.callback
+        def capture(call):
+            target = call.data["entity_id"]
+            calls.append((target, call.service, call.data.get("percentage")))
+            if target == relay and self.hass.states.get(relay) is not None and len(calls) < 10:
+                # A failed attempt causes an immediate provider restart.
+                set_state(relay, "unavailable")
+                set_state(relay, "off")
+
+        for domain, service in (("fan", "turn_on"), ("fan", "set_percentage"), ("switch", "turn_on")):
+            self.hass.services.async_register(domain, service, capture)
+
+        set_state("sensor.example_co", "200", {"unit_of_measurement": "ppm"})
+        set_state(fan, "unavailable")
+        engine = module.HIAutomationEngine(self.hass, entry)
+        self.addAsyncCleanup(engine.async_stop)
+        await engine.async_start()
+        await self.drain_feedback()
+        self.assertTrue(engine._co_emergency_active)
+        self.assertFalse({fan, relay}.intersection(engine.guidance_sources))
+        calls.clear()
+        set_state(fan, "unknown")
+        await self.drain_feedback()
+        self.assertEqual(calls, [(fan, "turn_on", None), (fan, "set_percentage", 100)])
+        calls.clear()
+        set_state(fan, "on", {"percentage": 33})
+        await self.drain_feedback()
+        self.assertEqual(calls, [(fan, "set_percentage", 100)])
+        calls.clear()
+        for pct in (50, 66, 100):
+            set_state(fan, "on", {"percentage": pct})
+        await self.drain_feedback()
+        self.assertFalse(calls)
+        # Reload can restore a matching snapshot before the provider
+        # publishes live Off. Both outputs must still be corrected.
+        set_state(fan, "unavailable", {"restored": True})
+        set_state(relay, "unavailable", {"restored": True})
+        set_state(fan, "on", {"percentage": 100})
+        set_state(relay, "on")
+        await self.drain_feedback()
+        self.assertFalse(calls)
+        set_state(fan, "off")
+        await self.drain_feedback()
+        self.assertEqual(calls, [(fan, "turn_on", None), (fan, "set_percentage", 100)])
+        calls.clear()
+        set_state(relay, "off")
+        await self.drain_feedback()
+        self.assertEqual(calls, [(relay, "turn_on", None)])
+        calls.clear()
+        await engine._periodic_check(None)
+        await self.drain_feedback()
+        self.assertCountEqual(calls, [(relay, "turn_on", None), (fan, "turn_on", None),
+                                      (fan, "set_percentage", 100)])
+        calls.clear()
+        isolation.is_on = True
+        await engine.async_request_evaluate()
+        await self.drain_feedback()
+        self.assertFalse(calls)
+        await engine.async_stop()
+        self.assertFalse(engine._co_recovery_rechecks)
+        set_state(fan, "unavailable")
+        set_state(fan, "on", {"percentage": 33})
+        await self.drain_feedback()
+        self.assertFalse(calls)
+
+    async def test_co_unit_only_change_never_establishes_a_low(self):
+        module = importlib.import_module(PACKAGE + ".automations.engine")
+        source = "sensor.example_co"
+        entry = SimpleNamespace(entry_id="example", options={}, data={
+            "telemetry": [{"sensor_type": "co", "entity_id": source, "level": "level1"}],
+        })
+        publish = self.hass.states.async_set
+        engine = module.HIAutomationEngine(self.hass, entry)
+        self.addAsyncCleanup(engine.async_stop)
+        ppm = {"unit_of_measurement": "ppm"}
+        ppb = {"unit_of_measurement": "ppb"}
+        for value, force in (("15", True), ("15.0", False)):
+            publish(source, "15", ppm)
+            self.assertTrue(engine._co_emergency_triggered())
+            self.assertFalse(engine._co_clear_ready())
+            publish(source, value, ppb, force_update=force)
+            self.assertFalse(engine._co_clear_ready())
+            self.assertIsNone(engine._co_below_since)
+            self.assertEqual(engine._co_display_facts().variant, "clearance_unavailable")
+            publish(source, "5000", ppb)
+            self.assertFalse(engine._co_clear_ready())
+            self.assertIsNotNone(engine._co_below_since)
+
+    async def test_co_expiry_wakes_without_events_and_cached_writes_do_not_renew(self):
+        module = importlib.import_module(PACKAGE + ".automations.engine")
+        source = "sensor.example_co"
+        entry = SimpleNamespace(entry_id="example", options={}, data={
+            "telemetry": [{"sensor_type": "co", "entity_id": source, "level": "level1"}],
+        })
+        self.hass.data[module.DOMAIN] = {entry.entry_id: {"hi_input_booleans": {
+            "air_control_manual_override": SimpleNamespace(is_on=True),
+            "air_isolate_fan_outputs": SimpleNamespace(is_on=True),
+        }}}
+        publish = self.hass.states.async_set
+        ppm = {"unit_of_measurement": "ppm"}
+        publish(source, "15", ppm, timestamp=time.time() - 1800)
+        engine = module.HIAutomationEngine(self.hass, entry)
+        self.addAsyncCleanup(engine.async_stop)
+        await engine.async_start()
+        self.assertTrue(engine._co_emergency_active)
+        self.assertEqual(engine._co_display_facts().lines[0].truth, "not_confirmed")
+        publish(source, "5", ppm, timestamp=time.time() - 239)
+        await self.drain_feedback()
+        self.assertIsNotNone(engine._co_below_since)
+        publish(source, "5", dict(ppm, example=1), force_update=True)
+        await self.drain_feedback()
+        publish(source, "5000", {"unit_of_measurement": "ppb"})
+        await self.drain_feedback()
+        self.assertIsNotNone(engine._co_below_since)
+        await asyncio.sleep(1.1)
+        await self.drain_feedback()
+        self.assertIsNone(engine._co_below_since)
+        self.assertIsNone(engine._co_clear_recheck_task)
+        self.assertTrue(engine._co_emergency_active)
+        self.assertEqual(engine._co_display_facts().variant, "clearance_unavailable")
+
+    async def test_co_rechecks_reported_inputs_and_speed_after_attribute_only_changes(self):
+        module = importlib.import_module(PACKAGE + ".automations.engine")
+        fan, source = "fan.example", "sensor.example_co"
+        entry = SimpleNamespace(entry_id="example", options={}, data={
+            "telemetry": [{"sensor_type": "co", "entity_id": source, "room": "Example", "level": "level1"}],
+            "zones": {"zone1": {"enabled": True, "outputs": [fan]}},
+        })
+        self.hass.data[module.DOMAIN] = {entry.entry_id: {"hi_input_booleans": {
+            "air_control_manual_override": SimpleNamespace(is_on=True),
+            "air_control_enabled": SimpleNamespace(is_on=False),
+        }}}
+        calls = []
+
+        @core.callback
+        def capture(call):
+            calls.append((call.data["entity_id"], call.data.get("percentage")))
+
+        self.hass.services.async_register("fan", "turn_on", capture)
+        self.hass.services.async_register("fan", "set_percentage", capture)
+        publish = self.hass.states.async_set
+        ppm = {"unit_of_measurement": "ppm"}
+        publish(source, "20", dict(ppm, restored=True))
+        publish(fan, "on", {"percentage": 100})
+        engine = module.HIAutomationEngine(self.hass, entry)
+        self.addAsyncCleanup(engine.async_stop)
+        await engine.async_start()
+        self.assertTrue(engine._co_emergency_active)
+        for marker in ("restored", "assumed_state"):
+            publish(source, "5", ppm)
+            await self.drain_feedback()
+            self.assertIsNone(engine._co_below_since)
+            publish(source, "4", ppm)
+            await self.drain_feedback()
+            self.assertIsNotNone(engine._co_below_since)
+            publish(source, "4", {**ppm, marker: True})
+            await self.drain_feedback()
+            self.assertIsNone(engine._co_below_since)
+            self.assertEqual(engine._co_display_facts().variant, "clearance_unavailable")
+
+        publish(fan, "on", {"preset_mode": "auto"})
+        await self.drain_feedback()
+        self.assertFalse(calls)
+        publish(fan, "on", {"percentage": 33})
+        await self.drain_feedback()
+        self.assertEqual(calls, [(fan, 100)])
+        publish(fan, "on", {"percentage": 100})
+        publish(fan, "on")
+        publish(fan, "on", {"percentage": 33})
+        publish(fan, "on", {"percentage": 100})
+        await self.drain_feedback()
+        self.assertEqual(calls, [(fan, 100)])
+        self.assertTrue(engine._co_emergency_active)
+
     async def test_local_brand_images_are_served_without_cdn_or_cache(self):
         """Exercise HA discovery and its authenticated integration image handler."""
         from homeassistant.components import brands
@@ -86,14 +376,21 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
         self.hass.data[brands.DOMAIN] = ()
         view = brands.BrandsIntegrationView(self.hass)
         with patch.object(view, "_serve_from_cache_or_cdn", side_effect=AssertionError("local image missing")):
-            for image in ("icon.png", "logo.png"):
+            # HA serves the standard icon for a missing logo. Card exports use
+            # the original high-resolution PNG directly.
+            for image, source in (
+                ("icon.png", "icon.png"),
+                ("icon@2x.png", "icon@2x.png"),
+                ("logo.png", "icon.png"),
+                ("dark_logo.png", "icon.png"),
+            ):
                 with self.subTest(image=image):
                     request = MagicMock(spec=web.Request, query={})
                     request.__getitem__.side_effect = {brands.KEY_AUTHENTICATED: True}.__getitem__
                     response = await view.get(request, domain, image)
                     self.assertEqual(response.status, 200)
                     self.assertEqual(response.content_type, "image/png")
-                    expected = await self.hass.async_add_executor_job((ROOT / "brand" / image).read_bytes)
+                    expected = await self.hass.async_add_executor_job((ROOT / "brand" / source).read_bytes)
                     self.assertTrue(expected.startswith(b"\x89PNG\r\n\x1a\n"))
                     self.assertEqual(response.body, expected)
 

@@ -377,6 +377,22 @@ def test_entity_status_summary_treats_blank_state_as_unknown():
     }
 
 
+def test_output_summary_separates_reported_assumed_restored_and_unknown():
+    diagnostics = _load_diagnostics_module()
+    hass = _sample_hass()
+    outputs = {
+        "fan.example_a": _FakeState("on", {"assumed_state": True}),
+        "fan.example_b": _FakeState("off", {"restored": True}),
+        "switch.example_a": _FakeState("off"),
+        "switch.example_b": _FakeState("unavailable"),
+    }
+    hass.states._values.update(outputs)
+    summary = diagnostics._entity_status_summary(hass, list(outputs), outputs=True)
+    assert summary["by_status"] == {"available": 1, "missing": 0, "unknown": 2, "unavailable": 1}
+    assert summary["observation_basis"] == {"reported": 1, "assumed": 1, "restored": 1, "unknown": 1}
+    assert not any(eid in str(summary) for eid in outputs)
+
+
 def test_manifest_declares_diagnostics_component_for_native_support():
     manifest = json.loads((INTEGRATION_ROOT / "manifest.json").read_text(encoding="utf-8"))
     declared = set(manifest.get("dependencies", [])) | set(
@@ -503,6 +519,7 @@ def test_native_diagnostics_reports_humidifier_reconciliation_without_output_ids
                 "configured_owners": ["level1"],
                 "desired": "on",
                 "observed": "off",
+                "observation_basis": "reported",
                 "platform_action": "not_exposed",
                 "reconciliation": "retrying",
                 "dispatch_result": "dispatched_unconfirmed",
@@ -538,6 +555,7 @@ def test_native_diagnostics_reports_humidifier_reconciliation_without_output_ids
 
     assert reconciliation["summary"]["retrying_outputs"] == 1
     assert reconciliation["outputs"]["output_1"]["attempts"] == 2
+    assert reconciliation["outputs"]["output_1"]["observation_basis"] == "reported"
     assert "physical moisture production" in reconciliation["truth_boundary"]
     assert "humidifier.private_bedroom" not in rendered
     assert payload["diagnostics_summary"]["humidifier_reconciliation"] == reconciliation

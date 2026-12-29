@@ -39,6 +39,11 @@ evaluated comparison for a shared room when available. A client must
 honour holds and cautions. Missing access to a room cannot be filled
 from another device’s answer.
 
+An approved combined name such as **Studio/Office** describes one area.
+A question about the office can select it if that part uniquely identifies
+the area. Use the complete name to resolve ambiguity. Keep the full name
+and any partial coverage warning in the answer.
+
 ## Asking for a current result
 
 “Should we open the windows?” and “Would opening the windows help?” ask for
@@ -207,6 +212,9 @@ for clarification when a reference depends on a previous result.
 An `outdoor_unconfirmed` result means HI lacks confirmation that the outdoor
 readings represent the house. A missing, invalid, misaligned or stale reading
 can be the primary limitation while that confirmation is also missing.
+HI can identify an affected reading and, when shared, the room. An approved
+room with its own qualified comparison can still receive advice with a
+whole-house coverage notice. Keep the notice and every airing precaution.
 Never infer approval from room availability.
 A dashboard follow-up uses the same projection as the matching live question.
 For a new question without display hints, “windows”, “humidification” and

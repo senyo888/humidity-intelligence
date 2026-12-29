@@ -74,6 +74,11 @@ def control(d, *, fan_context=False):
     attention = d["attention"]
     if attention not in _LEVELS:
         raise ValueError
+    limits = sorted({(_LIMIT[x["status"]], x["scope"]) for x in d["limitations"]})
+    # In a threshold decision, the unconfirmed safety fact is the input.
+    # Output selection, isolation and missing mappings are independent.
+    marked_co = (mode == "co_emergency" and why == "threshold_active"
+                 and ("unconfirmed", "safety") in limits)
     # The control answer alone does not distinguish a schedule from a presence hold.
     if mode == "global_gate":
         family, reason = "hold", "automatic_hold"
@@ -83,7 +88,8 @@ def control(d, *, fan_context=False):
         family, reason = "co_emergency", why
         line = (
             "HI recorded a carbon monoxide emergency. Follow the CO alert. "
-            + _CO[why]
+            + ("HI couldn’t verify a current high reading. The value may be stale, restored or assumed."
+               if marked_co else _CO[why])
             + " This is not a current alarm check."
         )
     elif mode == "alert":
@@ -142,7 +148,6 @@ def control(d, *, fan_context=False):
         parts.append("HI recorded an alert during manual control.")
     if d["manual_co_exception"]:
         parts.append("Carbon monoxide emergency protection can still act.")
-    limits = sorted({(_LIMIT[x["status"]], x["scope"]) for x in d["limitations"]})
     if mode == "global_gate":
         # A missing presence input would otherwise produce a distinctive system
         # limitation. Keep the generic hold and any actual actuation failures.
@@ -156,6 +161,8 @@ def control(d, *, fan_context=False):
         "humidifier": "humidification",
     }
     for limitation, scope in limits:
+        if marked_co and (limitation, scope) == ("unconfirmed", "safety"):
+            continue
         if shared_notice and (limitation, scope) == ("unmapped", "safety"):
             continue
         if limitation == "unavailable":
@@ -223,6 +230,27 @@ def brief_decision(reply):
     if f["unmatched_alert"]:
         notices.append("It couldn’t match at least one alert to boost equipment.")
     return lead + ".", " ".join(notices)
+
+
+def air_quality_answer(reply, *, detail):
+    """Explain the last checked cause. An aggregate index cannot identify a pollutant."""
+    facts = getattr(reply, "facts", {})
+    panel = facts.get("panel", {})
+    if (reply.status != "answered" or facts.get("family") != "air_quality"
+            or panel.get("air_quality") != "selected" or reply.reason != "trigger_active"):
+        return reply
+    triggers = panel["triggers"]
+    text = reply.answer
+    if (brief := brief_decision(reply)) and not brief[1]:
+        lead = brief[0]
+        if detail and triggers:
+            cause = _join_names([_CAUSES[k] for k in triggers])
+            lead = f"{cause[0].upper()}{cause[1:]}. That’s why HI selected ventilation."
+        text = f"{lead} This decision can’t confirm whether a fan ran or who started it."
+    if triggers == ["iaq_bad"]:
+        notice = "The index alone doesn’t identify a particular pollutant."
+        return replace(reply, answer=f"{text} {notice}", facts={**facts, "notice": notice})
+    return replace(reply, answer=text)
 
 
 def _zone_summary(panel):
@@ -429,7 +457,7 @@ def _held_panel(reply, subject):
     return replace(reply, answer=text, facts=facts)
 
 
-def panel_answer(reply, subject):
+def panel_answer(reply, subject, *, brief=False):
     """Distinguish the selected lane from demands that were never evaluated."""
     facts = getattr(reply, "facts", {})
     panel = facts.get("panel")
@@ -478,7 +506,8 @@ def panel_answer(reply, subject):
         elif panel["moisture_alerts"] is None and not facts["manual_alert"]:
             lead = "HI did not verify every moisture alert in that decision."
     if ordinary and subject in {"ready", "panel", "alerts", "zone1", "zone2", "zones", "aq"}:
-        return replace(reply, answer=(lead + " HI was ready and monitoring conditions at its last check.").strip(),
+        text = lead if brief and lead else (lead + " HI was ready and monitoring conditions at its last check.").strip()
+        return replace(reply, answer=text,
                        facts={**facts, "focus": subject} if panel["moisture_alerts"] == [] else facts)
     if not lead:
         return reply

@@ -7,7 +7,7 @@ Identity tokens are internal binding metadata, not public diagnostics output.
 """
 import json
 from math import isfinite
-from .model import ENTITY, MAX_CONFIG, MAX_MAPPINGS, ROLES, SEMANTICS
+from .model import ENTITY, MAX_CONFIG, MAX_MAPPINGS, ROLES, SEMANTICS, unverified_basis
 from .meanings import MEANING_ID, validate_library
 
 MAX_REGISTRY = 4096
@@ -42,6 +42,8 @@ def _class(entry, states):
 def _value(states, entity):
     raw = states.get(entity)
     value = raw.get('state') if isinstance(raw, dict) else raw
+    if value != 'unavailable' and (basis := unverified_basis(raw)):
+        return f'{basis.capitalize()} value · unconfirmed'
     return value[:120] if isinstance(value, str) else 'missing'
 
 

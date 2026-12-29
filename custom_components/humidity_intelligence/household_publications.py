@@ -9,13 +9,13 @@ from time import monotonic
 from homeassistant.auth.permissions.const import POLICY_READ
 from homeassistant.helpers import entity_registry as er
 
-from .const import AIRING_ADVICE_PAUSED, ASSIST_ROOMS, DOMAIN, HOUSEHOLD_ROOMS
+from .const import AIRING_ADVICE_PAUSED, ASSIST_ROOMS, DOMAIN, HOUSEHOLD_ROOMS, MCP_ROOMS
 from .helpers.answers import QUESTIONS
 from .helpers.attention import ATTENTION, attention
 from .helpers.dashboard_help import BadgeQuery
 from .helpers.equipment import configured_fans
 from .helpers.environment import BADGE_SOURCES, BADGE_UNAVAILABLE, environment
-from .helpers.conversation import HOLD_NOTICE, approved_names, plain_hold
+from .helpers.conversation import HOLD_NOTICE, approved_names, plain_hold, room_label, room_matches
 from .helpers.dashboard_topics import (
     CONTROL,
     MOVEMENT,
@@ -24,7 +24,7 @@ from .helpers.dashboard_topics import GUIDANCE as TOPIC
 from .helpers.dashboard_topics import HUMIDIFICATION as HUMIDIFY
 from .helpers.dashboard_topics import MONITORING as MONITOR
 from .helpers.household_answers import PROJECT, missing
-from .helpers.household_guidance import DENIED, EXPIRED, GAP, Summary, guidance
+from .helpers.household_guidance import DENIED, EXPIRED, GAP, Reply, Summary, focus_room, guidance
 from .helpers.output_binding import output_binding
 from .helpers.stability import MOVEMENT_MAX_PUBLICATION_GAP_SECONDS
 from .outdoor.sensor import NATIVE, current_gate
@@ -118,6 +118,13 @@ class Publications:
         self.records = {q: self._record("sensor", q) for t in QUESTIONS for q in QUESTIONS[t].sources}
         self.records.update({k: self._record("sensor", k) for k in BADGE_SOURCES})
         self.fan_rows = {eid: self.registry.async_get(eid) for eid in configured_fans(self)}
+        self.fan_devices = {}
+        if self.fan_rows and channel == ASSIST_ROOMS:
+            from homeassistant.helpers import device_registry as dr
+
+            devices = dr.async_get(hass)
+            self.fan_devices = {eid: devices.async_get(row.device_id) for eid, row in self.fan_rows.items()
+                                if row and row.device_id}
         self.guide = self.records["ventilation_guidance"]
         self._status_sensor = getattr(self.runtime.get("output_observer"), "status_sensor", None)
 
@@ -233,7 +240,7 @@ class Publications:
             return PROJECT[topic](facts, detail=True), tuple(links)
         return PROJECT[topic](facts), tuple(links)
 
-    def _read(self, user, topic, *, detail=False, include_score=False, fan_context=False):
+    def _read(self, user, topic, *, detail=False, include_score=False, fan_context=False, room=None):
         # Authorise before observing even the presence or freshness of evidence.
         try:
             valid = self._check_access(user, topic)
@@ -250,9 +257,9 @@ class Publications:
         if not publication or not math.isfinite(publication[0]):
             return GAP, ()
         facts, state = _published(self, TOPIC, (record.entity_id,))
-        return self.window(user, facts, state, detail=detail)
+        return self.window(user, facts, state, detail=detail, room=room)
 
-    def window(self, user, facts, state, *, detail=False):
+    def window(self, user, facts, state, *, detail=False, room=None):
         """Project one permitted publication, including the current native priority gates."""
         record = self.guide
         publication = self.runtime.get("guidance_publication")
@@ -314,24 +321,43 @@ class Publications:
             hints = None
         permission = user.permissions if user else None
         approved = ()
-        if gate is None and facts["house_qualified"] and not paused:
-            approved = approved_names(attrs["rooms"], self.channel, self.entry.options)
-        return guidance(facts, attrs, hints[1] if hints else {}, approved=approved, detail=detail), (
+        selected_row = None
+        if gate is None and not paused:
+            rows = attrs["rooms"]
+            approved = approved_names(rows, self.channel, self.entry.options)
+            if room and room not in approved and attrs.get("configured_rooms") == len(rows):
+                matches = room_matches(room, map(room_label, rows))
+                if len(matches) == 1 and matches[0] in approved:
+                    room = matches[0]
+                    selected_row = next(r for r in rows if room_label(r) == room)
+                elif len(matches) > 1 and all(name in approved for name in matches):
+                    prompt = ("Which room do you mean, " + " or ".join(matches) + "?"
+                              if len(matches) <= 4 else "Which room do you mean? Please use its full name.")
+                    return Reply("unavailable", "clarify", prompt), (publication, record, state, hints, permission, None)
+        answer = guidance(facts, attrs, hints[1] if hints else {}, approved=approved,
+                          detail=detail, room=room, structured=self.channel == MCP_ROOMS)
+        if selected_row is not None:
+            # Resolve the short form before the caller applies the original
+            # focus. Only the authorised complete label may leave this read.
+            answer = focus_room(answer, room, "detail" if detail is True else detail)
+        return answer, (
             publication,
             record,
             state,
             hints,
             permission,
             *links,
+            selected_row,
         )
 
-    def read(self, user, topic, *, detail=False, include_score=False, check_in=False):
+    def read(self, user, topic, *, detail=False, include_score=False, check_in=False, room=None, fan_context=False):
         try:
             if isinstance(topic, BadgeQuery):
                 if topic.kind in ATTENTION:
                     return attention(self, user, topic, detail=detail)
                 return environment(self, user, topic, detail=detail)
-            result, refs = self._read(user, topic, detail=detail, include_score=include_score)
+            result, refs = self._read(user, topic, detail=detail, include_score=include_score, room=room,
+                                      fan_context=fan_context)
             if check_in and topic == CONTROL and plain_hold(result):
                 badges, links = environment(self, user, BadgeQuery("top"))
                 if isinstance(badges, Summary):

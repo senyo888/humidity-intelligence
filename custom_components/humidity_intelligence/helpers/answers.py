@@ -307,6 +307,16 @@ def _guidance(rows, binding, now, runtime):
         _require(not a["whole_house_qualified"])
         result["why"] = _code(a["cause"], {"metadata", "stale", "unavailable", "alignment",
                                            "invalid", "mapping", "identity", "coverage"})
+        alignment = a.get("alignment_issue")
+        if result["why"] == "alignment" and alignment in ("timing", "bridge", "future", "exposure"):
+            # Older publications only carried the house issue. A newer
+            # publication must agree with its first failed comparison.
+            failed = next((r for r in a["rooms"] if r.get("status") == "incomplete"), {})
+            code = a.get("reading_gap")
+            if ("reading_gap" not in a and "reading_gap" not in failed or isinstance(code, dict)
+                    and code == failed.get("reading_gap") and code.get("cause") == "alignment"
+                    and code.get("issue") == alignment):
+                result["alignment_issue"] = alignment
         if a.get("outdoor_coverage_unconfirmed") is True:
             result["outdoor_coverage_unconfirmed"] = True
     else:

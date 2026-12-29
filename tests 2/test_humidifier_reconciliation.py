@@ -2510,6 +2510,49 @@ def test_supported_output_domains_use_nonblocking_domain_safe_commands():
     asyncio.run(run())
 
 
+def test_saved_and_assumed_outputs_do_not_authorise_humidifying_or_prove_a_fault():
+    async def run(marker, basis, state):
+        engine_mod, _ = _load_target_modules()
+        services = _load_services_module()
+        output = "humidifier.example"
+        entry = _entry_with_humidifiers({
+            "level1": {"enabled": True, "outputs": [output], "band_adjust": 0},
+        })
+        hass = _FakeHass(entry, _states(outputs={
+            output: _FakeState(state, {marker: True, "action": "humidifying"}),
+        }))
+        engine = engine_mod.HIAutomationEngine(hass, entry)
+        try:
+            await engine.async_request_evaluate()
+            assert not _humidifier_calls(hass)
+            runtime = hass.data["humidity_intelligence"][ENTRY_ID]
+            lane = runtime["humidifier_status"]["lanes"]["level1"]
+            assert lane["demand"] == "requested"
+            assert lane["observation_basis"] == basis
+            report = services._build_v205_release_check_entry_report(
+                hass, entry, runtime, manifest_version="2.3.1-beta.1",
+                frontend_dependencies={"status": "not_inspectable"},
+            )
+            check = next(row for row in report["checks"] if row["id"] == "humidifier_reconciliation_truth")
+            assert check["status"] == "warn"
+            assert "fault" not in check["message"].lower()
+            summary = services._support_humidifier_reconciliation_summary(runtime["humidifier_reconciliation"])
+            record = summary["outputs"]["output_1"]
+            assert record["observation_basis"] == basis
+            assert record["observed"] == "unknown"
+            assert record["platform_action"] == "not_exposed"
+            assert output not in str(summary)
+            for _ in range(2):
+                await engine._deactivate_humidifier_activity(turn_off_outputs=True)
+            assert len(_humidifier_calls(hass, entity_id=output, service="turn_off")) == 1
+        finally:
+            await engine.async_stop()
+
+    for marker, basis in (("assumed_state", "assumed"), ("restored", "restored")):
+        for state in ("off", "on"):
+            asyncio.run(run(marker, basis, state))
+
+
 def test_unknown_output_with_no_demand_gets_one_best_effort_off_only():
     async def run():
         engine_mod, _register_mod = _load_target_modules()

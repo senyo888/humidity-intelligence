@@ -42,6 +42,16 @@ regular-file permissions and uncompressed ZIP entries make output reproducible
 without depending on a compression-library version. The build summary gives the exact archive and
 expanded sizes for each candidate. This is an install ZIP, not an enclosing directory or the GitHub source ZIP.
 
+Starting with 2.3.1-beta.1, building or verifying the ZIP requires a non-empty
+`helpers/evidence_request.py` in the selected commit. Assist, MCP and dashboard
+help import this module. A local copy cannot satisfy the check. Earlier versions,
+including 2.3.0, can still be verified without it.
+
+The current candidate ships `brand/icon.png` (256 × 256) and `brand/icon@2x.png`
+(512 × 512). Home Assistant falls back to the standard icon for `logo.png`.
+Both builders require the image used by the selected ventilation renderer.
+Older commits, including the earlier beta build, still use `brand/logo.png`.
+
 For a reviewed, committed candidate:
 
 ```sh

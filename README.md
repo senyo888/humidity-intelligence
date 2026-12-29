@@ -34,7 +34,7 @@ Ask which rooms need attention, what triggered an alert or whether opening a win
 
 Ask about **window advice**, **air control**, **Stability Score**, **humidification**, **output monitoring** or **the dashboard**. All six tools are read-only.
 
-In [signed-in Assist](docs/assist-answers.md), follow up in the same conversation within two minutes. Say “the whole house” to broaden the question. An [authenticated Model Context Protocol client](docs/mcp-answers.md) or an [approved shared device](docs/household-answers.md) sends the full question each time. Each connection has its own setup.
+In [signed-in Assist](docs/assist-answers.md), follow up in the same conversation within two minutes. Say “the whole house” to broaden the question. An [authenticated Model Context Protocol client](docs/mcp-answers.md) supplies the subject and any room on every request. An [approved shared device](docs/household-answers.md) sends the full question each time. Each connection has its own setup.
 
 HI flags incomplete readings and counts rooms even when their names stay private.
 
@@ -808,6 +808,20 @@ CO emergency pressure. Details are in
 
 ## Release Notes
 
+### v2.3.1-rc.1 — Talking with HI (unpublished)
+
+Ask signed-in Assist which fans match HI’s last request, or ask about the
+Reason field and follow up with “Please explain”. HI checks access and
+current evidence again. Fan reports cannot confirm airflow.
+
+CO clearance requires a change less than four minutes old from every
+source throughout the two-minute hold. A steady low can leave protection
+active indefinitely. [CO clearance rules](docs/home-assistant-2026.11.md#air-quality-units-and-co-clearance)
+
+Keep revision 76 cards from Beta 1. For Mobile and Tablet layouts through
+revision 75, refresh mappings and replace the full cards.
+[Changes, upgrade and rollback](docs/releases/v2.3.1-rc.1.md)
+
 ### v2.3.0 — HI MCP (Current Stable)
 
 Published 20 December 2026. [Release and downloads](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.3.0) · [Join the HI MCP discussion](https://github.com/senyo888/humidity-intelligence/discussions/181)
@@ -837,6 +851,7 @@ under Previous Releases; CHANGELOG.md retains the complete detailed history. -->
 
 The [changelog](CHANGELOG.md) retains the full development history. Each entry below links to its original candidate notes.
 
+- [v2.3.1-beta.1 — Talking with HI](docs/releases/v2.3.1-beta.1.md)
 - [v2.3.0-rc.2 — HI MCP](docs/releases/v2.3.0-rc.2.md)
 - [v2.3.0-rc.1 — HI MCP](docs/releases/v2.3.0-rc.1.md)
 - [v2.3.0-beta.23 — Follow up about a room](docs/releases/v2.3.0-beta.23.md)

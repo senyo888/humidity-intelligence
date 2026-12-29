@@ -101,6 +101,7 @@ def _observations(reader, user, query, detail):
             if not target:
                 incomplete = True
                 continue
+            name = target.name
         except PermissionError:
             refused = True
             continue

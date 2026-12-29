@@ -11,34 +11,29 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import llm
 
 from .const import CONF_MCP_READ_ONLY, CONF_MCP_SHARED, DOMAIN, MCP_ROOMS
+from .helpers import evidence_request as evidence
 from .helpers.answers import QUESTIONS
-from .helpers.conversation import window_focus
+from .helpers.conversation import WindowFocus, window_focus
 from .helpers.dashboard_help import BadgeQuery, explain_dashboard
 from .helpers.dashboard_live import describe_publication
 from .helpers.dashboard_topics import CONTROL, GUIDANCE, GUIDE_REVISION, LAYOUTS, TOPICS
-from .helpers.household_guidance import focus_window
+from .helpers.household_answers import explain_detail, panel_answer
+from .helpers.household_guidance import TemperatureFocus, focus_window
 from .helpers.output_binding import output_binding
 from .household_publications import Publications, _Expired, _published
 from .ui.revision import UI_LAYOUT_REVISIONS, revision_metadata
 
 _LOGGER = logging.getLogger(__name__)
 _PROMPT = (
-    "Use fresh HI tools for each question and follow-up. Explain the recorded facts naturally. "
-    "For 'please explain' or 'explain your reason', repeat the previous HI read with the same "
-    "subject and room in this conversation. If unclear, ask which answer they mean. "
-    "For equipment capability, rooms needing attention, house humidity, room risks, seven-day drift "
-    "or a summary of the four badges, pass the complete question to hi_explain_dashboard without a selection. "
-    "For alerts, zones, readiness or AQ use hi_explain_control. "
-    "For output advice, health or maintenance use hi_get_output_monitoring. "
-    "For card revision questions use dashboard help. "
-    "Correct mistaken premises. Use only named rooms in the returned comparisons. For a room "
-    "airing question call hi_explain_dashboard with selected logo and a complete room question, "
-    "for example Would airing the kitchen help? Use the requested room on follow-ups. "
-    "For a count use selected outputs or stability. If a name is absent "
-    "do not reconstruct it. Include precautions, warnings, timing, gaps, uncertainty and holds. "
-    "Keep room risk lists, combined responses and equipment explanations intact. Never infer additional rooms. "
-    "Do not infer device operation, alarm clearance, or permission to act."
-)
+    "For current HI facts choose topic, with purpose current, detail, reason or comparison. "
+    "An HI update or general advice uses hi_explain_control with topic overview. Use alerts for HI alerts. "
+    "Overview covers the last decision and "
+    "any included house conditions. Repeat the same topic and complete room name on follow-ups. "
+    "For warming or cooling effects on relative humidity use temperature_effect, independently of airing. "
+    "Ask when unclear. Never widen a room to the house. For card meanings, gestures, counts or "
+    "specific zones and alerts, send the complete question to hi_explain_dashboard without topic. "
+    "The direct tools also accept {} for the original publication. No history ranges or actions. "
+) + evidence.PRESENT
 
 
 def register(hass, entry):
@@ -181,6 +176,32 @@ def _conversation(context):
             and bool(context.agent_id))
 
 
+def _structured(api, user, fields):
+    """MCP has no signed-in chat history. Re-authorise each explicit stateless request."""
+    selected = evidence.request(**fields)
+    if selected is None:
+        return llm.ToolResult(data={"status": "invalid_request"}, error=True)
+    source = selected.source
+    reader = Publications(api.hass, api.entry, channel=MCP_ROOMS)
+    thermal = selected.topic == "temperature_effect"
+    reply, _ = reader.read(user, source, detail=TemperatureFocus(selected.detail) if thermal else selected.detail,
+                           check_in=selected.topic == "overview",
+                           room=selected.room if source == GUIDANCE else None)
+    if source == GUIDANCE and not thermal:
+        reply = focus_window(reply, WindowFocus(selected.room, "detail" if selected.detail else None, None))
+    elif selected.topic == "alerts":
+        reply = panel_answer(reply, "alerts")
+    elif selected.detail and selected.topic != "overview" and not thermal:
+        reply = explain_detail(source, reply)
+    data = evidence.response(reply)
+    if "facts" in data:
+        data["evidence"] = data.pop("facts")
+    if reply.reason in {"expired", "stale_input"}:
+        data["status"] = "stale"
+    data["subject"] = selected.topic
+    return llm.ToolResult(data=data)
+
+
 class _Dashboard(llm.Tool):
     integration = DOMAIN
     name = "hi_explain_dashboard"
@@ -202,6 +223,13 @@ class _Dashboard(llm.Tool):
 
     def __init__(self, api, uid=None):
         self.api, self.uid = api, uid
+        if uid is not None:
+            live = evidence.parameters(self.name, signed_in=False)
+            self.parameters = vol.Schema({**self.parameters.schema, **live.schema})
+            self.description += (
+                " For a live topic pass topic instead of question or hints. Include the room for "
+                "a named risk. For current room humidity versus target use the windows tool."
+            )
 
     async def async_call(self, hass, tool_input, llm_context):
         denied = llm.ToolResult(data={"status": "denied"}, error=True)
@@ -218,6 +246,10 @@ class _Dashboard(llm.Tool):
                 if user is None or user.id != self.uid:
                     return denied
             parsed = self.parameters(args)
+            if {"topic", "purpose", "room"}.intersection(parsed):
+                if self.uid is None or "topic" not in parsed or parsed.keys() - {"topic", "purpose", "room"}:
+                    raise ValueError
+                return _structured(self.api, user, parsed)
             layout = parsed.get("layout")
             if layout != "standalone" and any(
                 UI_LAYOUT_REVISIONS.get(key) != GUIDE_REVISION
@@ -278,13 +310,15 @@ class _Dashboard(llm.Tool):
             overshoot = None
             conditions = False
             if name == GUIDANCE:
-                result = _window_detail(self.api, user, evidence, first)
                 focus = window_focus(parsed.get("question", ""), contextual=parsed.get("selected") in ("logo", "rooms"))
+                result = _window_detail(self.api, user, evidence, first,
+                                        focus=None if response.get("reported_colour") else focus)
                 conditions = focus.detail == "conditions" and not response.get("reported_colour")
                 if (focus.room or focus.detail) and result is not None and not response.get("reported_colour"):
                     focused = focus_window(result, focus)
                     return llm.ToolResult(data={
-                        "subject": response["subject"], "status": focused.status, "reason": focused.reason,
+                        "subject": response["subject"], "reason": focused.reason,
+                        "status": "stale" if focused.reason == "stale_input" else focused.status,
                         "answer": focused.answer, "basis": evidence["basis"],
                         **({"evidence": focused.facts} if hasattr(focused, "facts") else {}),
                     })
@@ -313,40 +347,60 @@ class _Question(llm.Tool):
 
     def __init__(self, api, name, uid, sources):
         self.api, self.name, self.uid, self.sources = api, name, uid, sources
-        self.description = QUESTIONS[name].description
+        self.parameters = evidence.parameters(name, signed_in=False)
+        self.description = QUESTIONS[name].description + (
+            " Use {} for the original publication or topic for a conversational answer. "
+            "Use purpose reason or detail to follow up. Keep protected answers verbatim."
+        )
+        if name == CONTROL:
+            self.description += (" Use overview for a check-in or general HI advice. "
+                                 "Use alerts for the last recorded alert assessment, never an all-clear.")
+        if name == GUIDANCE:
+            self.description += (" Use temperature_effect for how warming or cooling could change relative humidity."
+                                 " Pass the full room name on every room question.")
 
     async def async_call(self, hass, tool_input, llm_context):
         denied = llm.ToolResult(data={"status": "unavailable"}, error=True)
         if (hass is not self.api.hass or tool_input.tool_name != self.name
-                or not isinstance(tool_input.tool_args, dict) or tool_input.tool_args):
+                or not isinstance(tool_input.tool_args, dict)):
             return denied
         try:
             user = await self.api.user(llm_context)
             if (user is None or self.uid != user.id
                     or self.sources != self.api.sources(user, self.name)):
                 return denied
+            if tool_input.tool_args:
+                fields = self.parameters(tool_input.tool_args)
+                if "topic" not in fields:
+                    return denied
+                return _structured(self.api, user, fields)
             # No await between permission checks, reading each state once, and return.
             data, first = _published(self.api, self.name, self.sources)
             if self.name == GUIDANCE:
                 _window_detail(self.api, user, data, first)
             return llm.ToolResult(data=data)
-        except (KeyError, ValueError, TypeError, IndexError, AttributeError, OverflowError):
+        except (vol.Invalid, KeyError, ValueError, TypeError, IndexError, AttributeError, OverflowError):
             return denied
         except Exception:  # noqa: BLE001 - isolate an optional provider failure
             _LOGGER.warning("HI read-only explanation unavailable")
             return denied
 
 
-def _window_detail(api, user, data, first):
+def _window_detail(api, user, data, first, *, focus=None):
     """Keep legacy MCP fields. Add detail only under the same priority and login checks as Assist."""
-    if data["whole_house"] == "incomplete" and not data.get("room_evidence"):
-        return None
     # A new CO gate can supersede even an unexpired moisture alert or hold.
     # Validate before returning either the original fields or optional detail.
     reader = Publications(api.hass, api.entry, channel=MCP_ROOMS)
-    result, witness = reader.window(user, data, first)
+    result, witness = reader.window(user, data, first, room=focus.room if focus else None,
+                                    detail=focus.detail if focus and focus.detail in ("detail", "conditions") else False)
     if not witness:
         raise ValueError("Current window evidence is unavailable")
+    if focus and focus.room and result.reason == "clarify":
+        return result
+    if data["whole_house"] == "incomplete":
+        if "reading_gap" in getattr(result, "facts", {}):
+            data["reading_gap"] = result.facts["reading_gap"]
+        return result
     if data["whole_house"] not in {"steady", "conditional", "adverse", "mixed", "uncertain"}:
         return None
     if result.status != "answered" and data["whole_house"] != "uncertain":

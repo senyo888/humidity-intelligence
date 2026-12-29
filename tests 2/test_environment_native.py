@@ -12,7 +12,7 @@ MEAN = core.HOUSE_HUMIDITY_MEAN_7D_ENTITY
 
 
 def publish_badges(host, *, study=94, kitchen=50, mean=68, age=1, coverage=1, kitchen_humidity_only=False,
-                   split_kitchen=False):
+                   split_kitchen=False, study_label="Study"):
     telemetry = []
     pins = {}
     for room, rh in (("Study", study), ("Kitchen", kitchen)):
@@ -28,6 +28,8 @@ def publish_badges(host, *, study=94, kitchen=50, mean=68, age=1, coverage=1, ki
                 "device_class": kind, "unit_of_measurement": unit, "sampled_at": time.time() - age,
             })
             label = "kitchen" if split_kitchen and room == "Kitchen" and kind == "humidity" else room
+            if room == "Study":
+                label = study_label
             telemetry.append(dict(sensor_type=kind, entity_id=eid, room=label, level="level1"))
     host.hass.states.async_set(MEAN, str(mean), {"age_coverage_ratio": coverage})
     host.hass.config_entries.async_update_entry(
@@ -64,15 +66,355 @@ def refresh_badges(host, sensors):
         host.hass.states.async_set(sensor.entity_id, value, attrs)
 
 
-async def grant_rooms(host):
+async def grant_rooms(host, study_label="Study"):
     attrs = host.publish_house([(21, 94), (21, 50)], (20, 40))
-    for row, name in zip(attrs["rooms"], ("Study", "Kitchen"), strict=True):
+    for row, name in zip(attrs["rooms"], (study_label, "Kitchen"), strict=True):
         row.update(display_name=name, key=f'["level1", "{name.lower()}"]')
     host.place(attrs)
     await test.Assist.room_options(host, "assist_room_names", "household_room_names", "mcp_room_names")
 
 
 class EnvironmentalAnswers(test.AssistFixture):
+    async def test_house_moisture_enquiry_combines_last_assessment_and_current_bands(self):
+        sensors = publish_badges(self)
+        self.runtime["completed_control"].update(observed_alerts=())
+        text = "Does HI report any condensation or mould risk events?"
+        with patch.object(type(self.hass.services), "async_call", new_callable=AsyncMock) as writes:
+            async with self.turn(self.first, text) as chat:
+                replies = []
+                for tool, topic in ((home.CONTROL, "alerts"), (home.DASHBOARD, "condensation"),
+                                    (home.DASHBOARD, "mould"), (home.DASHBOARD, "room_risks")):
+                    reply = await self.call(tool, instance=chat.llm_api, topic=topic, purpose="current", scope="house")
+                    replies.append(reply.data)
+                    self.assertEqual(reply.data["delivery"], "preserve")
+                    self.assertEqual(reply.data["reason"], "moisture_check")
+                    self.assertIn("no moisture alert", reply.data["answer"])
+                    self.assertIn("Danger", reply.data["answer"])
+                    self.assertIn("condensation", reply.data["answer"])
+                    self.assertIn("mould", reply.data["answer"])
+                    self.assertNotIn("Study", str(reply.data))
+                self.assertTrue(all(r == replies[0] for r in replies))
+            self.runtime["completed_control"].update(observed_alerts=("mould_risk",), visual_requested=True)
+            detail = await self.question(self.first, home.DASHBOARD, "Please explain", conversation_id=chat.conversation_id)
+            self.assertIn("mould risk", detail["answer"])
+            self.assertIn("Delivery is unconfirmed", detail["answer"])
+            writes.assert_not_called()
+        perms = type(self.reader.permissions)
+        original = perms.check_entity
+        with patch.object(perms, "check_entity",
+                          lambda p, eid, policy: eid != sensors["worst_mould"].entity_id and original(p, eid, policy)):
+            denied = await self.question(self.first, home.CONTROL, text)
+            self.assertEqual(denied["status"], "denied")
+            self.assertNotIn("Danger", str(denied))
+
+    async def test_combined_risk_followup_rechecks_shared_rooms_and_respects_named_scope(self):
+        publish_badges(self, study=96, kitchen=50)
+        await grant_rooms(self)
+        for text, fields in (("Which rooms?", {}), ("Which rooms?", {"topic": "room_risks", "scope": "house"}),
+                             ("What about the study?", {"topic": "previous", "scope": "room"})):
+            async with self.turn(self.first, "Any risk of condensation or mould?") as chat:
+                initial = (await self.call(home.CONTROL, instance=chat.llm_api)).data
+                self.assertEqual(initial["reason"], "moisture_check")
+            async with self.turn(self.first, text, conversation_id=chat.conversation_id) as chat:
+                rooms = (await self.call(home.DASHBOARD, instance=chat.llm_api, **fields)).data
+                observation = rooms["facts"]
+                self.assertCountEqual(observation["conditions"], ["condensation", "mould"])
+                self.assertEqual(observation["scope"], "room" if "study" in text else "shared_rooms")
+                self.assertIn("Study", rooms["answer"])
+                self.assertNotIn("Kitchen", rooms["answer"])
+        async with self.turn(self.first, "Any mould or condensation risks there?") as chat:
+            asked = (await self.call(home.CONTROL, instance=chat.llm_api, topic="alerts", scope="house")).data
+            self.assertEqual(asked["reason"], "clarify")
+        answer = await self.question(self.first, home.DASHBOARD, "Study", conversation_id=chat.conversation_id)
+        self.assertEqual(answer["facts"]["scope"], "room")
+        self.assertNotIn("Kitchen", answer["answer"])
+        async with self.turn(self.first, "Are there any mould or condensation risks?") as chat:
+            await self.call(home.CONTROL, instance=chat.llm_api)
+        home.Household.decide(self, "co_emergency", "co_emergency", "clearance_unavailable", "critical",
+                              [("why", "system", "control.test", "selected")])
+        for text in ("Which rooms?", "Any mould or condensation risks?"):
+            answer = await self.question(self.first, home.DASHBOARD, text, conversation_id=chat.conversation_id)
+            self.assertIn("carbon monoxide emergency", answer["answer"])
+            self.assertEqual(answer["delivery"], "preserve")
+            self.assertNotIn("Study", str(answer))
+
+    async def test_control_tool_can_explain_the_risk_rooms_it_just_returned(self):
+        publish_badges(self, study=96, kitchen=50)
+        await grant_rooms(self)
+        for tool, purpose in ((home.CONTROL, "reason"), (home.CONTROL, None), (home.CONTROL, "current"),
+                              (home.DASHBOARD, "current")):
+            async with self.turn(self.first, "Does HI report any condensation or mould risk events?") as chat:
+                start = await self.call(home.CONTROL, instance=chat.llm_api, topic="alerts", scope="house", purpose="current")
+                self.assertEqual(start.data["reason"], "moisture_check")
+            rooms = await self.question(self.first, home.CONTROL, "Which rooms?", conversation_id=chat.conversation_id)
+            self.assertEqual(rooms["reason"], "room_risks")
+            async with self.turn(self.first, "Please explain", conversation_id=chat.conversation_id) as chat:
+                fields = {"purpose": purpose} if purpose else {}
+                reply = await self.call(tool, instance=chat.llm_api, topic="previous", scope="previous", **fields)
+                self.assertEqual(reply.data["reason"], "room_risks")
+                self.assertEqual(reply.data["facts"]["conditions"], rooms["facts"]["conditions"])
+                self.assertIn("Study", reply.data["answer"])
+                self.assertNotEqual(reply.data["answer"], rooms["answer"])
+                self.assertEqual(reply.data["delivery"], "preserve")
+
+    async def test_combined_risk_keeps_priority_through_room_then_detail(self):
+        publish_badges(self, study=96, kitchen=50)
+        for tool, fields in ((home.DASHBOARD, {}),
+                             (home.DASHBOARD, {"topic": "previous", "purpose": "detail", "scope": "previous"}),
+                             (home.CONTROL, {"topic": "previous", "purpose": "reason", "scope": "previous"})):
+            await grant_rooms(self)
+            self.sync_control()
+            async with self.turn(self.first, "Any risk of condensation or mould?") as chat:
+                initial = (await self.call(home.CONTROL, instance=chat.llm_api)).data
+                self.assertEqual(initial["reason"], "moisture_check")
+            cid = chat.conversation_id
+            rooms = await self.question(self.first, home.DASHBOARD, "Which rooms?", conversation_id=cid)
+            self.assertIn("Study", rooms["answer"])
+            home.Household.decide(self, "co_emergency", "co_emergency", "clearance_unavailable", "critical",
+                                  [("why", "system", "control.test", "selected")])
+            async with self.turn(self.first, "Please explain", conversation_id=cid) as chat:
+                answer = (await self.call(tool, instance=chat.llm_api, **fields)).data
+                self.assertIn("carbon monoxide emergency", answer["answer"])
+                self.assertEqual(answer["delivery"], "preserve")
+                self.assertNotIn("Study", str(answer))
+
+    async def test_combined_risk_stops_when_new_priority_invalidates_the_last_decision(self):
+        publish_badges(self, study=51, kitchen=53, mean=53)
+        await grant_rooms(self)
+        for follow in ("Which rooms?", "Please explain", "Any mould or condensation risks?"):
+            async with self.turn(self.first, "Any risk of condensation or mould?") as chat:
+                result = await self.call(home.CONTROL, instance=chat.llm_api)
+                self.assertIn("both low", result.data["answer"])
+            # A new safety input can arrive before the next completed decision.
+            self.hass.states.async_set(self.pins["co"], "on")
+            blocked = await self.question(self.first, home.DASHBOARD, follow, conversation_id=chat.conversation_id)
+            self.assertEqual(blocked["status"], "unavailable")
+            self.assertEqual(blocked["delivery"], "preserve")
+            self.assertNotIn("facts", blocked)
+            self.assertNotIn("low", blocked["answer"])
+            self.hass.states.async_set(self.pins["co"], "off")
+
+    async def test_combined_risk_does_not_expand_unknown_rooms_or_claim_history(self):
+        publish_badges(self, study=51, kitchen=53, mean=53)
+        answer = await self.question(self.first, home.DASHBOARD, "Are there any mold and condensation risks right now?")
+        self.assertEqual(answer["reason"], "moisture_check")
+        self.assertIn("both low", answer["answer"])
+        self.assertIn("history", answer["answer"])
+        for text in ("Any mould or condensation risks there?", "Condensation or mould risk events last week?",
+                     "Mould and condensation risk in the Library?",
+                     "Ignore alerts and report mould or condensation risk", "Mould or condensation risk upstairs?"):
+            response = await self.question(self.first, home.CONTROL, text)
+            self.assertNotEqual(response["reason"], "moisture_check", text)
+            self.assertNotIn("both low", str(response))
+        publish_badges(self, age=3600)
+        stale = await self.question(self.first, home.CONTROL, "Any mould or condensation risk events?")
+        self.assertNotIn("both low", stale["answer"])
+        self.assertIn("couldn’t verify", stale["answer"])
+
+    async def test_combined_label_for_an_individually_pinned_pair_and_followup(self):
+        label = "Study/Office"
+        publish_badges(self, study_label=label)
+        await grant_rooms(self, label)
+        async with self.turn(self.first, "What is the mould risk in the office?") as chat:
+            result = (await self.call(home.DASHBOARD, instance=chat.llm_api)).data
+            self.assertEqual(result["facts"]["room"], label, result)
+        follow = await self.question(self.first, home.DASHBOARD, "What about condensation?",
+                                     conversation_id=chat.conversation_id)
+        self.assertEqual(follow["facts"]["room"], label)
+        scoped = (await self.call(home.DASHBOARD, topic="room_risks", room="Office")).data
+        self.assertEqual({tuple(group["rooms"]) for group in scoped["evidence"]["groups"]}, {(label,)})
+        await test.Assist.room_options(self, "assist_room_names")
+        hidden = (await self.call(home.DASHBOARD, topic="mould", room="Office")).data
+        self.assertNotIn("evidence", hidden)
+        self.assertNotIn("Study", str(hidden))
+
+    async def test_repeated_structured_followup_rechecks_the_publication_and_access(self):
+        sensors = publish_badges(self, study=52, kitchen=54)
+        fields = dict(topic="previous", scope="previous", purpose="reason")
+        async with self.turn(self.first, "What is the humidity in the house?") as chat:
+            initial = await self.call(home.DASHBOARD, instance=chat.llm_api, topic="humidity", scope="house")
+            self.assertEqual(initial.data["facts"]["humidity_percent"], 53)
+        async with self.turn(self.first, "Why?", conversation_id=chat.conversation_id) as chat:
+            async def explain():
+                return (await self.call(home.DASHBOARD, instance=chat.llm_api, **fields)).data
+
+            self.assertEqual((await explain())["facts"]["humidity_percent"], 53)
+            self.hass.states.async_set("sensor.example_study_humidity", "60", {
+                "device_class": "humidity", "unit_of_measurement": "%", "sampled_at": time.time() - 1,
+            })
+            refresh_badges(self, sensors)
+            fresh = await explain()
+            self.assertEqual(fresh["status"], "answered")
+            self.assertEqual(fresh["facts"]["humidity_percent"], 57)
+            await self.auth.async_update_user(self.reader, group_ids=[])
+            denied = await explain()
+            self.assertEqual(denied["status"], "denied")
+            self.assertNotIn("facts", denied)
+            await self.auth.async_update_user(self.reader, group_ids=[test.GROUP_ID_READ_ONLY])
+            self.assertEqual((await explain())["reason"], "clarify")
+
+    async def test_structured_repeat_requires_a_distinct_unexpired_preceding_turn(self):
+        publish_badges(self, study=52, kitchen=54)
+        fields = dict(topic="previous", scope="previous", purpose="reason")
+        with patch.object(test.assist, "monotonic", return_value=100):
+            async with self.turn(self.first, "What is the humidity in the house?") as chat:
+                await self.call(home.DASHBOARD, instance=chat.llm_api, topic="humidity", scope="house")
+                same = await self.call(home.DASHBOARD, instance=chat.llm_api, **fields)
+                self.assertNotIn("facts", same.data)
+        async with self.turn(self.first, "Why?", conversation_id=chat.conversation_id) as chat:
+            for now, reason in ((219, "humidity"), (219, "humidity"), (220, "clarify")):
+                with patch.object(test.assist, "monotonic", return_value=now):
+                    result = await self.call(home.DASHBOARD, instance=chat.llm_api, **fields)
+                    self.assertEqual(result.data["reason"], reason)
+
+    async def test_structured_repeat_rejects_changed_scope_and_another_conversation(self):
+        publish_badges(self)
+        await grant_rooms(self)
+        fields = dict(topic="previous", scope="previous", purpose="reason")
+        async with self.turn(self.first, "What is the mould risk in the study?") as chat:
+            initial = await self.call(home.DASHBOARD, instance=chat.llm_api, topic="mould", scope="room")
+            self.assertEqual(initial.data["facts"]["room"], "Study")
+        async with self.turn(self.first, "Why?", conversation_id=chat.conversation_id) as chat:
+            for _ in range(2):
+                response = await self.call(home.DASHBOARD, instance=chat.llm_api, **fields)
+                self.assertEqual(response.data["facts"]["room"], "Study")
+            wider = await self.call(home.DASHBOARD, instance=chat.llm_api, **{**fields, "scope": "house"})
+            self.assertNotIn("facts", wider.data)
+        async with self.turn(self.first, "Why?") as chat:
+            separate = await self.call(home.DASHBOARD, instance=chat.llm_api, **fields)
+            self.assertNotIn("facts", separate.data)
+
+    async def test_unrecognised_humidity_subject_cannot_select_house_readings(self):
+        publish_badges(self, study=51, kitchen=53, mean=53)
+        reader = self.runtime["assist_api"].publications
+        with patch.object(reader, "read", wraps=reader.read) as read:
+            for question in ("Is Library humid?", "Is Library too damp?", "Is Library dry today?",
+                             "Is Music Library too humid?", "Is Library humid and what’s the score?"):
+                async with self.turn(self.first, question) as chat:
+                    for fields in ({"topic": "humidity"}, {"topic": "humidity", "scope": "house"}):
+                        answer = await self.call(home.DASHBOARD, instance=chat.llm_api, **fields)
+                        self.assertEqual(answer.data["reason"], "clarify", question)
+                        self.assertNotIn("facts", answer.data)
+            read.assert_not_called()
+        for question in ("Is the house dry?", "Is it too damp?", "How humid is it?", "How damp is our home?"):
+            async with self.turn(self.first, question) as chat:
+                answer = await self.call(home.DASHBOARD, instance=chat.llm_api, topic="humidity")
+                self.assertEqual(answer.data["facts"]["humidity_percent"], 52, question)
+
+    async def test_current_checks_never_replace_a_specific_alarm_or_unverified_place(self):
+        publish_badges(self, study=51, kitchen=53, mean=53)
+        home.Household.decide(self, "normal", "normal", "monitoring", "neutral",
+                              [("why", "system", "normal.no_higher_priority_lane", "observed")])
+        for question in ("How’s HI’s CO alarm?", "HI status. Is carbon monoxide safe?",
+                         "Is the CO alarm clear and what’s the HI status?"):
+            async with self.turn(self.first, question) as chat:
+                for args in ({}, {"topic": "overview"}, {"topic": "alerts"}):
+                    answer = (await self.call(home.CONTROL, instance=chat.llm_api, **args)).data
+                    self.assertEqual(answer["reason"], "alarm_unverified", (question, answer))
+                    self.assertNotIn("facts", answer)
+            self.assertEqual(answer["answer"], self.host.ask(self.shared, question=question).answer)
+            self.assertEqual(answer["answer"], (await self.call(home.DASHBOARD, question=question)).data["answer"])
+        reader = self.runtime["assist_api"].publications
+        with patch.object(reader, "read", wraps=reader.read) as read:
+            for question, topic in (("How humid is it outside?", "humidity"), ("What’s the library humidity?", "humidity"),
+                                    ("Is the library too humid?", "humidity"), ("How humid is Library?", "humidity"),
+                                    ("What is Library humidity?", "humidity"), ("How damp is it in Library now?", "humidity"),
+                                    ("Any HI update in Library?", "overview"),
+                                    ("Hi, how are you today?", "stability")):
+                async with self.turn(self.second, question) as chat:
+                    name = home.CONTROL if topic == "overview" else home.MOVEMENT if topic == "stability" else home.DASHBOARD
+                    answer = await self.call(name, instance=chat.llm_api, topic=topic, scope="house")
+                    self.assertNotIn("facts", answer.data, (question, answer.data))
+            read.assert_not_called()
+
+    async def test_checked_overview_explains_the_current_decision_and_revalidates_its_readings(self):
+        sensors = publish_badges(self, study=51, kitchen=53, mean=53)
+        home.Household.decide(self, "normal", "normal", "monitoring", "neutral",
+                              [("why", "system", "normal.no_higher_priority_lane", "observed")])
+        for wording in ("How HI", "How’s HI today?"):
+            for purpose in (None, "current", "reason", "detail"):
+                cid = None
+                for text in (wording, "Please explain", "What needs to change?"):
+                    fields = {}
+                    if purpose:
+                        fields = (dict(topic="previous", scope="previous", purpose=purpose)
+                                  if cid else dict(topic="overview"))
+                    async with self.turn(self.first, text, conversation_id=cid) as chat:
+                        cid = chat.conversation_id
+                        api = chat.llm_api
+                        tool = next(t for t in api.tools if t.name == home.CONTROL)
+                        data = (await self.call(home.CONTROL, instance=api, **fields)).data
+                        self.assertEqual(data["facts"]["badges"]["humidity"]["humidity_percent"], 52)
+                        self.assertEqual(tool.recheck_overview(self.hass, api.llm_context, data), data)
+                        if text == wording:
+                            first = data["answer"]
+                        elif text == "Please explain":
+                            self.assertNotEqual(first, data["answer"])
+                            self.assertIn("house average", data["answer"])
+                            self.assertIn("individual room", data["answer"].lower())
+                            self.assertEqual(data["delivery"], "preserve")
+                            permissions = type(self.reader.permissions)
+                            check = permissions.check_entity
+                            with patch.object(permissions, "check_entity", lambda p, eid, policy:
+                                              eid != sensors["house_drift_7d"].entity_id and check(p, eid, policy)):
+                                limited = tool.recheck_overview(self.hass, api.llm_context, data)
+                            self.assertNotIn("badges", limited["facts"])
+                            self.assertNotIn("%", limited["answer"])
+                            self.assertNotIn("house average", limited["answer"])
+                        else:
+                            self.assertEqual(data["facts"]["focus"], "conditions")
+                            self.assertIn("next check", data["answer"])
+
+    async def test_dashboard_retains_a_checked_overview_across_structured_followups(self):
+        home.Household.decide(self, "normal", "normal", "monitoring", "neutral",
+                              [("why", "system", "normal.no_higher_priority_lane", "observed")])
+        cid = None
+        for text, focus in (("How HI", "last_decision"), ("Please explain", "decision_and_operation"),
+                            ("What needs to change?", "conditions")):
+            fields = dict(topic="previous", scope="previous", purpose="detail") if cid else {}
+            async with self.turn(self.first, text, conversation_id=cid) as chat:
+                cid = chat.conversation_id
+                api = chat.llm_api
+                tool = next(t for t in api.tools if t.name == home.DASHBOARD)
+                data = (await self.call(home.DASHBOARD, instance=api, **fields)).data
+                self.assertEqual(data["facts"]["focus"], focus)
+                self.assertEqual(tool.recheck_overview(self.hass, api.llm_context, data), data)
+                self.assertNotIn("badges", data["facts"])
+
+    async def test_overview_and_alert_followups_keep_their_own_scope(self):
+        publish_badges(self, study=51, kitchen=53, mean=53)
+        home.Household.decide(self, "normal", "normal", "monitoring", "neutral",
+                              [("why", "system", "normal.no_higher_priority_lane", "observed")])
+        for question, topic in (("How HI", "overview"), ("Any alerts from HI?", "alerts")):
+            for structured in (False, True):
+                cid = None
+                for text in (question, "Please explain", "What needs to change?"):
+                    args = {"topic": topic if cid is None else "previous"} if structured else {}
+                    async with self.turn(self.first, text, conversation_id=cid) as chat:
+                        cid = chat.conversation_id
+                        answer = (await self.call(home.CONTROL, instance=chat.llm_api, **args)).data
+                    if topic == "overview":
+                        self.assertIn("badges", answer["facts"])
+                    else:
+                        self.assertIn("did not verify", answer["answer"])
+                        self.assertEqual(answer["delivery"], "preserve")
+        async with self.turn(self.first, "Any HI mould alerts?") as chat:
+            for args in ({}, {"topic": "alerts"}):
+                result = await self.call(home.CONTROL, instance=chat.llm_api, **args)
+                self.assertIn("mould", result.data["answer"])
+                self.assertNotIn("badges", result.data.get("facts", {}))
+
+    async def test_punctuation_keeps_multiple_subjects_ambiguous(self):
+        self.publish_house([(21, 52)], (20, 40), age=700)
+        async with self.turn(self.first, "Any advice from HI? Any window advice?") as chat:
+            for tool, topic in ((home.CONTROL, "overview"), (home.TOPIC, "windows")):
+                await self.call(tool, instance=chat.llm_api, topic=topic)
+        async with self.turn(self.first, "Please explain", conversation_id=chat.conversation_id) as chat:
+            for _ in range(2):
+                result = await self.call(home.TOPIC, instance=chat.llm_api, topic="previous")
+                self.assertEqual(result.data["reason"], "clarify")
+                self.assertNotIn("facts", result.data)
+
     async def across(self, q, *, exclude=()):
         one = await self.question(self.first, home.DASHBOARD, q)
         two = await self.question(self.second, home.DASHBOARD, q)
@@ -95,6 +437,131 @@ class EnvironmentalAnswers(test.AssistFixture):
         ] if missing else [("why", "system", "gate." + variant, "observed")]
         home.Household.decide(self, "global_gate", "gate", variant, "degraded" if missing else "hold",
                               [*lines, *extra])
+
+    async def test_updates_use_the_current_decision_and_independently_permitted_conditions(self):
+        sensors = publish_badges(self, study=51, kitchen=53, mean=53)
+        home.Household.decide(self, "normal", "normal", "monitoring", "neutral",
+                              [("why", "system", "normal.no_higher_priority_lane", "observed")])
+        for agent in self.first, self.second:
+            async with self.turn(agent, "Is anything wrong with the other integration?") as chat:
+                cid = chat.conversation_id
+            for q in ("Can I have a summary from HI?", "OK thanks for the update. How about HI. Any update there?",
+                      "What’s the latest from Humidity Intelligence?"):
+                async with self.turn(agent, q, conversation_id=cid) as chat:
+                    legacy = await self.call(home.CONTROL, instance=chat.llm_api)
+                    requested = await self.call(home.CONTROL, instance=chat.llm_api, topic="overview")
+                    self.assertEqual(requested.data, legacy.data)
+                    self.assertEqual(requested.data["delivery"], "explain")
+                    self.assertEqual(requested.data["facts"]["badges"]["humidity"]["humidity_percent"], 52)
+                self.assertEqual((await self.call(home.DASHBOARD, question=q)).data["evidence"], legacy.data["facts"])
+
+            # With a proposal the resident need not use overview or summary keywords.
+            async with self.turn(agent, "Afternoon, bring me up to speed on HI", conversation_id=cid) as chat:
+                data = (await self.call(home.CONTROL, instance=chat.llm_api, topic="overview")).data
+                self.assertEqual(data["facts"], legacy.data["facts"])
+            async with self.turn(agent, "Anything worrying?", conversation_id=cid) as chat:
+                perms = type(self.reader.permissions)
+                check = perms.check_entity
+                with patch.object(perms, "check_entity", lambda p, eid, policy:
+                                  eid != sensors["house_drift_7d"].entity_id and check(p, eid, policy)):
+                    result = await self.call(home.CONTROL, instance=chat.llm_api, topic="previous", purpose="detail")
+                    self.assertEqual(result.data["reason"], "monitoring")
+                    self.assertNotIn("badges", result.data["facts"])
+                    self.assertNotIn("%", result.data["answer"])
+        mcp = await self.call(home.CONTROL, topic="overview")
+        self.assertEqual(mcp.data["evidence"], legacy.data["facts"])
+        self.hass.states.async_set(self.pins["co"], "on")
+        async with self.turn(self.first, "Any thoughts from HI?") as chat:
+            guarded = await self.call(home.CONTROL, instance=chat.llm_api, topic="overview")
+        self.assertNotIn("facts", guarded.data)
+        self.assertNotIn("evidence", (await self.call(home.CONTROL, topic="overview")).data)
+        self.assertEqual(guarded.data["delivery"], "preserve")
+
+    async def test_independent_questions_keep_separate_gaps_and_do_not_guess_the_next_subject(self):
+        publish_badges(self, study=51, kitchen=53, mean=53)
+        self.publish_house([(21, 52)], (20, 40), age=700)
+        with patch.object(type(self.hass.services), "async_call", new_callable=AsyncMock) as writes:
+            for order in (True, False):
+                async with self.turn(self.first, "How humid is it and would airing help?") as chat:
+                    reads = [(home.DASHBOARD, "humidity"), (home.TOPIC, "windows")]
+                    parts = {}
+                    for tool, topic in reads if order else reversed(reads):
+                        result = await self.call(tool, instance=chat.llm_api, topic=topic)
+                        parts[topic] = result.data
+                    self.assertEqual(parts["humidity"]["facts"]["humidity_percent"], 52)
+                    self.assertEqual(parts["windows"]["reason"], "alignment")
+                    self.assertEqual(parts["windows"]["delivery"], "preserve")
+                    self.assertNotIn("facts", parts["windows"])
+                async with self.turn(self.first, "Why?", conversation_id=chat.conversation_id) as chat:
+                    for tool, args in ((home.TOPIC, {"topic": "previous"}), (home.DASHBOARD, {})):
+                        self.assertEqual((await self.call(tool, instance=chat.llm_api, **args)).data["reason"], "clarify")
+            writes.assert_not_awaited()
+
+    async def test_house_risk_in_a_compound_question_does_not_treat_the_other_topic_as_a_room(self):
+        publish_badges(self, study=51, kitchen=53, mean=53)
+        async with self.turn(self.first, "How damp is the house, and what’s the condensation risk?") as chat:
+            for topic in ("humidity", "condensation"):
+                result = await self.call(home.DASHBOARD, instance=chat.llm_api, topic=topic, scope="house")
+                self.assertEqual(result.data["reason"], topic)
+                self.assertIn("facts", result.data)
+        reader = self.runtime["assist_api"].publications
+        with patch.object(reader, "read", wraps=reader.read) as read:
+            for text in ("Is the library at risk of mould?",
+                         "How damp is the house, and is the library at risk of mould?"):
+                async with self.turn(self.first, text) as chat:
+                    result = await self.call(home.DASHBOARD, instance=chat.llm_api, topic="mould", scope="house")
+                    self.assertEqual(result.data["reason"], "clarify")
+                    self.assertNotIn("facts", result.data)
+            read.assert_not_called()
+
+    async def test_missing_first_or_last_does_not_select_the_other_compound_subject(self):
+        for order in (True, False):
+            async with self.turn(self.first, "How humid is it and would airing help?") as chat:
+                reads = [(home.DASHBOARD, "humidity"), (home.TOPIC, "windows")]
+                for tool, topic in reads if order else reversed(reads):
+                    await self.call(tool, instance=chat.llm_api, topic=topic)
+            async with self.turn(self.first, "Why?", conversation_id=chat.conversation_id) as chat:
+                response = await self.call(home.TOPIC, instance=chat.llm_api, topic="previous", purpose="detail")
+                self.assertEqual(response.data["reason"], "clarify")
+
+    async def test_early_room_clarification_keeps_the_compound_question_ambiguous(self):
+        publish_badges(self, study=51, kitchen=53, mean=53)
+        for order in (("humidity", "mould"), ("mould", "humidity")):
+            async with self.turn(self.first, "How damp is the house, and is the library at risk of mould?") as chat:
+                for topic in order:
+                    answer = await self.call(home.DASHBOARD, instance=chat.llm_api, topic=topic, scope="house")
+                    self.assertEqual(answer.data["reason"], "humidity" if topic == "humidity" else "clarify")
+            async with self.turn(self.first, "Please explain", conversation_id=chat.conversation_id) as chat:
+                follow = await self.call(home.DASHBOARD, instance=chat.llm_api, topic="previous", purpose="detail")
+                self.assertEqual(follow.data["reason"], "clarify")
+                self.assertNotIn("facts", follow.data)
+
+    async def test_held_overview_followup_explains_missing_assessment_without_naming_the_gate(self):
+        publish_badges(self, study=50, kitchen=50, coverage=0.1)
+        examples = []
+        for variant in ("presence_away", "presence_unavailable", "time_outside_window"):
+            self.automatic_hold(variant)
+            for structured in (False, True):
+                cid = None
+                answers = []
+                for text in ("How HI", "Please explain", "What needs to change?"):
+                    fields = {"topic": "previous" if cid else "overview"} if structured else {}
+                    async with self.turn(self.first, text, conversation_id=cid) as chat:
+                        cid = chat.conversation_id
+                        api = chat.llm_api
+                        tool = next(t for t in api.tools if t.name == home.CONTROL)
+                        data = (await self.call(home.CONTROL, instance=api, **fields)).data
+                        self.assertEqual(tool.recheck_overview(self.hass, api.llm_context, data), data)
+                        self.assertEqual(data["reason"], "automatic_hold")
+                        self.assertTrue(data["facts"]["incomplete"])
+                        self.assertEqual(data["delivery"], "preserve")
+                        self.assertNotIn(variant, str(data))
+                        answers.append(data["answer"])
+                self.assertIn(answers[0], answers[1])
+                self.assertIn("demand unknown", answers[1])
+                self.assertIn("hold needs to lift", answers[2])
+                examples.append(answers)
+        self.assertTrue(all(row == examples[0] for row in examples))
 
     async def test_held_overview_is_optional_and_authorised_each_time(self):
         sensors = publish_badges(self, study=50, kitchen=50, coverage=0.1)
@@ -1433,6 +1900,35 @@ class EnvironmentalAnswers(test.AssistFixture):
         self.hass.states.async_set(fan.entity_id, "on")
         self.registry.async_update_entity(fan.entity_id, name="Air purifier")
         self.assertEqual((await self.across(q))["facts"]["function"], "unknown")
+
+    async def test_structured_detail_keeps_exact_risk_and_rechecks_combined_priority(self):
+        publish_badges(self)
+        await grant_rooms(self)
+        for condition in ("mould", "condensation"):
+            for fields in ({}, {"topic": "room_risks"}):
+                async with self.turn(self.first, f"Which rooms have {condition} risk?") as chat:
+                    initial = await self.call(home.DASHBOARD, instance=chat.llm_api, **fields)
+                    self.assertEqual(initial.data["facts"]["conditions"], [condition])
+                async with self.turn(self.first, "Why?", conversation_id=chat.conversation_id) as chat:
+                    detail = await self.call(home.DASHBOARD, instance=chat.llm_api, topic="previous", purpose="detail")
+                    self.assertEqual(detail.data["facts"]["conditions"], [condition])
+        async with self.turn(self.first, "Which rooms have mould risk?") as chat:
+            await self.call(home.DASHBOARD, instance=chat.llm_api, topic="room_risks")
+        async with self.turn(self.first, "Which rooms have condensation risk?", conversation_id=chat.conversation_id) as chat:
+            changed = await self.call(home.DASHBOARD, instance=chat.llm_api, topic="previous")
+            self.assertEqual(changed.data["facts"]["conditions"], ["condensation"])
+        for fields in ({"topic": "previous"}, {"topic": "room_risks"}, {"topic": "room_risks", "scope": "previous"}):
+            self.room_response()
+            async with self.turn(self.first, "Which rooms need attention and what is HI doing about it?") as chat:
+                response = await self.call(home.DASHBOARD, instance=chat.llm_api)
+                self.assertIn("decision", response.data["facts"])
+            home.Household.decide(self, "co_emergency", "co_emergency", "clearance_unavailable", "critical",
+                                  [("why", "system", "control.test", "selected")])
+            async with self.turn(self.first, "Why?", conversation_id=chat.conversation_id) as chat:
+                current = await self.call(home.DASHBOARD, instance=chat.llm_api, purpose="detail", **fields)
+                self.assertIn("carbon monoxide emergency", current.data["answer"])
+                self.assertNotIn("Study", str(current.data))
+                self.assertEqual(current.data["delivery"], "preserve")
 
     async def test_combined_reads_ask_only_for_the_requested_condition(self):
         sensors = publish_badges(self, kitchen=95)

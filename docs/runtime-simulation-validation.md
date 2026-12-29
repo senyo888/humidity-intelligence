@@ -58,20 +58,23 @@ python3 "tests 2/test_reason_presentation.py"
 node "tests 2/test_reason_card_renderer.mjs"
 ```
 
-Expected local pass output:
-
-```text
-28 air-control mode simulation checks passed.
-42 humidifier reconciliation checks passed.
-14 reason-presentation contract checks passed.
-13 reason-card renderer checks passed.
-```
+Each command should exit successfully with no failed checks.
 
 Where full test dependencies are available, this file can also be run through
 pytest:
 
 ```bash
 python3 -m pytest -q "tests 2/test_air_control_mode_simulation.py"
+```
+
+Run the output recovery tests separately from the native Home Assistant
+fixtures. The first command covers retry timing, shared AQ windows, gates
+and humidifier evidence. The second uses an isolated instance and synthetic
+providers to exercise CO recovery, feedback loops and read-only observation.
+
+```bash
+python3 -m pytest -q "tests 2/test_ventilation_recovery.py" "tests 2/test_humidifier_reconciliation.py" "tests 2/test_diagnostics.py"
+python3 -m pytest -q "tests 2/test_ha202611_native.py" "tests 2/test_adaptive_ha_native.py"
 ```
 
 ## Calculated temperature trends

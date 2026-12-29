@@ -203,7 +203,8 @@ class HouseholdFixture(fixtures.NativeFixture):
         return self.auth.async_create_access_token(refresh)
 
     def publish_house(self, inside, outside, age=1, gate=None, opened=False, paused=False,
-                      *, representative=True, temperature_target=True):
+                      *, representative=True, temperature_target=True, ages=None, locations=None, report_clock=None,
+                      unmapped_group=None):
         # Fixture setup only. No state writes occur in the adapter.
         paused = paused or gate == "user_paused"
         if paused != self.entry.data.get(AIRING_ADVICE_PAUSED, False):
@@ -254,19 +255,22 @@ class HouseholdFixture(fixtures.NativeFixture):
                 key,
                 channels={"temperature": {key + "t"}, "humidity": {key + "h"}},
                 name="Private",
+                combined=key == unmapped_group,
+                mapping_issue=key == unmapped_group,
             )
 
         def sample(k):
             temp = k.endswith("t")
             if vals[k] is None:
                 return None
+            elapsed = (ages or {}).get(k, age if k == "ot" else 1)
             return NS(
                 state=str(vals[k]),
                 attributes=dict(
                     unit_of_measurement="°C" if temp else "%",
                     device_class="temperature" if temp else "humidity",
-                    sampled_at=now - (age if k == "ot" else 1),
-                    sample_exposure=k[0],
+                    sampled_at=now - elapsed if elapsed is not None else None,
+                    sample_exposure=(locations or {}).get(k, k[0]),
                 ),
             )
 
@@ -284,6 +288,7 @@ class HouseholdFixture(fixtures.NativeFixture):
             profile=NS(low=40, high=55, label="Private"),
             temperature_band=[19, 24] if temperature_target else None,
             gate=gate,
+            report_clock=report_clock,
             response_samples=samples,
             room_openings={"0": contacts},
         )
@@ -737,6 +742,55 @@ class Household(HouseholdFixture):
         self.score([43, 49], age=9999)
         assert (await self.both(MOVEMENT))["reason"] == "expired"
 
+    async def test_humidity_speed_loss_leaves_household_and_mcp_humidifier_evidence_intact(self):
+        module = import_module(fixtures.PACKAGE + ".automations.engine")
+        rh, fan = "sensor.example_rh", "fan.example"
+        self.hass.states.async_set(rh, "71", {"unit_of_measurement": "%"})
+        self.hass.states.async_set(fan, "on", {"percentage": 100})
+        cfg = dict(
+            target_profile="winter", telemetry=[dict(sensor_type="humidity", entity_id=rh,
+                                                    room="Example", level="level2")],
+            zones={"zone2": dict(enabled=True, level="level2", rooms=["Example"], outputs=[fan],
+                                 triggers=["humidity_high"], thresholds={"humidity_high": 2},
+                                 output_level=66, boost_output_level=100)},
+        )
+        engine = module.HIAutomationEngine(self.hass, NS(entry_id=self.entry.entry_id, data=cfg, options={}))
+        self.addAsyncCleanup(engine.async_stop)
+        # Use the fixture's real registered humidifier and reader permissions.
+        # Seed only the outstanding ventilation selection, without reconciling it.
+        self.decide("alert", "alert", "humidity_danger", "critical", [
+            ("why", "ventilation", "alert.measurement_at_or_above_threshold", "observed"),
+            ("action", "ventilation", "alert.output_level_selected", "selected"),
+        ])
+        details = engine._inferred_alert_details([])
+        engine._track_humidity_response((engine._select_alert_detail(details),))
+        cycle = self.runtime["completed_control"]
+        stamps = cycle["started"], cycle["finished"], cycle["expires"]
+        lanes = cycle["lanes"]
+        before = await self.both(HUMIDIFY)
+        mcp = (await self.call(HUMIDIFY)).data
+        self.assertEqual(before["status"], "answered")
+        self.assertIn("lanes", mcp)
+        calls = []
+
+        def capture(call):
+            calls.append((call.service, call.data["entity_id"], call.data.get("percentage")))
+
+        for service in ("turn_on", "set_percentage", "set_preset_mode"):
+            self.hass.services.async_register("fan", service, fixtures.core.callback(capture))
+        old = self.hass.states.get(fan)
+        self.hass.states.async_set(fan, "on", {"percentage": 66})
+        with patch.object(module, "_HUMIDITY_DROP_DELAY", 0):
+            await engine._handle_ventilation_change(fan, old, self.hass.states.get(fan))
+            await asyncio.wait_for(engine._humidity_recheck_task, 2)
+        await self.hass.async_block_till_done()
+        self.assertEqual(calls, [("set_percentage", fan, 100)])
+        self.assertIs(self.runtime["completed_control"], cycle)
+        self.assertIs(cycle["lanes"], lanes)
+        self.assertEqual((cycle["started"], cycle["finished"], cycle["expires"]), stamps)
+        self.assertEqual(await self.both(HUMIDIFY), before)
+        self.assertEqual((await self.call(HUMIDIFY)).data, mcp)
+
     async def test_household_humidifier_shared_output(self):
         initial = await self.both(HUMIDIFY)
         assert initial["facts"]["demand"] == "mixed"
@@ -856,6 +910,25 @@ class Household(HouseholdFixture):
         assert guide["evidence"]["lanes"]["level2"]["demand"] == "not_established"
         # The direct tool and the dashboard use the same demand evidence.
         assert (await self.call(HUMIDIFY)).data["lanes"]["level2"]["demand"] == "not_established"
+
+    async def test_household_co_reading_uncertainty_does_not_describe_the_response(self):
+        for evidence in ("observed", "not_confirmed"):
+            for code, state in (("co.output_level_selected", "selected"),
+                                ("co.output_isolated", "blocked"), ("co.output_unmapped", "unmapped")):
+                self.decide("co_emergency", "co_emergency", "threshold_active", "critical", [
+                    ("why", "safety", "co.reading_above_threshold", evidence),
+                    ("action", "safety", code, state),
+                ])
+                result = await self.both(CONTROL)
+                text = result["answer"]
+                self.assertIn("Follow the CO alert", text)
+                self.assertIn("not a current alarm check", text)
+                self.assertEqual("restored or assumed" in text, evidence == "not_confirmed")
+                self.assertEqual("recorded threshold was reached" in text, evidence == "observed")
+                self.assertNotIn("safety response was unconfirmed", text)
+                self.assertEqual(result["facts"]["emergency_response_selected"], state == "selected")
+                self.assertEqual("safety response was blocked" in text, state == "blocked")
+                self.assertEqual("could not match" in text, state == "unmapped")
 
     async def test_household_clearance_vs_selected(self):
         self.decide(
@@ -1054,7 +1127,7 @@ class Household(HouseholdFixture):
                 expected = self.ask(route, topic)
                 assert expected.reason != "insufficient"
                 for text in ("Bella, " + phrase, phrase[:-1] + " right now?"):
-                    for revision in (68, 69, 70, 71, 72, 73, 74):
+                    for revision in (68, 69, 70, 71, 72, 73, 74, 75, 76):
                         assert self.host.ask(route, question=text, layout="v2_tablet", revision=revision) == expected
             assert self.host.ask(route, question="Why is the fan on now?") == self.ask(route, CONTROL)
             assert (

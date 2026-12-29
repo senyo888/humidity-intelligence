@@ -26,7 +26,11 @@ The profile cases submit both native sections, including their prefilled values.
 They verify legacy humidity keys, fixed seasons, dormant custom limits and
 independent temperature edits. A rejected edit leaves both groups unstaged.
 First-run coverage checks empty, Mobile and Tablet layout selections and the
-status shown when Home Assistant cannot inspect optional dashboard resources.
+status shown when HI cannot inspect optional dashboard resources.
+The native setup and Options test also starts with legacy resources in the
+dashboard and no separate resource store. Opening either form must leave
+both stores untouched. After Core loads the resources, the next check must
+recognise the declared card without triggering another load or save.
 
 Navigation checks use Home Assistant’s flow managers to follow the no-air-quality
 route back from Alerts to Sensors, add a sensor and finish with a single entry.

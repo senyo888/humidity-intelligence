@@ -157,6 +157,9 @@ class SourceGap:
     channel: str = ""
     # A per-reading duration is local display evidence. Shared fault grouping uses the cause.
     timing_note: str = field(default="", compare=False)
+    # A fixed code survives projection. Never parse the display text for an explanation.
+    alignment: str | None = field(default=None, compare=False)
+    missing: str | None = field(default=None, compare=False)
 
 
 @dataclass
@@ -229,7 +232,7 @@ def read_pair(sources, lookup, now, deadlines, missing, report_clock=None, *, ba
         if not finite(reading.value) or not 0 <= reading.value <= upper:
             gaps.append(SourceGap("value is outside the model range", "invalid", kind))
         if not reading.exposure:
-            gaps.append(SourceGap("exposure is unknown", "metadata", kind))
+            gaps.append(SourceGap("exposure is unknown", "metadata", kind, missing="location"))
         stamp = reading.sample_s
         if not finite(stamp):
             reason = "physical sample time is unknown"
@@ -237,10 +240,10 @@ def read_pair(sources, lookup, now, deadlines, missing, report_clock=None, *, ba
                 reason = report_clock.waiting_reason(entity_id)
             elif basis == "value_change":
                 reason = "waiting for a numeric value change in Home Assistant"
-            gaps.append(SourceGap(reason, "metadata", kind))
+            gaps.append(SourceGap(reason, "metadata", kind, missing="time"))
         elif stamp > now:
             label = TIMING_LABEL[basis]
-            gaps.append(SourceGap(f"{label} is in the future", "alignment", kind))
+            gaps.append(SourceGap(f"{label} is in the future", "alignment", kind, alignment="future"))
         elif now - reading.oldest_stamp > MAX_AGE:
             label = TIMING_LABEL[basis]
             event = {"physical_sample": "was sampled", "value_change": "last changed",
@@ -256,13 +259,15 @@ def read_pair(sources, lookup, now, deadlines, missing, report_clock=None, *, ba
     if pair:
         t, h = readings
         if t.exposure and h.exposure and t.exposure != h.exposure:
-            gaps.append(SourceGap("channels do not share a documented exposure", "alignment"))
+            gaps.append(SourceGap("channels do not share a documented exposure", "alignment", alignment="exposure"))
         if all(finite(c.sample_s) for c in readings):
             if abs(t.sample_s - h.sample_s) > MAX_SPREAD:
                 label = TIMING_LABEL[basis]
-                gaps.append(SourceGap(f"channel {label} times span more than {MAX_SPREAD // 60} minutes", "alignment"))
+                gaps.append(SourceGap(f"channel {label} times span more than {MAX_SPREAD // 60} minutes",
+                                      "alignment", alignment="timing"))
             elif basis == "ha_report" and abs(t.bridge_s - h.bridge_s) > MAX_SPREAD:
-                gaps.append(SourceGap(f"bridge report times span more than {MAX_SPREAD // 60} minutes", "alignment"))
+                gaps.append(SourceGap(f"bridge report times span more than {MAX_SPREAD // 60} minutes",
+                                      "alignment", alignment="bridge"))
     return pair, gaps, list(observed.values())
 
 
@@ -534,6 +539,21 @@ def gap_measurement(gaps):
     cause = gaps[0].cause
     roles = tuple(dict.fromkeys(gap.channel for gap in gaps if gap.cause == cause and gap.channel))
     return " and ".join(roles) or "temperature and humidity"
+
+
+def comparison_gap(gaps, side, basis):
+    """Describe the first failed check without exporting prose or attributing a spread to one input."""
+    first = gaps[0]
+    issue = first.alignment or first.missing
+    code = {"cause": first.cause, "side": side, "timing_basis": basis}
+    if issue:
+        code["issue"] = issue
+    if first.channel:
+        roles = {g.channel for g in gaps if g.cause == first.cause and (g.alignment or g.missing) == issue}
+        code["channel"] = "both" if roles.issuperset(ROLES) else first.channel
+    elif side != "comparison" and first.alignment in ("timing", "bridge", "exposure"):
+        code["channel"] = "both"
+    return code
 
 
 def room_gap_note(location, gaps):
@@ -825,11 +845,12 @@ def evaluate(
                 timing_text = {key: text.replace("the four readings", "the readings").replace(" four ", " ")
                                for key, text in timing_text.items()}
             if timing in ("misaligned", "delayed"):
-                room_gaps.append(SourceGap(timing_text[timing].rstrip("."), "alignment"))
+                room_gaps.append(SourceGap(timing_text[timing].rstrip("."), "alignment",
+                                           alignment="bridge" if timing == "delayed" else "timing"))
         if not (room_gaps or out_gaps):
             direction, detail = compare(pair, outdoor)
             if direction is None:
-                room_gaps.append(SourceGap(detail.rstrip("."), "alignment"))
+                room_gaps.append(SourceGap(detail.rstrip("."), "alignment", alignment="timing"))
         if timing_basis == "mixed" and out_gaps:
             grouped_rooms.setdefault(("Outdoor", tuple(out_gaps)), []).append(room.label)
         if room_gaps:
@@ -940,8 +961,9 @@ def evaluate(
         if temperature_caution and not temperature_hold and (not room_gate or helps_alert):
             airing_note += ". " + temperature_caution
             airing += " " + temperature_caution
-        options, option_summary, outcomes = room_options(qualified_indoor, rh_band, temperature_band,
-                                                         airing, TEXT[room_gate] if room_gate else None)
+        options, option_summary, outcomes, effect = room_options(
+            qualified_indoor, rh_band, temperature_band, airing, TEXT[room_gate] if room_gate else None
+        )
         thermal_outcome = None
         if (held_side == "cold" and need == "high"
                 and abs(pair.temperature.exact_celsius - Fraction(str(temperature_band[0]))) <= Fraction("0.4")):
@@ -962,8 +984,22 @@ def evaluate(
             room_reason += " " + scope_note
             house_estimates[-1] += " " + scope_note
         clock_notes = timing_details(basis, now, display_names[key], (pair, room_gaps), (outdoor, out_gaps)) if gaps else []
+        gap = None
+        if gaps and not gate:
+            if out_gaps:
+                gap = comparison_gap(out_gaps, "outdoor", basis)
+            elif not indoor_gaps:
+                gap = comparison_gap(room_gaps, "comparison", basis)
+            elif not room.combined:
+                # Failed members of a combined room can have different clocks.
+                gap = comparison_gap(indoor_gaps, "indoor", basis)
         results.append({
             "timing_basis": basis, "outdoor_qualified": not out_gaps,
+            # A different clock may leave the house station unavailable. Bind
+            # the temperature used for precautions to this qualified comparison.
+            **({"comparison_outdoor_temperature": outdoor.temperature.value}
+               if timing_basis == "mixed" and direction else {}),
+            **({"reading_gap": gap} if gap else {}),
             **({"change_timing" if basis == "value_change" else "report_timing": timing} if timing else {}),
             "key": key, "room": room.label, "direction": direction, "indoor": readings,
             "display_name": display_names[key],
@@ -973,6 +1009,9 @@ def evaluate(
             **({"humidity_position": need} if direction else {}),
             **({"temperature_hold": held_side} if held_side else {}),
             **({"thermal_outcome": thermal_outcome} if thermal_outcome in ("fit", "closer") else {}),
+            **({"temperature_effect": effect} if effect and not gate else {}),
+            **({"partial_indoor": True} if effect and not gate and reading.members
+               and len(reading.members) < len(room.members) else {}),
             **({"temperature_target_needed": True} if temperature_hold and not temperature_band else {}),
             **({"timing_details": clock_notes} if clock_notes else {}),
             "status": "priority" if room_gate in ("alert", "user_paused") else room_gate or status, "cause": room_gate or cause,
@@ -1002,6 +1041,8 @@ def evaluate(
             face_detail = "Rooms could get damper"
     reason = TEXT[status]
     cause = gate
+    alignment = None
+    primary_gap = None
     source = "Ventilation guidance · Indoor and outdoor moisture"
     outdoor, station_gaps, _ = stations[station_basis]
     out_gaps = [] if timing_basis == "mixed" else station_gaps
@@ -1017,6 +1058,14 @@ def evaluate(
             summaries.append(gap_detail(location, problems))
         if first:
             cause = first[0].cause
+            if out_gaps:
+                primary_gap = comparison_gap(out_gaps, "outdoor", station_basis)
+            else:
+                # Grouping follows evaluation order, including per-room outdoor clocks.
+                failed = next(row for row in results if row["status"] == "incomplete")
+                primary_gap = failed.get("reading_gap")
+            if cause == "alignment":
+                alignment = first[0].alignment
             location = side
             caption, source = gap_heading(location, first)
             face_headline = GAP_HEADLINES[cause]
@@ -1120,6 +1169,8 @@ def evaluate(
         "alert_airing": alert_airing,
         # Saved schema-1 cards recognise priority as a veto on room options.
         "status": "priority" if status in ("alert", "user_paused") else status, "cause": cause,
+        **({"alignment_issue": alignment} if alignment else {}),
+        **({"reading_gap": primary_gap} if primary_gap else {}),
         # Keep this independent of the first reading gap. Both can apply after startup.
         **({"outdoor_coverage_unconfirmed": True} if status == "incomplete" and not representative else {}),
         "caption": caption, "source": source, "reason": reason, "house_note": house_note,

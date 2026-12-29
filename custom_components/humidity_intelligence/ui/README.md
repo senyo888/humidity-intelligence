@@ -1,6 +1,18 @@
 # Humidity Intelligence V2 UI
 
-The unpublished v2.3.0 build advances Mobile and Tablet to **revision 74**
+The unpublished v2.3.1-rc.1 candidate keeps Mobile and Tablet at
+**revision 76**. Existing revision 76 cards remain compatible. Stamp
+schema 1, generator contract 1 and the standalone card are unchanged.
+Refresh the mappings and replace complete layouts through revision 75.
+See [upgrade and rollback](../../../docs/releases/v2.3.1-rc.1.md).
+
+The unpublished v2.3.1-beta.1 candidate advanced Mobile and Tablet to
+**revision 76**. Native Outputs identifies saved and assumed states.
+Run `humidity_intelligence.refresh_ui` before exporting and replace complete
+layouts through revision 75. Stamp schema 1, generator contract 1 and the
+standalone card are unchanged. See [upgrade and rollback](../../../docs/releases/v2.3.1-beta.1.md).
+
+Stable v2.3.0 advanced Mobile and Tablet to **revision 74**
 with stamp schema 1 and generator contract 1. Run `humidity_intelligence.refresh_ui`
 before exporting. Replace older layouts, including RC.2 revision 71 and
 the unpublished revisions 72 and 73. Replace any saved card that references a renamed

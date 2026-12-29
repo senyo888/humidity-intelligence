@@ -1,5 +1,21 @@
-"""Private identity of the output that produced a humidifier observation."""
+"""Current Home Assistant output evidence and private humidifier identity."""
 from __future__ import annotations
+
+
+def observation_basis(state) -> str:
+    """Separate a reported output state from optimistic or saved values."""
+    attrs = getattr(state, "attributes", {}) or {}
+    if attrs.get("restored"):
+        return "restored"
+    if attrs.get("assumed_state"):
+        return "assumed"
+    return "reported" if getattr(state, "state", None) in ("on", "off") else "unknown"
+
+
+def published_basis(row: dict) -> str:
+    """Keep both diagnostics exports bounded even for older runtime records."""
+    basis = row.get("observation_basis")
+    return basis if basis in ("reported", "assumed", "restored") else "unknown"
 
 
 class _RegistryRow:
