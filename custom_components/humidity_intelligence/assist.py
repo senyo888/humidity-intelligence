@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import logging
@@ -24,6 +25,8 @@ from .const import ASSIST_ROOMS, CONF_ASSIST_AGENTS, DOMAIN
 from .helpers.assist_agents import binding
 from .helpers.conversation import (
     PANEL_FOCUS,
+    ROOM_MENTION,
+    normalise,
     WindowFocus,
     airing_list,
     choice_reply,
@@ -39,6 +42,7 @@ from .helpers.conversation import (
     window_focus,
 )
 from .helpers import evidence_request as evidence
+from .helpers.equipment import fan_report
 from .helpers.dashboard_help import BadgeQuery, conversation_choice, logo_follow_up, output_follow_up, unresolved_risk
 from .helpers.dashboard_topics import (
     CONTROL,
@@ -69,6 +73,7 @@ from .household_publications import Publications
 _LOGGER = logging.getLogger(__name__)
 API_ID = f"{DOMAIN}_assist"
 _PROMPT = (
+    "For individual fan power, speed or comparison with HI targets use dashboard topic fan_reports. "
     "For current HI facts choose topic from the question and conversation, including topic changes. "
     "A general update or advice from HI means topic overview on the control tool. Use alerts for HI alerts. "
     "It covers the last decision and any included house conditions only. Skip greetings. "
@@ -139,9 +144,107 @@ def _live_reason(text):
     return decision and evidence.reason_request({}, decision, None)
 
 
+async def _wait_for_fans():
+    await asyncio.sleep(1)
+
+
+_FAN_WORDS = frozenset("""
+    a air all and any are as asked at auto can check compare compared comparing confirm current currently
+    did differ different discrepancies do does each every fan fans for from give has have hi i in individual
+    individually is it its just latest level levels list mapped match matches matching me mismatch mismatches
+    mode modes my of off on or our percentage percentages per please power preset presets purifier
+    purifiers readings reading recheck report reported reporting reports request requested requests right running
+    s selected show speed speeds status target targets tell that the their them these they this those to
+    ones one not no t don doesn aren vs was were what which with you again still now about how against by
+    setpoint setpoints versus fast operating showing actual want wants desired switched powered
+""".split())
+_FAN_LOCATION = re.compile(r"\b(?:upstairs|downstairs|(?:ground|first|second) floor)\b")
+_FAN_CLAUSES = re.compile(r"[?!.;,]|\b(?:and|also|then|plus)\b", re.I)
+
+
+@dataclass(frozen=True)
+class _FanCheck:
+    name: str | None
+    singular: bool = False
+    first: dict[tuple[str, float, str], tuple[float, float | None]] | None = None
+    detail: bool = False
+    route: BadgeQuery | None = None
+
+
+def _fan_request(text, previous=False, selected=None):
+    """Parse the user's focus, never a model-supplied entity name or target."""
+    if not isinstance(text, str) or len(text) > 240:
+        return None
+    words = normalise(text).replace("humidity intelligence", "hi")
+    if not previous and not {"fan", "fans", "purifier", "purifiers"}.intersection(words.split()):
+        return None
+    words = re.sub(r"\b(?:don t|do not) change anything\b", "", words)
+    words = re.sub(r"\b(?:hey )?bella\b", "", words).strip()
+    # A read cannot certify a power command in another clause.
+    if re.search(r"\bpower\b.*\b(?:on|off)\b", words):
+        return None
+    # Only a question ending in "set to" can describe a setting here.
+    # Never erase an imperative in a second clause.
+    if re.search(r"\b(?:is|are) (?:each|they|it|the fans?) set to[? ]*$", text, re.I):
+        words = words.removesuffix(" set to") + " setpoint"
+    words = re.sub(r"\bfan outputs?\b", "fans", words)
+    if previous and words in {"explain", "please explain", "explain that", "why", "why is that"}:
+        return _FanCheck(selected, detail=True)
+    # A complete general update in another clause needs its own verified answer.
+    # A device name is only a selector. The publication reader grants disclosure.
+    for part in _FAN_CLAUSES.split(text):
+        if part.strip() and (conversation_choice(part) == "check_in" or _live_reason(part)):
+            return None
+    nouns = set(words.split())
+    fan = bool(nouns & {"fan", "fans", "purifier", "purifiers"})
+    # In “list fan targets”, fan qualifies the whole list. Retain a
+    # named or explicitly singular subject even when its data is plural.
+    group = nouns & {"all", "every", "fans", "purifiers", "which", "each", "ones"}
+    if not nouns & {"one", "it", "its", "this", "that"}:
+        group |= nouns & {"speeds", "percentages", "targets", "mismatches", "presets", "modes", "levels"}
+    if not fan and (not previous or "hi" in nouns and not nouns & {"target", "requested", "request", "match"}):
+        return None
+    names = list(ROOM_MENTION.finditer(words))
+    names += [place for place in _FAN_LOCATION.finditer(words)
+              if not any(m.start() <= place.start() < m.end() for m in names)]
+    if len(names) > 1:
+        return None
+    if names:
+        match = names[0]
+        name = (_FAN_LOCATION.fullmatch(match[0]) and match[0].title()) or spoken_room(match[0])
+        if not name:
+            return None
+        words = words[:match.start()] + " " + words[match.end():]
+    else:
+        name = None if group else selected
+    if not set(words.split()) <= _FAN_WORDS:
+        return None
+    direct = nouns & {"fast", "speed", "speeds", "percentage", "percentages", "preset", "presets", "auto",
+                      "match", "matches", "matching", "requested", "target", "targets", "compare",
+                      "mismatch", "mismatches", "differ", "level", "levels", "each", "which", "list"}
+    singular = not name and not group and bool(nouns & {"fan", "purifier", "it", "one"})
+    power = bool(nouns & {"on", "off", "powered"}) and bool(nouns & {"are", "is", "they", "it", "check"})
+    if fan and (direct or power or name and nouns & {"running", "status", "about", "check"}):
+        return _FanCheck(name, singular)
+    if previous and (direct or power or names or nouns & {"recheck", "again", "still", "now", "running"}):
+        return _FanCheck(name, singular)
+    return None
+
+
+def requires_fan_report(text: str, *, previous: bool = False) -> bool:
+    """Also guard a skipped read in a compound request, without certifying the whole turn."""
+    if not isinstance(text, str) or len(text) > 240:
+        return False
+    return bool(_fan_request(text, previous) or any(
+        _fan_request(part, previous) for part in _FAN_CLAUSES.split(text)
+    ))
+
+
 def requires_overview(text: str, *, previous: bool = False) -> bool:
     """Flag missing overview or current Reason reads. Never authorise an answer."""
     if not isinstance(text, str) or not text.strip():
+        return False
+    if _fan_request(text):
         return False
     # A conjunction can join sources of one update or separate two requests.
     # Preserve the former before considering the individual clauses.
@@ -164,6 +267,7 @@ def requires_overview(text: str, *, previous: bool = False) -> bool:
 
 class _Assist(llm.API):
     requires_overview = staticmethod(requires_overview)
+    requires_fan_report = staticmethod(requires_fan_report)
 
     def __init__(self, hass, entry):
         super().__init__(hass=hass, id=API_ID, name="HI signed-in answers")
@@ -300,6 +404,7 @@ class _Subject:
     attempted: str | None = None
     attempt_turn: tuple[str, int] | None = None
     pending_update: bool = False
+    fan_turn: tuple[str, int] | None = None
 
     def previous(self, chat):
         """Only the last unambiguous user turn can provide a routing reference."""
@@ -357,6 +462,11 @@ class _Subject:
         self.conversation, self.start = chat.conversation_id, chat.turn_start
         self.topic, self.selector = topic, selector
         self.until = monotonic() + 120
+
+    def discard_fan(self, check):
+        """A failed check may only retire its own route, never a newer answer."""
+        if isinstance(check, _FanCheck) and check.route is not None and self.topic is check.route:
+            self.topic = self.selector = None
 
     def ask_room(self, chat, risk):
         self.record(chat, None)
@@ -727,6 +837,21 @@ class _Answer(llm.Tool):
                 and (args.get("topic") == "previous" or follow_up(message.content) in {"detail", "conditions", "there"})):
             subject.record(chat, None)
             return Reply("unavailable", "clarify", "Which part of the last answer should I check again?")
+        prior_fan = (not subject.multiple and subject.preceding(chat)
+                     and isinstance(subject.topic, BadgeQuery)
+                     and subject.topic.device_question == "fan_reports")
+        check = _fan_request(message.content, prior_fan, subject.selector if prior_fan else None)
+        if check and self.name in {CONTROL, DASHBOARD, MONITORING}:
+            if (args.get("topic") not in {None, "control", "outputs", "fan_reports", "equipment", "previous"}
+                    or args.get("scope") == "room" and not check.name):
+                return _CLARIFY
+            query = BadgeQuery("equipment", device_question="fan_reports")
+            subject.attempting(chat, query, False)
+            answer, differences = fan_report(self.publications, caller[0], check)
+            matched = answer.reason == "fan_comparison"
+            subject.record(chat, query if matched else None, check.name if matched else None)
+            self._control_check = replace(check, first=differences, route=query)
+            return answer
         if self.name in {CONTROL, DASHBOARD} and (decision := evidence.reason_subject(words)):
             if not evidence.reason_request(args, decision, previous):
                 return _CLARIFY
@@ -1340,7 +1465,7 @@ class _Answer(llm.Tool):
         return result
 
     def recheck_overview(self, hass, llm_context, original_result):
-        """Refresh a buffered overview or Reason answer before first output. Never re-route."""
+        """Refresh a buffered overview, Reason or fan answer before first output. Never re-route."""
         try:
             checked = self._caller(llm_context) if hass is self.api.hass else None
             if checked:
@@ -1355,10 +1480,22 @@ class _Answer(llm.Tool):
                         break
                     if check is None:
                         return None
+                    if isinstance(check, _FanCheck):
+                        reply, _ = fan_report(self.publications, caller[0], check)
+                        if reply.reason != "fan_comparison":
+                            self.subject.discard_fan(check)
+                        verified = evidence.response(reply)
+                        if reply.status == "answered" and not self.subject.multiple:
+                            verified["fan_report_only"] = True
+                        return verified
                     fresh, _ = self.publications.read(caller[0], CONTROL, detail=check.detail, check_in=check.overview)
                     return evidence.response(check.render(fresh))
         except Exception:  # noqa: BLE001 - do not release an old draft on a failed check
             _LOGGER.debug("HI Assist could not verify a buffered control answer")
+        for issued in self._issued:
+            if original_result is not None and issued[0]() is original_result:
+                self.subject.discard_fan(issued[-1])
+                break
         return evidence.response(DENIED)
 
     async def async_call(self, hass, tool_input, llm_context):
@@ -1373,21 +1510,39 @@ class _Answer(llm.Tool):
                 checked = self._caller(llm_context)
                 if checked:
                     caller, chat = checked
-                    # The original projection is synchronous. Keep no answer or
-                    # conversation text, and never serialise a delivery capability.
+                    # Never serialise a delivery capability or keep the answer text.
                     self._control_check = None
                     reply = self._reply(caller, chat, self.parameters(tool_input.tool_args))
+                    check = self._control_check
+                    start = chat.turn_start
+                    message = chat.content[start]
+                    turn = (chat.conversation_id, start)
+                    if isinstance(check, _FanCheck) and check.first and self.subject.fan_turn != turn:
+                        # Give a provider a short chance to report naturally. Never poll
+                        # equipment, run a service, or repeat the wait on a second call.
+                        self.subject.fan_turn = turn
+                        reply = DENIED
+                        try:
+                            await _wait_for_fans()
+                            current = self._caller(llm_context)
+                            if (not current or current[1] is not chat or chat.turn_start != start
+                                    or chat.content[start] is not message):
+                                return llm.ToolResult(data=evidence.response(DENIED))
+                            reply, _ = fan_report(self.publications, current[0][0], check)
+                        finally:
+                            if reply.reason != "fan_comparison":
+                                self.subject.discard_fan(check)
                     data = _IssuedData(evidence.response(reply))
                     if reply.status != "denied":
                         self._issued.append((
                             ref(data), ref(chat_session.current_session.get()), ref(chat), ref(chat.llm_api),
                             ref(chat.content[chat.turn_start]), chat.turn_start,
-                            hashlib.sha256(json.dumps(data, sort_keys=True).encode()).digest(), self._control_check,
+                            hashlib.sha256(json.dumps(data, sort_keys=True).encode()).digest(), check,
                         ))
                     return llm.ToolResult(data=data)
         except Exception:  # noqa: BLE001 - never relay exception details to the model
             _LOGGER.debug("HI Assist withheld a response after a validation failure")
-        return llm.ToolResult(data=evidence.response(reply))
+        return llm.ToolResult(data=evidence.response(DENIED))
 
 
 def _grounded_panel_draft(draft, facts, required):

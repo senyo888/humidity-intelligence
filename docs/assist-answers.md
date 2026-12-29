@@ -110,6 +110,32 @@ The count needs access to every mapped fan in that group and a usable recent
 report from each one. A switch alone cannot identify a fan. A fan output
 can represent equipment such as a purifier. An on state cannot prove airflow.
 
+In signed-in Assist, ask “Which fans are on, at what speeds, and do they
+match HI’s targets?” Follow up with a specific fan or “Check again”.
+The dashboard tool uses `fan_reports`. All fans enabled in zone or air
+quality mappings must be readable and explicitly exposed to Assist.
+Check sharing before using this with a model provider.
+HI can name a fan from its Home Assistant
+label when it identifies a unique approved room, part of an approved
+combined area or a supported floor. A combined selection needs a current
+matching guidance roster and verified member mappings. Its full name
+can select a single fan. One member’s name cannot identify another member’s
+fan. Other outputs get numbers for this list only.
+A name identifies the fan. It cannot establish which area the fan ventilates.
+The personal MCP count and shared decision answers stay unchanged.
+
+HI compares each fan’s report with its own target from the last completed
+decision. A fan can report Auto even when HI selected a percentage. Auto
+lets the fan choose its speed and gives no fixed percentage. A missing
+target, preset or speed can leave the match unknown. HI ignores restored,
+assumed and stale reports.
+
+If a report differs, HI waits one second at most once per turn and checks
+again. A repeated difference needs a newer report for the same target and
+decision. When a report includes a sample time, that time must also advance.
+HI reads existing Home Assistant data without refreshing or operating the
+device. A match cannot prove which command ran or establish physical speed.
+
 Ask “Does HI own fan control?” for HI’s latest decision and its limits.
 Other controls can operate the same equipment. Neither a fan reading nor
 the decision establishes exclusive control. A CO emergency takes priority.
@@ -599,7 +625,7 @@ the final text and spoken answer with the current tool result.
 ### Rechecking a buffered overview
 
 A signed-in client that buffers the whole reply can check an overview
-or a current Reason answer just before displaying or speaking it. Call the original issuing tool's
+or a current Reason or individual fan answer just before displaying or speaking it. Call the original issuing tool's
 synchronous `recheck_overview(hass, llm_context, result.data)` inside the
 same active turn, with the original API context and the exact result object.
 Use the underlying HI tool if Home Assistant has wrapped its name.
@@ -608,7 +634,7 @@ an altered result or a result outside that limit receives a denial.
 The check reads current authorised evidence without a new model call or
 a change of conversation topic. It adds no tool, service or grant.
 
-- For an overview, a current Reason field or a follow-up about either,
+- For an overview, current Reason field, individual fan comparison or their follow-ups,
   use the returned `answer` in full, including any new
   priority, limitation or caution. Discard the earlier draft. A denial
   or unavailable result must also replace any earlier claim.
@@ -616,6 +642,12 @@ a change of conversation topic. It adds no tool, service or grant.
   not fetch the extra house readings an overview can include. A definition
   of the field stays with dashboard help. For other identified results,
   the hook returns `None` and their usual delivery rules still apply.
+- For fan comparisons, call `requires_fan_report(text, previous=False)` on
+  the same API to guard a skipped read. Set `previous=True` only after a
+  checked fan comparison in the same conversation. If the client cannot
+  verify a requested read, withhold the draft. Only the delivery recheck
+  can mark a single authorised fan request with `fan_report_only`. This
+  does not confirm a separate request or action.
 - For a skipped call, the registered `humidity_intelligence_assist` API
   exposes `requires_overview(text, previous=False)`. It can flag a
   missing overview or live Reason read even within a mixed question. Set `previous=True`

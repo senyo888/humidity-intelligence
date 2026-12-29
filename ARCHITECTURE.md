@@ -876,6 +876,18 @@ All source permissions, identities and freshness checks must pass. A trusted
 shared route exposes only the existing decision. No inference of physical
 operation or exclusive control follows from either source.
 
+Signed-in Assist can additionally compare individual reports against the
+private, identity-bound targets in one completed cycle. HI records resolved
+fan selections and explicit Auto releases independently of dispatch, retries
+and confirmation. A skipped output has no inferred target. All fans enabled
+in zone or air quality mappings require read permission and explicit Assist
+exposure. A denied comparison clears its follow-up context. Only constrained
+labels can be spoken, with room names subject to Assist sharing. A mismatch
+can trigger one delayed read per turn. This does not run evaluation or call
+an equipment service. The issuing tool rechecks access, evidence and
+priority before buffered delivery. Other channels retain the aggregate or
+decision-only boundary. See [fan reports](docs/assist-answers.md#fan-reports).
+
 An in-place edit to Output Status can be followed only by a reader bound
 to the same live sensor, observer and registry identity. Home Assistant can
 restore registry IDs after deletion. Registry IDs alone are insufficient.

@@ -118,6 +118,13 @@ class Publications:
         self.records = {q: self._record("sensor", q) for t in QUESTIONS for q in QUESTIONS[t].sources}
         self.records.update({k: self._record("sensor", k) for k in BADGE_SOURCES})
         self.fan_rows = {eid: self.registry.async_get(eid) for eid in configured_fans(self)}
+        self.fan_devices = {}
+        if self.fan_rows and channel == ASSIST_ROOMS:
+            from homeassistant.helpers import device_registry as dr
+
+            devices = dr.async_get(hass)
+            self.fan_devices = {eid: devices.async_get(row.device_id) for eid, row in self.fan_rows.items()
+                                if row and row.device_id}
         self.guide = self.records["ventilation_guidance"]
         self._status_sensor = getattr(self.runtime.get("output_observer"), "status_sensor", None)
 
@@ -343,13 +350,14 @@ class Publications:
             selected_row,
         )
 
-    def read(self, user, topic, *, detail=False, include_score=False, check_in=False, room=None):
+    def read(self, user, topic, *, detail=False, include_score=False, check_in=False, room=None, fan_context=False):
         try:
             if isinstance(topic, BadgeQuery):
                 if topic.kind in ATTENTION:
                     return attention(self, user, topic, detail=detail)
                 return environment(self, user, topic, detail=detail)
-            result, refs = self._read(user, topic, detail=detail, include_score=include_score, room=room)
+            result, refs = self._read(user, topic, detail=detail, include_score=include_score, room=room,
+                                      fan_context=fan_context)
             if check_in and topic == CONTROL and plain_hold(result):
                 badges, links = environment(self, user, BadgeQuery("top"))
                 if isinstance(badges, Summary):

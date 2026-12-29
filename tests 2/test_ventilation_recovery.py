@@ -334,3 +334,39 @@ def test_humidity_recovery_yields_to_a_new_decision_between_fans():
 
     for reason in ("co", "release", "disabled", "time", "off"):
         asyncio.run(run(reason))
+
+def test_completed_fan_targets_follow_shared_ownership_release_and_gates():
+    async def run():
+        engine, clock, flags = _fixture()
+        data = engine.hass.data["humidity_intelligence"][ENTRY_ID]
+
+        def targets():
+            return {eid: target for eid, (target, _) in data["completed_control"]["fan_targets"].items()}
+
+        try:
+            await engine.async_start()
+            assert targets() == {FAN: "100"}
+            await _report(engine, FAN, "on", percentage=100)
+            await _report(engine, SECOND, 40)
+            assert targets() == {FAN: "33"}
+            await _report(engine, FAN, "on", percentage=33)
+            await engine.async_request_evaluate()
+            assert targets() == {FAN: "33"}  # already matched
+            for key in ("air_control_manual_override", "air_isolate_fan_outputs"):
+                flags[key].is_on = True
+                await engine.async_request_evaluate()
+                assert targets() == {}
+                flags[key].is_on = False
+                await engine.async_request_evaluate()
+            await _report(engine, SECOND, 90)
+            clock[0] += 61
+            await engine.async_request_evaluate()
+            assert targets() == {FAN: "100"}
+            await _report(engine, FIRST, 90)
+            clock[0] += 61
+            await engine.async_request_evaluate()
+            assert targets() == {FAN: "auto"}
+        finally:
+            await engine.async_stop()
+
+    asyncio.run(run())

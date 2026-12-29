@@ -12,6 +12,7 @@ This project follows a practical changelog format for Home Assistant and HACS us
 
 - Let compatible Assist and MCP clients request the evidence behind an answer using the existing read-only tools. Older calls remain available.
 - In signed-in Assist, distinguish a check-in or a question about the current Reason field from dashboard help. After an overview or a current Reason answer, [“Please explain”](docs/assist-answers.md#asking-for-an-explanation) rechecks the decision and explains it in context.
+- In signed-in Assist, [compare each fan’s report](docs/assist-answers.md#fan-reports) with HI’s last selected target. A difference can prompt one recheck without operating equipment.
 - Identify the reading that prevents an airing comparison when HI can verify it. Keep independently qualified room advice scoped to the shared room, with precautions and coverage limits.
 - Answer HI alert questions from the last completed decision. Missing alert evidence stays unknown.
 - Filter interleaved retries in the optional Zigbee2MQTT listener. Update the [separate listener](docs/ventilation-guidance.md#optional-verified-reports-for-zigbee2mqtt) to use this fix.

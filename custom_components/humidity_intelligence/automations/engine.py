@@ -819,6 +819,9 @@ class HIAutomationEngine:
         previous_reason = data.get("runtime_display_reason")
         previous_lanes = data.get("humidifier_status")
         previous = data.pop("completed_control", None)
+        # Targets belong to one decision only. A retry ledger can outlive
+        # that decision and also drops outputs that already match.
+        self._cycle_fan_targets = {}
         window_comparison_until = None
         observed_alerts = None
         selection = ()
@@ -1105,6 +1108,7 @@ class HIAutomationEngine:
         except Exception:
             _LOGGER.exception("Unhandled error in HI automation evaluation cycle")
         finally:
+            fan_targets, self._cycle_fan_targets = self._cycle_fan_targets, None
             self._track_humidity_response(selection)
             self._refresh_core_entities()
             # Publish no new authority. Readers can verify which observations belong
@@ -1122,6 +1126,7 @@ class HIAutomationEngine:
                     "finished": time.time(),
                     "expires": time.monotonic() + 60 * self.engine_interval_minutes + 30,
                     "observed_alerts": observed_alerts,
+                    "fan_targets": fan_targets,
                     "selected_outputs": pin_selected_outputs(self.hass, selection, started) if selection else (),
                     "visual_requested": bool(self._visual_alert_active) if observed_alerts is not None else None,
                     "evaluated_zones": ("zone1" in checked, "zone2" in checked),
@@ -5399,6 +5404,12 @@ class HIAutomationEngine:
             ):
                 continue
             self._managed_ventilation[eid] = normalized
+            # The owner and any release have been resolved. A selected
+            # target proves neither dispatch nor physical operation.
+            targets = getattr(self, "_cycle_fan_targets", None)
+            if (targets is not None and humidity_check is None
+                    and not allow_manual_override and eid.startswith("fan.")):
+                targets[eid] = (normalized, output_binding(self.hass, eid))
             # Only CO can bypass Manual. It never spends or waits for an
             # ordinary attempt, even if its percentage happens to be identical.
             if not allow_manual_override and not self._ordinary_request_due(eid, normalized):

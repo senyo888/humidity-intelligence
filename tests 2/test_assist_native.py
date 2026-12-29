@@ -127,6 +127,56 @@ def test_missing_overview_guard_keeps_greetings_and_new_topics_separate():
         assert not assist.requires_overview(question, previous=True), question
 
 
+def test_fan_report_guard_and_topic_changes():
+    for mixed in ("What speed are the fans? Set to Auto.", "Which fans are on and set to Auto",
+                  "Which fans are on? Power off.", "Check fan speeds and power off the fans",
+                  "What speed are the fans? Please power them on.",
+                  "Which fans are on? Now power them off.", "Which fans are on, power them off",
+                  "Which fans are on? Please can you power them off?",
+                  "Which fans are on and are the HI outputs reporting?"):
+        assert not assist._fan_request(mixed)
+        assert assist.requires_fan_report(mixed)
+    for question in ("How’s HI? Which fans are on?", "How is HI and what speed are the fans?",
+                     "What speed are the fans and what does the Reason field say now?"):
+        assert assist.requires_overview(question)
+        assert assist.requires_fan_report(question)
+        assert not assist._fan_request(question)
+    for question in ("Are they on?", "Is it off?", "And the Living Room?", "Are they still matching?", "Which ones don’t match?",
+                     "Please explain", "Why?", "Check again"):
+        assert assist.requires_fan_report(question, previous=True)
+        assert not assist.requires_fan_report(question)
+    for question in ("How’s HI now?", "Turn on the fan", "Is there any window advice?", "How many fans are on?"):
+        assert not assist.requires_fan_report(question, previous=True), question
+    for question in ("Are the HI fans on?", "What speed are the air purifiers?", "Which fans are on and what speed is each set to?",
+                     "Do the reported fan percentages match what HI requested?", "What speed is the Study Air fan?"):
+        assert assist._fan_request(question), question
+
+
+def test_fan_comparison_requires_advancing_ha_and_sample_times():
+    equipment = import_module(fixtures.PACKAGE + ".helpers.equipment")
+    assert equipment._advanced((11, 9), (10, 8))
+    for stamp in ((10, 9), (11, 8), (11, None), (10, None)):
+        assert not equipment._advanced(stamp, (10, 8))
+
+
+def test_fan_report_keeps_the_sample_time_when_ha_catches_up():
+    from datetime import UTC, datetime
+    from types import SimpleNamespace
+
+    equipment = import_module(fixtures.PACKAGE + ".helpers.equipment")
+
+    def reading(report, sample):
+        state = SimpleNamespace(state="on", attributes={"percentage": 33, "sampled_at": sample},
+                                last_reported=datetime.fromtimestamp(report, UTC))
+        return equipment._reported_fan(state, "66", 105)[2]
+
+    original = reading(101, 103)
+    same = reading(104, datetime.fromtimestamp(103, UTC).isoformat())
+    assert not equipment._advanced(same, original)
+    assert equipment._advanced(reading(105, 104), original)
+    assert reading(104, 106) is None
+
+
 class Assist(AssistFixture):
     async def test_buffered_overview_rechecks_current_evidence_without_another_turn(self):
         def publish(alert):
@@ -2357,6 +2407,263 @@ class Assist(AssistFixture):
             async with self.turn(agent, "Something else", conversation_id=cid):
                 pass
             assert (await self.question(agent, name, question, conversation_id=cid))["reason"] == "clarify"
+
+    async def mapped_fans(self):
+        from homeassistant.helpers import device_registry as dr
+
+        provider = self.make_entry("example_fans", {}, {})
+        ids = []
+        targets = {}
+        for i, (label, target) in enumerate((("Study", "66"), ("Upstairs", "auto"), ("Unknown label", "100"))):
+            device = dr.async_get(self.hass).async_get_or_create(
+                config_entry_id=provider.entry_id, identifiers={("example_fans", str(i))}, name=label + " Air")
+            row = self.registry.async_get_or_create("fan", "example_fans", str(i),
+                                                    config_entry=provider, device_id=device.id)
+            row = self.registry.async_update_entity_options(row.entity_id, "conversation", {"should_expose": True})
+            ids.append(row.entity_id)
+            self.hass.states.async_set(row.entity_id, "on", {"preset_mode": "auto"} if i == 1 else
+                                       {"percentage": int(target)})
+            targets[row.entity_id] = target, fixtures.api.output_binding(self.hass, row.entity_id)
+        self.runtime["config"]["zones"] = {"zone1": {"enabled": True, "outputs": ids}}
+        self.runtime["config"]["aq"] = {"level1": {"enabled": True, "outputs": ids[:1]}}
+        self.runtime["completed_control"]["fan_targets"] = targets
+        api = next(a for a in llm.async_get_apis(self.hass) if a.id == API)
+        api.publications = assist.Publications(self.hass, self.entry, channel=assist.ASSIST_ROOMS)
+        return ids
+
+    async def test_individual_fan_comparison_and_delivery(self):
+        from homeassistant.components.homeassistant import exposed_entities
+
+        model = import_module(fixtures.PACKAGE + ".outdoor.model")
+        conversation_rules = import_module(fixtures.PACKAGE + ".helpers.conversation")
+        telemetry = [{"room": "Studio/Study", "sensor_type": "temperature", "entity_id": "sensor.sample"}]
+        roster = model.room_display_names(model.inventory(telemetry))
+        options = conversation_rules.room_choices(
+            [{"key": k, "display_name": v} for k, v in roster.items()], assist.ASSIST_ROOMS)
+        self.hass.config_entries.async_update_entry(self.entry, options={
+            **self.entry.options, "telemetry": telemetry, assist.ASSIST_ROOMS: list(options),
+        })
+        ids = await self.mapped_fans()
+        prompt = ("Which HI fans are on, at what speed, and does each match what HI requested? "
+                  "Just check the current readings. Don’t change anything.")
+        assert assist.requires_fan_report(prompt)
+        assert not assist.requires_overview(prompt, previous=True)
+        with (
+            patch.object(exposed_entities, "async_should_expose", side_effect=AssertionError) as exposed,
+            patch.object(type(self.hass.services), "async_call") as service,
+        ):
+            async with self.turn(self.first, prompt) as chat:
+                api = chat.llm_api
+                for name, fields in ((home.DASHBOARD, {"topic": "fan_reports", "purpose": "comparison"}),
+                                     (home.CONTROL, {"topic": "control"}), (home.MONITOR, {"topic": "outputs"}),
+                                     (home.CONTROL, {}), (home.MONITOR, {}), (home.DASHBOARD, {})):
+                    result = (await self.call(name, instance=api, **fields)).data
+                    assert result["reason"] == "fan_comparison", result
+                    answer = result["answer"]
+                    assert answer.count("report matches") == 3 and answer.count("Study") == 1, answer
+                    assert "Upstairs reports on in Auto" in answer and "66%" in answer
+                    assert not any(v in answer for v in (*ids, "Unknown label"))
+                    assert result["delivery"] == "preserve" and "fan_report_only" not in result
+                    tool = next(t for t in api.tools if t.name == name)
+                    check = tool.recheck_overview
+                    assert check(self.hass, api.llm_context, result) == dict(result, fan_report_only=True)
+                with patch.object(type(self.reader.permissions), "check_entity", lambda p, eid, policy: eid != ids[1]):
+                    assert check(self.hass, api.llm_context, result)["status"] == "denied"
+                exposed.assert_not_called()
+                assert check(self.hass, api.llm_context, dict(result))["status"] == "denied"
+            for message in ("What about the Study fan?", "Does it match?", "Check again", "Is it off?", "Please explain", "Why?"):
+                result = await self.question(self.first, home.DASHBOARD, message, conversation_id=chat.conversation_id)
+                assert "Study reports" in result["answer"] and "Upstairs" not in result["answer"], result
+            assert "reported percentage" in result["answer"]
+            for message in ("Show fan targets", "List fan mismatches"):
+                result = await self.question(self.first, home.CONTROL, message, conversation_id=chat.conversation_id)
+                assert result["answer"].count("report matches") == 3, result
+            singular = await self.question(self.first, home.CONTROL, "What speed is the fan?")
+            assert singular["status"] == "unavailable" and "Study" not in str(singular)
+            self.hass.config_entries.async_update_entry(self.entry, options={
+                **self.entry.options, assist.ASSIST_ROOMS: [],
+            })
+            private = await self.question(self.first, home.DASHBOARD, "What speed is the Study fan?")
+            assert "Study" not in str(private) and private["status"] == "unavailable"
+            result = await self.question(self.first, home.CONTROL, "Is the garage fan on?")
+            assert result["status"] == "unavailable" and "Upstairs" not in result["answer"]
+            service.assert_not_called()
+
+    async def test_fan_labels_require_current_combined_membership_and_grant(self):
+        model = import_module(fixtures.PACKAGE + ".outdoor.model")
+        combined = import_module(fixtures.PACKAGE + ".outdoor.combined")
+        rules = import_module(fixtures.PACKAGE + ".helpers.conversation")
+        telemetry = []
+        # The second member's configured name differs from the combined label.
+        for room in ("Study", "Workshop"):
+            for role in model.ROLES:
+                key = f"{room.lower()}_{role}"
+                sensor = self.registry.async_get_or_create("sensor", "example", key)
+                telemetry.append({"room": room, "sensor_type": role, "entity_id": sensor.entity_id})
+        group = {"name": "Study/Studio", "members": {}}
+        for key, room in model.inventory(telemetry).items():
+            group["members"][key] = {
+                role: combined.source_identity(self.registry.async_get(next(iter(sources))))
+                for role, sources in room.channels.items()}
+        for role in model.ROLES:
+            mean = self.registry.async_get_or_create("sensor", "example", "mean_" + role)
+            group[role] = combined.source_identity(mean)
+        rows = [{"key": "paired", "display_name": group["name"]}]
+        settings = {"combined_rooms": {"paired": group}}
+        permitted = list(rules.room_choices(rows, assist.ASSIST_ROOMS))
+        options = {**self.entry.options, "telemetry": telemetry, "ventilation_guidance": settings,
+                   assist.ASSIST_ROOMS: permitted}
+        self.hass.config_entries.async_update_entry(self.entry, options=options)
+        await self.mapped_fans()
+        self.place({"status": "steady", "rooms": rows, "configured_rooms": 1})
+        for name in ("Study", "Study/Studio", "Study and Studio"):
+            data = await self.question(self.first, home.CONTROL, f"What speed is the {name} fan?")
+            assert "Study reports on at 66%" in data["answer"] and "Upstairs" not in data["answer"], data
+        other = await self.question(self.first, home.CONTROL, "Is the Studio fan on?")
+        assert "Study" not in str(other) and other["status"] == "unavailable"
+        async with self.turn(self.first, "Which HI fans are on?") as chat:
+            api = chat.llm_api
+            tool = next(t for t in api.tools if t.name == home.DASHBOARD)
+            data = (await self.call(home.DASHBOARD, instance=api)).data
+            assert "Study reports" in data["answer"]
+
+            def anonymous():
+                current = tool.recheck_overview(self.hass, api.llm_context, data)
+                assert "Study" not in str(current) and "numbered" in current["answer"], current
+
+            with patch.object(type(self.reader.permissions), "check_entity",
+                              lambda p, eid, policy: eid != self.entities["ventilation_guidance"]):
+                anonymous()
+            self.hass.config_entries.async_update_entry(self.entry, options={
+                **options, assist.ASSIST_ROOMS: list(rules.room_choices(rows, "mcp_room_names"))})
+            anonymous()
+            self.hass.config_entries.async_update_entry(self.entry, options=options)
+            assert "Study reports" in tool.recheck_overview(self.hass, api.llm_context, data)["answer"]
+            self.place({"status": "steady", "rooms": rows, "configured_rooms": 1}, time.time() - 1)
+            anonymous()
+            self.place({"status": "steady", "rooms": [dict(rows[0], key="replacement")], "configured_rooms": 1})
+            anonymous()
+            self.place({"status": "steady", "rooms": rows, "configured_rooms": 1})
+            bad_group = dict(group, members=dict(list(group["members"].items())[1:]))
+            self.hass.config_entries.async_update_entry(self.entry, options={
+                **options, "ventilation_guidance": {"combined_rooms": {"paired": bad_group}}})
+            anonymous()
+
+    async def test_individual_fan_mismatch_needs_another_report_and_same_decision(self):
+        first, second, third = await self.mapped_fans()
+        cycle = self.runtime["completed_control"]
+        self.hass.states.async_set(first, "on", {"percentage": 33})
+        self.hass.states.async_set(second, "on", {"preset_mode": "auto", "percentage": 66})
+        self.hass.states.async_set(third, "unknown")
+        with (
+            patch.object(type(self.hass.services), "async_call") as service,
+            patch.object(assist, "_wait_for_fans", new_callable=AsyncMock) as wait,
+        ):
+            async with self.turn(self.first, "What speed are the HI fans running at?") as chat:
+                api = chat.llm_api
+                tool = next(t for t in api.tools if t.name == home.DASHBOARD)
+                data = (await self.call(home.DASHBOARD, instance=api, topic="fan_reports")).data
+
+                def read():
+                    return tool.recheck_overview(self.hass, api.llm_context, data)
+
+                assert "no newer reading" in data["answer"] and "no fresh report" in data["answer"], data
+                assert "no newer reading" in read()["answer"]
+                assert "Upstairs reports on in Auto" in data["answer"]
+                await self.call(home.CONTROL, instance=api)
+                wait.assert_awaited_once()
+                self.hass.states.async_set(first, "on", {"percentage": 33})
+                assert "newer report still differs" in read()["answer"]
+                self.runtime["completed_control"] = dict(cycle, started=cycle["started"] + 0.1)
+                assert "still differs" not in read()["answer"]
+                self.hass.states.async_set(first, "on", {"percentage": 66})
+                assert "differs" not in read()["answer"]
+                self.hass.states.async_set(first, "on", {"percentage": 66, "assumed_state": True})
+                assert read()["answer"].count("no fresh report") == 2
+                self.runtime["completed_control"]["expires"] = 0
+                assert "66%" not in read()["answer"]
+            service.assert_not_called()
+
+    async def test_individual_fan_report_cannot_override_priority_or_access(self):
+        first, second, third = await self.mapped_fans()
+        prompt = "Compare the reported fan speeds with the HI targets"
+        async with self.turn(self.first, prompt) as chat:
+            api = chat.llm_api
+            tool = next(t for t in api.tools if t.name == home.CONTROL)
+            data = (await self.call(home.CONTROL, instance=api)).data
+            self.assertEqual(data["reason"], "fan_comparison")
+            check = tool.recheck_overview
+            ctx = api.llm_context
+            with patch.dict(self.runtime["completed_control"], fan_targets={}):
+                current = check(self.hass, ctx, data)
+                assert current["answer"].count("No verified HI target") == 3
+                assert "differs" not in current["answer"]
+            with patch.dict(self.runtime["completed_control"], expires=time.monotonic() - 1):
+                assert check(self.hass, ctx, data)["reason"] == "expired"
+            self.registry.async_update_entity_options(first, "conversation", {})
+            assert check(self.hass, ctx, data)["status"] != "answered"
+            assert "should_expose" not in self.registry.async_get(first).options.get("conversation", {})
+            home.Household.decide(self, "co_emergency", "co_emergency", "clearance_unavailable", "critical",
+                                  [("why", "system", "control.test", "selected")])
+            warning = check(self.hass, ctx, data)
+            assert warning["delivery"] == "preserve" and "Follow the CO alert" in warning["answer"]
+            assert "Upstairs" not in warning["answer"] and "66%" not in warning["answer"]
+            data["answer"] = "Changed"
+            assert check(self.hass, ctx, data)["status"] == "denied"
+
+    async def test_fan_denial_drops_the_selector_even_if_access_returns(self):
+        _, fan, _ = await self.mapped_fans()
+        self.hass.states.async_set(fan, "on", {"percentage": 33})
+        permissions = type(self.reader.permissions)
+        original = permissions.check_entity
+        for phase in ("wait", "delivery"):
+            revoked = False
+
+            def withdraw():
+                nonlocal revoked
+                revoked = True
+
+            def allowed(user, eid, policy):
+                return not (revoked and eid == fan) and original(user, eid, policy)
+
+            with patch.object(permissions, "check_entity", allowed), patch.object(
+                assist, "_wait_for_fans", new_callable=AsyncMock
+            ) as wait:
+                if phase == "wait":
+                    wait.side_effect = withdraw
+                async with self.turn(self.first, "What speed is the upstairs fan?") as chat:
+                    api = chat.llm_api
+                    data = (await self.call(home.CONTROL, instance=api)).data
+                    if phase == "delivery":
+                        assert data["reason"] == "fan_comparison"
+                        withdraw()
+                        tool = next(t for t in api.tools if t.name == home.CONTROL)
+                        data = tool.recheck_overview(self.hass, api.llm_context, data)
+                    assert data["status"] == "denied"
+                    wait.assert_awaited_once()
+            following = await self.question(self.first, home.CONTROL, "Does it match?",
+                                            conversation_id=chat.conversation_id)
+            assert following["reason"] != "fan_comparison", phase
+            assert "Upstairs" not in following["answer"]
+
+    async def test_individual_fan_wait_revalidates_binding_and_handles_recovery(self):
+        from homeassistant.helpers import device_registry as dr
+
+        first, second, third = await self.mapped_fans()
+        awaitable = patch.object(assist, "_wait_for_fans", new_callable=AsyncMock)
+        with awaitable as wait, patch.object(type(self.hass.services), "async_call") as service:
+            self.hass.states.async_set(second, "on", {"percentage": 33})
+            wait.side_effect = lambda: self.hass.states.async_set(second, "on", {"preset_mode": "auto"})
+            result = await self.question(self.first, home.CONTROL, "What speed is the upstairs fan?")
+            assert "report matches" in result["answer"] and "33%" not in result["answer"]
+            self.hass.states.async_set(second, "on", {"percentage": 33})
+            device = self.registry.async_get(second).device_id
+            wait.side_effect = lambda: dr.async_get(self.hass).async_update_device(device, name_by_user="Downstairs")
+            result = await self.question(self.first, home.CONTROL, "What speed is the upstairs fan?")
+            assert result["status"] == "unavailable"
+            assert not any(word in result["answer"] for word in ("Upstairs", "Downstairs", "33%"))
+            assert wait.await_count == 2
+            service.assert_not_called()
 
     async def test_fan_status_questions_distinguish_reports_from_control(self):
         from homeassistant.helpers import device_registry as dr
