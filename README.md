@@ -810,9 +810,40 @@ CO emergency pressure. Details are in
 
 ### v2.3.1-rc.1 — Talking with HI (unpublished)
 
-Ask signed-in Assist which fans match HI’s last request, or ask about the
-Reason field and follow up with “Please explain”. HI checks access and
-current evidence again. Fan reports cannot confirm airflow.
+![Humidity Intelligence v2.3.1 · HI MCP · Conversational continuity](assets/release_banner/v2.3.1_hi-mcp.png)
+
+**Example conversation in [signed-in Assist](docs/assist-answers.md#asking-for-an-explanation)**
+
+*You can hear a fan running. Did HI ask it to? Replies shortened for this example.*
+
+> **You** — What does the Reason field say now?
+>
+> **Assist** — HI was monitoring conditions at its last check.
+>
+> **You** — Please explain.
+>
+> **Assist** — HI didn’t call for ventilation. A fan can still run independently.
+>
+> **You** — Which fans match HI’s targets?
+>
+> **Assist** — The fan reports Auto, which matches HI’s request.
+>
+> **You** — Check again.
+>
+> **Assist** — It still reports Auto. The fan chooses its own speed.
+
+HI rechecks your access and the latest evidence as you ask.
+HI compares each fan’s [reported mode or speed](docs/assist-answers.md#fan-reports)
+with its last request. A matching report cannot confirm physical airflow
+or who started a fan.
+
+**Also in 2.3.1**
+
+- Ask which reading is missing from window advice or why one room can
+  be damp when the house average is on target.
+- When air quality alerts share a fan, HI checks whether the earlier
+  alert still needs it as the newer one ends.
+- Mobile and Tablet show **Unknown** for assumed or restored output states.
 
 CO clearance requires a change less than four minutes old from every
 source throughout the two-minute hold. A steady low can leave protection
