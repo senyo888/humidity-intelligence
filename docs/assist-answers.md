@@ -53,6 +53,10 @@ refers to Zone 2. To ask about the dashboard itself, name the Reason field.
 “What does the Reason field say now?” asks for the decision at HI’s
 last check, even after a question about a particular zone or air quality.
 HI can explain the decision without quoting the text on your screen.
+If HI was monitoring normally, follow up with “Please explain” to hear
+why a fan could still be running even though HI didn’t call for ventilation.
+HI checks the decision again. It doesn’t look up fan readings or house
+averages for this question.
 If a moisture alert takes priority, ask “What needs to change?” to hear
 what HI needs to check again.
 “What does the Reason field mean?” explains how to read it.
@@ -62,6 +66,13 @@ means. For example, HI can explain why a house average can hide a room
 outside its target, or which checks take priority over a zone request.
 During an automatic hold, HI explains which checks it skipped without
 revealing the private cause of the hold.
+After a humidity danger alert in an overview or the current Reason field,
+“Please explain” describes how a single room can trigger the alert even
+when the house average is lower. If HI also reported mould risk, it
+explains what that risk means without claiming mould is present.
+When mould or condensation takes priority, the explanation describes
+how HI uses the gap between room temperature and the dew point. It
+doesn’t establish that mould has grown or a surface is wet.
 “What needs to change?” asks what could lead to a different decision.
 HI checks the latest evidence each time.
 

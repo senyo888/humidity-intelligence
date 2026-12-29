@@ -427,6 +427,49 @@ class Assist(AssistFixture):
                                              "unavailable")
                         self.hass.states.async_set(self.pins["co"], "off")
 
+    async def test_reason_monitoring_detail_explains_decision_and_rechecks_limits(self):
+        home.Household.decide(self, "normal", "normal", "monitoring", "neutral", [
+            ("why", "system", "normal.no_higher_priority_lane", "selected")])
+        self.runtime["completed_control"].update(observed_alerts=(), evaluated_zones=(False, False),
+                                                 evaluated_aq=False)
+        async with self.turn(self.first, "Give me an air quality update from HI") as chat:
+            cid = chat.conversation_id
+            await self.call(home.CONTROL, instance=chat.llm_api, topic="control")
+        async with self.turn(self.first, "What does the Reason field say now?", conversation_id=cid) as chat:
+            opening = (await self.call(home.CONTROL, instance=chat.llm_api)).data["answer"]
+        async with self.turn(self.first, "Please explain", conversation_id=cid) as chat:
+            api = chat.llm_api
+            tool = next(t for t in api.tools if t.name == home.DASHBOARD)
+            check = tool.recheck_overview
+            ctx = api.llm_context
+            with patch.object(assist.Publications, "read", wraps=tool.publications.read) as read:
+                detail = (await self.call(home.DASHBOARD, instance=api, topic="previous")).data
+                self.assertEqual(check(self.hass, ctx, detail), detail)
+                self.assertEqual(len(read.call_args_list), 2)
+                for call in read.call_args_list:
+                    self.assertEqual(call.args[1], home.CONTROL)
+                    self.assertFalse(call.kwargs["check_in"])
+            self.assertFalse(detail["answer"].startswith(opening.split(". ")[0]))
+            self.assertIn("ventilation", detail["answer"])
+            self.assertIn("independently", detail["answer"])
+            self.assertEqual(detail["facts"]["operation"], "unconfirmed")
+            self.assertNotIn("badges", detail["facts"])
+            self.assertEqual(detail["delivery"], "preserve")
+            with patch.dict(self.runtime["completed_control"], expires=time.monotonic() - 1):
+                self.assertEqual(check(self.hass, ctx, detail)["reason"], "expired")
+            home.Household.decide(self, "normal", "normal", "monitoring", "neutral", [
+                ("why", "system", "normal.no_higher_priority_lane", "selected"),
+                ("action", "ventilation", "response.failed", "failed")])
+            self.assertIn("failed", check(self.hass, ctx, detail)["answer"])
+            home.Household.decide(self, "co_emergency", "co_emergency", "clearance_unavailable", "critical",
+                                  [("why", "system", "control.test", "selected")])
+            emergency = check(self.hass, ctx, detail)
+            self.assertIn("Follow the CO alert", emergency["answer"])
+            self.assertNotIn("independently", emergency["answer"])
+            protected = self.entities["air_control_reason"]
+            with patch.object(type(self.reader.permissions), "check_entity", lambda p, eid, policy: eid != protected):
+                self.assertEqual(check(self.hass, ctx, detail), vars_reply(home.DENIED))
+
     async def test_reason_field_recheck_uses_current_priority_and_permissions(self):
         async with self.turn(self.first, "What does the Reason field say now?") as chat:
             api = chat.llm_api
@@ -492,6 +535,78 @@ class Assist(AssistFixture):
                 self.assertIn("Follow the CO alert", warning["answer"])
                 self.assertNotIn("threshold", warning["answer"])
         writer.assert_not_awaited()
+
+    async def test_checked_humidity_explanation_distinguishes_a_room_from_the_house_average(self):
+        for opening, tool_name in (("What does the Reason field say now?", home.CONTROL),
+                                   ("How’s HI today?", home.DASHBOARD)):
+            home.Household.decide(self, "alert", "alert", "humidity_danger", "critical", [
+                ("why", "ventilation", "alert.measurement_at_or_above_threshold", "observed"),
+                ("action", "ventilation", "alert.output_level_selected", "selected")])
+            decision = self.runtime["completed_control"]
+            decision.update(observed_alerts=("humidity_danger", "mould_risk"), evaluated_aq=False,
+                            evaluated_zones=(False, False), visual_requested=False)
+            async with self.turn(self.first, opening) as chat:
+                cid = chat.conversation_id
+                start = (await self.call(home.CONTROL, instance=chat.llm_api)).data
+                self.assertNotIn("house average", start["answer"])
+            async with self.turn(self.first, "Please explain", conversation_id=cid) as chat:
+                api = chat.llm_api
+                tool = next(t for t in api.tools if t.name == tool_name)
+                fields = {} if tool_name == home.CONTROL else dict(topic="previous", scope="previous", purpose="reason")
+                data = (await self.call(tool_name, instance=api, **fields)).data
+                self.assertEqual(data["delivery"], "preserve")
+                self.assertEqual(data["facts"]["focus"], "alert_reason")
+                self.assertEqual(tool.recheck_overview(self.hass, api.llm_context, data), data)
+                for point in ("humidity danger", "room", "house average", "threshold", "mould risk",
+                              "mould growth", "confirm mould", "recorded alert", "fan ran"):
+                    self.assertIn(point, data["answer"])
+                self.assertNotIn("%", data["answer"])
+                self.assertNotIn("Private", str(data))
+                # A fresh read may withdraw the secondary risk while humidity retains priority.
+                decision.update(observed_alerts=("humidity_danger",), visual_requested=True)
+                fresh = tool.recheck_overview(self.hass, api.llm_context, data)
+                self.assertNotIn("mould", fresh["answer"])
+                self.assertIn("house average", fresh["answer"])
+                self.assertIn("Delivery is unconfirmed", fresh["answer"])
+                self.assertEqual(fresh["delivery"], "preserve")
+            after = await self.question(self.first, home.CONTROL, "What needs to change?", conversation_id=cid)
+            self.assertEqual(after["facts"]["focus"], "conditions")
+            self.assertIn("another reason", after["answer"])
+            self.assertNotIn("mould", after["answer"])
+
+    async def test_checked_moisture_detail_explains_the_assessment_and_rechecks_changes(self):
+        for alert in ("mould_risk", "mould_danger", "condensation_risk", "condensation_danger"):
+            for opening in ("What does the Reason field say now?", "How’s HI today?"):
+                home.Household.decide(self, "alert", "alert", alert, "critical", [
+                    ("why", "system", "control.test", "selected")])
+                decision = self.runtime["completed_control"]
+                decision.update(observed_alerts=(alert,), evaluated_aq=False,
+                                evaluated_zones=(False, False), visual_requested=False)
+                async with self.turn(self.first, opening) as chat:
+                    cid = chat.conversation_id
+                    initial = (await self.call(home.CONTROL, instance=chat.llm_api)).data
+                    self.assertNotIn("dew point", initial["answer"])
+                async with self.turn(self.first, "Please explain", conversation_id=cid) as chat:
+                    api = chat.llm_api
+                    tool = next(t for t in api.tools if t.name == home.DASHBOARD)
+                    detail = (await self.call(home.DASHBOARD, instance=api, topic="previous")).data
+                    self.assertEqual(detail["reason"], alert)
+                    self.assertEqual(detail["delivery"], "preserve")
+                    self.assertEqual(tool.recheck_overview(self.hass, api.llm_context, detail), detail)
+                    limit = "confirm mould" if alert.startswith("mould") else "surface is wet"
+                    for phrase in (alert.replace("_", " "), "dew point", limit, "recorded alert", "fan ran"):
+                        self.assertIn(phrase, detail["answer"])
+                    self.assertNotIn("Private", str(detail))
+                    self.assertNotIn("%", detail["answer"])
+                    decision.update(visual_requested=True)
+                    changed = tool.recheck_overview(self.hass, api.llm_context, detail)
+                    self.assertIn("Delivery is unconfirmed", changed["answer"])
+                    self.assertIn(limit, changed["answer"])
+                    self.assertEqual(changed["delivery"], "preserve")
+                conditions = await self.question(self.first, home.CONTROL, "What needs to change?", conversation_id=cid)
+                self.assertEqual(conditions["facts"]["focus"], "conditions")
+                self.assertIn("another reason", conditions["answer"])
+                self.assertNotIn("dew point", conditions["answer"])
 
     async def test_reason_field_keeps_scope_display_help_and_permissions(self):
         question = "What does the Reason field say now?"

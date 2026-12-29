@@ -425,6 +425,44 @@ def _overview_context(result, *, conditions):
                    facts={**facts, "focus": "conditions" if conditions else "decision_and_operation"})
 
 
+def _moisture_context(result):
+    """Explain how HI assessed this priority without requesting extra readings."""
+    facts = result.facts
+    panel = facts.get("panel", {})
+    alerts = set(panel.get("moisture_alerts") or ())
+    single = alerts == {result.reason}
+    if result.reason == "humidity_danger":
+        priority = "humidity danger"
+        detail = ("One room reaching the active profile’s alert threshold is enough, "
+                  "even if the house average is lower.")
+        if "mould_risk" in alerts or "mould_danger" in alerts:
+            detail += " Conditions favour mould growth, but HI can’t confirm mould is present."
+    elif result.reason in {"mould_risk", "mould_danger"}:
+        priority = "mould risk" if result.reason == "mould_risk" else "mould danger"
+        detail = ("HI compares room humidity with the active target range and checks how close the air is "
+                  "to the dew point. Those conditions can favour mould growth, but HI can’t confirm mould is present.")
+    elif result.reason in {"condensation_risk", "condensation_danger"}:
+        priority = "condensation risk" if result.reason == "condensation_risk" else "condensation danger"
+        detail = ("HI checks how close the room temperature is to the dew point. A surface that cools "
+                  "to the dew point can collect moisture. HI can’t confirm a surface is wet.")
+    else:
+        return explain_detail(CONTROL, result)
+
+    # Keep the full warning for other alerts, delivery requests or response limits.
+    paired = result.reason == "humidity_danger" and alerts == {"humidity_danger", "mould_risk"}
+    if (facts["attention"] == "critical" and (single or paired)
+            and not panel.get("triggers") and panel.get("visual_request") == "not_requested"
+            and not any(facts[k] for k in ("limits", "manual_alert", "unmatched_alert",
+                                           "alerts_only", "co_exception", "emergency_response_selected"))):
+        if paired:
+            priority += " over the mould risk it also recorded"
+        text = (f"HI prioritised {priority}. {detail} Check the recorded alert. "
+                "This decision cannot confirm whether a fan ran or who started it.")
+    else:
+        text = f"{result.answer} {detail}"
+    return replace(result, answer=text, facts={**facts, "focus": "alert_reason"})
+
+
 @dataclass(frozen=True)
 class _ControlCheck:
     """Keep only the requested view, never the previous decision or its text."""
@@ -444,6 +482,19 @@ class _ControlCheck:
         facts = result.facts
         if facts["family"] == "co_emergency" or "co_warning" in facts.get("panel", {}).get("triggers", ()):
             return result
+        if self.focus == "detail" and facts["family"] == "moisture_alert":
+            return _moisture_context(result)
+        if (not self.overview and self.focus == "detail" and facts["family"] == "monitoring"
+                and brief_decision(result)):
+            # A quiet Reason check describes HI's choice, without reading any fan or house data.
+            return replace(
+                result,
+                answer=(
+                    "HI didn’t call for ventilation at its last check. A fan can still run independently. "
+                    "A fresh fan reading could show whether it’s running, but it can’t tell you who started it."
+                ),
+                facts={**facts, "focus": "decision_and_operation"},
+            )
         if self.detail and (facts["family"] == "monitoring" or plain_hold(result)):
             return _overview_context(result, conditions=self.focus == "conditions")
         if self.overview and facts["family"] in {"zone", "air_quality"} and delivery(result) == "explain":
