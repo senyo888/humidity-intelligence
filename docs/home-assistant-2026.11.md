@@ -34,7 +34,7 @@ code loaded by Home Assistant. Provider choice does not establish frontend-card
 availability. Setup inspects optional card resources independently; both the new
 `/local/community/` and retained `/hacsfiles/` routes are recognized.
 
-Both V2 layouts now use **revision 16**, superseding revisions 1–15. Stamp schema
+In v2.1.2, both V2 layouts advanced to **revision 16**, superseding revisions 1–15. Stamp schema
 and generator contract remain 1. The final v2.1.2 source corrects optional entity
 references in generated JavaScript: unconfigured sources remain absent even when
 unrelated legacy entities have matching names. Configured missing/unavailable
@@ -77,6 +77,8 @@ to ppm or ppb in its integration or template; do not guess or relabel a differen
 measurement. The warning clears when the units are supported. Missing or invalid
 readings still remain unavailable, and the warning never changes control outputs.
 
+### CO clearance in the v2.3.1-beta.1 candidate
+
 Any valid configured CO source at or above the existing start threshold can still
 activate the highest-priority emergency, including when another source is invalid.
 A high value can trigger protection even if it is old, assumed or restored.
@@ -84,8 +86,9 @@ HI distinguishes these cases from a confirmed recent high in the explanation.
 
 An active emergency clears only when **every configured CO source** has a valid
 reading strictly below the clear threshold for two continuous minutes. For each
-source, HI must observe a change in normalized concentration with an advancing
-Home Assistant change time. The first valid reading after startup, reload or a
+source, both the reported number and the concentration converted to ppm
+must change, and the Home Assistant change time must advance. A unit
+change alone cannot qualify. The first valid reading after startup, reload or a
 reading gap sets a baseline. An identical value, a change in formatting and a
 repeated report with updated attributes cannot renew that evidence.
 
@@ -102,6 +105,8 @@ clearance fall together, expiry wins. HI checks for gaps even during a busy
 evaluation and starts a full two minutes once all sources qualify again.
 Thresholds, lane priority, Manual exception, output ownership and humidifier
 independence remain unchanged.
+
+### Diagnostics and slope handling in v2.1.2
 
 Native Diagnostics, compact live Diagnostics and the support export include bounded
 `aq_inputs` counts by measurement type: configured, available, unsupported unit,
@@ -155,15 +160,20 @@ tasks to stop, discarding queued follow-ups before entry data is removed.
 
 ## Validation and rollback
 
-Run stub tests separately from native HA tests. The native compatibility suite is:
+For the current candidate, see the [validation workflow](../.github/workflows/validate.yml)
+and the [v2.3.1-beta.1 upgrade and rollback guide](releases/v2.3.1-beta.1.md).
+
+### Historical v2.1.2 checks and rollback
+
+Run stub tests separately from native HA tests. The historical suite uses this command.
 
 ```sh
 python 'tests 2/test_ha202611_native.py'
 ```
 
-Run it in separate environments pinned to HA 2026.5.1 and 2026.11.0; retain
-2026.10/HACS coverage. It uses disposable local registries and schemas, not a live
-installation. Cover unit equivalence, unsupported units, precise thresholds,
+The v2.1.2 matrix calls for HA 2026.5.1 and 2026.11.0 in separate environments
+alongside 2026.10/HACS coverage. The suite uses disposable local registries
+and schemas. Cover unit equivalence, unsupported units, precise thresholds,
 partial/full CO outages, continuous holds, timer cancellation, provider ambiguity,
 schema serialization, hidden settings and saved slope identities. Validate both
 generated layouts and old/new backend-card combinations. Lab evidence is optional.

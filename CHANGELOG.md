@@ -11,12 +11,13 @@ This project follows a practical changelog format for Home Assistant and HACS us
 ### v2.3.1-beta.1 — Talking with HI
 
 - Let compatible Assist and MCP clients request the evidence behind an answer using the existing read-only tools. Older calls remain available.
-- Separate an HI check-in from dashboard help. Follow a change of topic in signed-in Assist and recheck the current result when someone asks for more detail.
+- In signed-in Assist, distinguish a check-in or a question about the current Reason field from dashboard help. After an overview or a current Reason answer, [“Please explain”](docs/assist-answers.md#asking-for-an-explanation) rechecks the decision and explains it in context.
 - Identify the reading that prevents an airing comparison when HI can verify it. Keep independently qualified room advice scoped to the shared room, with precautions and coverage limits.
 - Answer HI alert questions from the last completed decision. Missing alert evidence stays unknown.
 - Filter interleaved retries in the optional Zigbee2MQTT listener. Update the [separate listener](docs/ventilation-guidance.md#optional-verified-reports-for-zigbee2mqtt) to use this fix.
 - Require a recent change from every CO source throughout the two-minute clearance hold. Repeated low values cannot extend the four-minute limit. A steady low can leave protection active indefinitely.
 - Recheck returning ventilation outputs during CO protection. Bound repeated ordinary requests and reconcile shared AQ outputs when a provider returns or a run window ends.
+- During humidity danger, allow one extra check per fan while its speed target stays the same. The fan must first report the target, then a lower speed above zero for at least five seconds. Ordinary control limits still apply.
 - Separate assumed and restored states from reported operation. An assumed-only humidifier cannot confirm Off for a new turn-on request.
 - Check only dashboard resources already loaded by Home Assistant. Setup, Options and diagnostic checks no longer trigger migration of legacy Lovelace resources.
 - Added ventilation and humidifier categories for discovery. Home Assistant uses the standard icon for logo requests. Cards retain the original high-resolution artwork.
