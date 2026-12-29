@@ -457,6 +457,8 @@ class HIAutomationEngine:
         if eid in self._humidity_targets:
             self._observe_humidity_speed(eid, old, new)
         intent = self._managed_ventilation.get(eid)
+        fixed_fan = (not self._co_emergency_active and eid.startswith("fan.")
+                     and intent is not None and intent != FAN_OUTPUT_LEVEL_AUTO)
         if intent and _ventilation_matches(eid, new, intent):
             self._ventilation_attempts.pop(eid, None)
             if intent == FAN_OUTPUT_LEVEL_AUTO:
@@ -465,6 +467,11 @@ class HIAutomationEngine:
                 window.matched = True
             if handle := self._co_recovery_rechecks.pop(eid, None):
                 handle.cancel()
+        elif (fixed_fan and _state_is_reported(old) and old.state == "on"
+              and _state_is_reported(new) and new.state == "off"):
+            # A running fan may never have reported the exact requested speed.
+            # Let the next ordinary evaluation reconsider this fan if demand persists.
+            self._ventilation_attempts.pop(eid, None)
         elif lost_co_response or ((returning or first_report)
               and (self._co_emergency_active or eid in self._managed_ventilation
                    or eid in self._all_zone_outputs()
@@ -474,8 +481,11 @@ class HIAutomationEngine:
             self._queue_recovery(eid)
             return
         if eid in self._configured_humidifier_outputs():
-            # Preserve the existing humidifier watcher on a conflicting mapping.
-            # Its state updates must not echo emergency commands.
+            # A conflicting humidifier cannot command this fan. Its feedback
+            # must not spend a new ventilation budget before the next evaluation.
+            if fixed_fan and eid in self._configured_non_humidifier_outputs():
+                return
+            # Other humidifier updates must not echo emergency commands.
             await self.async_request_evaluate(recovery_targets=set() if self._co_emergency_active else None)
 
     def _track_humidity_response(self, selection) -> None:

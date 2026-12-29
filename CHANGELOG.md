@@ -11,7 +11,9 @@ This project follows a practical changelog format for Home Assistant and HACS us
 ### v2.3.1-rc.1 — Talking with HI
 
 - Accept RC.1 in the controller package builder and the admin-only `v205_release_check`. Both package formats still require `helpers/evidence_request.py`.
-- Keep the conversation, control and CO clearance behaviour from Beta 1. No settings migration is required.
+- Retry a continuing fixed-speed request on the next normal evaluation if a fan reports Off after running at a different speed. Repeated Off reports do not reset the retry limit.
+- Recheck current evidence and permissions when signed-in Assist repeats a structured follow-up in the same turn. An ambiguous subject still needs clarification.
+- Keep the CO clearance rules from Beta 1. No settings migration is required.
 - Keep Mobile and Tablet at revision 76. Refresh mappings and replace complete layouts through revision 75, including v2.3.0 revision 74. [Upgrade and rollback](docs/releases/v2.3.1-rc.1.md)
 
 ### v2.3.1-beta.1 — Talking with HI

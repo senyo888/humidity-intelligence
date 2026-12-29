@@ -165,6 +165,13 @@ isolation still suppresses commands.
 An unchanged ordinary ventilation request gets one attempt per target plus
 two retries on existing evaluations, at least 30 then 120 seconds apart.
 A changed intent, fresh provider evidence or a new handover can reopen it.
+A reported On to Off transition also reopens the budget for that fan during
+fixed-speed demand, even if it never reported the requested speed. The event
+sends no command. The next ordinary evaluation checks demand and gates again.
+Repeated Off reports, assumed states and restored states cannot establish
+that transition. While a fixed speed is requested, a conflicting humidifier
+mapping cannot trigger an immediate ventilation retry. HI checks the
+conflict on normal evaluations. Provider recovery still has its own checks.
 An unresolved Auto or switch Off release can retry on the periodic check at
 least five minutes after the last attempt. Confirmed release ends AQ-only
 ownership, including during isolation. Manual relinquishes ordinary ownership.
@@ -932,7 +939,11 @@ of an arbitrary interpretation.
 
 Each requested topic gets a separate current read with the same source
 permissions and bounded publication checks as the personal household
-reader. The next turn cannot implicitly choose the last of several requested
+reader. An identical structured follow-up in the same turn can reuse the
+preceding turn’s unambiguous selector until its original expiry. Each call
+checks permissions and reads current evidence again. A new subject in the
+current turn cannot create its own previous reference.
+The next turn cannot implicitly choose the last of several requested
 subjects, even when one read failed. A continued room observation preserves
 its condition, equipment selector and control dependency. Approved room
 references are rechecked and can never supply cached facts. An alert question

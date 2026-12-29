@@ -228,6 +228,62 @@ class EnvironmentalAnswers(test.AssistFixture):
         self.assertNotIn("evidence", hidden)
         self.assertNotIn("Study", str(hidden))
 
+    async def test_repeated_structured_followup_rechecks_the_publication_and_access(self):
+        sensors = publish_badges(self, study=52, kitchen=54)
+        fields = dict(topic="previous", scope="previous", purpose="reason")
+        async with self.turn(self.first, "What is the humidity in the house?") as chat:
+            initial = await self.call(home.DASHBOARD, instance=chat.llm_api, topic="humidity", scope="house")
+            self.assertEqual(initial.data["facts"]["humidity_percent"], 53)
+        async with self.turn(self.first, "Why?", conversation_id=chat.conversation_id) as chat:
+            async def explain():
+                return (await self.call(home.DASHBOARD, instance=chat.llm_api, **fields)).data
+
+            self.assertEqual((await explain())["facts"]["humidity_percent"], 53)
+            self.hass.states.async_set("sensor.example_study_humidity", "60", {
+                "device_class": "humidity", "unit_of_measurement": "%", "sampled_at": time.time() - 1,
+            })
+            refresh_badges(self, sensors)
+            fresh = await explain()
+            self.assertEqual(fresh["status"], "answered")
+            self.assertEqual(fresh["facts"]["humidity_percent"], 57)
+            await self.auth.async_update_user(self.reader, group_ids=[])
+            denied = await explain()
+            self.assertEqual(denied["status"], "denied")
+            self.assertNotIn("facts", denied)
+            await self.auth.async_update_user(self.reader, group_ids=[test.GROUP_ID_READ_ONLY])
+            self.assertEqual((await explain())["reason"], "clarify")
+
+    async def test_structured_repeat_requires_a_distinct_unexpired_preceding_turn(self):
+        publish_badges(self, study=52, kitchen=54)
+        fields = dict(topic="previous", scope="previous", purpose="reason")
+        with patch.object(test.assist, "monotonic", return_value=100):
+            async with self.turn(self.first, "What is the humidity in the house?") as chat:
+                await self.call(home.DASHBOARD, instance=chat.llm_api, topic="humidity", scope="house")
+                same = await self.call(home.DASHBOARD, instance=chat.llm_api, **fields)
+                self.assertNotIn("facts", same.data)
+        async with self.turn(self.first, "Why?", conversation_id=chat.conversation_id) as chat:
+            for now, reason in ((219, "humidity"), (219, "humidity"), (220, "clarify")):
+                with patch.object(test.assist, "monotonic", return_value=now):
+                    result = await self.call(home.DASHBOARD, instance=chat.llm_api, **fields)
+                    self.assertEqual(result.data["reason"], reason)
+
+    async def test_structured_repeat_rejects_changed_scope_and_another_conversation(self):
+        publish_badges(self)
+        await grant_rooms(self)
+        fields = dict(topic="previous", scope="previous", purpose="reason")
+        async with self.turn(self.first, "What is the mould risk in the study?") as chat:
+            initial = await self.call(home.DASHBOARD, instance=chat.llm_api, topic="mould", scope="room")
+            self.assertEqual(initial.data["facts"]["room"], "Study")
+        async with self.turn(self.first, "Why?", conversation_id=chat.conversation_id) as chat:
+            for _ in range(2):
+                response = await self.call(home.DASHBOARD, instance=chat.llm_api, **fields)
+                self.assertEqual(response.data["facts"]["room"], "Study")
+            wider = await self.call(home.DASHBOARD, instance=chat.llm_api, **{**fields, "scope": "house"})
+            self.assertNotIn("facts", wider.data)
+        async with self.turn(self.first, "Why?") as chat:
+            separate = await self.call(home.DASHBOARD, instance=chat.llm_api, **fields)
+            self.assertNotIn("facts", separate.data)
+
     async def test_unrecognised_humidity_subject_cannot_select_house_readings(self):
         publish_badges(self, study=51, kitchen=53, mean=53)
         reader = self.runtime["assist_api"].publications
@@ -354,9 +410,10 @@ class EnvironmentalAnswers(test.AssistFixture):
             for tool, topic in ((home.CONTROL, "overview"), (home.TOPIC, "windows")):
                 await self.call(tool, instance=chat.llm_api, topic=topic)
         async with self.turn(self.first, "Please explain", conversation_id=chat.conversation_id) as chat:
-            result = await self.call(home.TOPIC, instance=chat.llm_api, topic="previous")
-            self.assertEqual(result.data["reason"], "clarify")
-            self.assertNotIn("facts", result.data)
+            for _ in range(2):
+                result = await self.call(home.TOPIC, instance=chat.llm_api, topic="previous")
+                self.assertEqual(result.data["reason"], "clarify")
+                self.assertNotIn("facts", result.data)
 
     async def across(self, q, *, exclude=()):
         one = await self.question(self.first, home.DASHBOARD, q)

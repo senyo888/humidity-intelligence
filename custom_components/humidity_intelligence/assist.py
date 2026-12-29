@@ -377,6 +377,16 @@ class _Assist(llm.API):
         return llm.APIInstance(self, "", llm_context, [])
 
 
+@dataclass(frozen=True)
+class _FollowUp:
+    """Routing for a repeated structured call, without answer data or access rights."""
+
+    tool: str
+    fields: dict[str, str]
+    previous: evidence.Request
+    until: float
+
+
 @dataclass
 class _Subject:
     """One Assist API instance per chat. Remember routing only, never a tool result."""
@@ -405,6 +415,7 @@ class _Subject:
     attempt_turn: tuple[str, int] | None = None
     pending_update: bool = False
     fan_turn: tuple[str, int] | None = None
+    repeat: _FollowUp | None = None
 
     def previous(self, chat):
         """Only the last unambiguous user turn can provide a routing reference."""
@@ -445,6 +456,7 @@ class _Subject:
         self.attempted = key
 
     def record(self, chat, topic, selector=None, groups=None, count=None, *, pair=None, selection=None):
+        self.repeat = None
         self.overview = self.pending_update = False
         self.alert_signature = self.room_signature = None
         self.named_room_only = False
@@ -641,6 +653,14 @@ class _Answer(llm.Tool):
         """Route a model-selected read without requiring the dashboard to recognise a sentence."""
         subject = self.subject
         previous = subject.previous(chat)
+        until = subject.until
+        # A successful read records this turn. Only an identical follow-up
+        # can still use the prior turn's selector and original deadline.
+        repeat = subject.repeat
+        if (repeat and subject.start == chat.turn_start and subject.preceding(chat)
+                and not subject.multiple and repeat.tool == self.name
+                and repeat.fields == fields and monotonic() < repeat.until):
+            previous, until = repeat.previous, repeat.until
         selected = evidence.propose(fields, text, previous, air=air)
         words = question_words(text)
         if fields.get("topic") not in (None, "previous") and (
@@ -746,6 +766,9 @@ class _Answer(llm.Tool):
             choice = None
         result = self._read(user, chat, source, hint, focus=detail, choice_of_topic=choice,
                             quantity=count_focus(text), previous_rooms=previous_rooms)
+        if (continued and result.status == "answered" and subject.topic and not subject.multiple
+                and (fields["topic"] == "previous" or fields.get("scope") == "previous")):
+            subject.repeat = _FollowUp(self.name, fields, previous, until)
         return air_quality_answer(result, detail=selected.detail) if air == "aq" else result
 
     def _alert_panel(self, user):

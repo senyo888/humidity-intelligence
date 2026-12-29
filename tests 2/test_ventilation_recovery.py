@@ -10,7 +10,7 @@ FAN, RELAY = "fan.example", "switch.example"
 FIRST, SECOND, CO = "sensor.example_iaq_a", "sensor.example_iaq_b", "sensor.example_co"
 
 
-def _fixture(*, first=2, second=1, emergency=False):
+def _fixture(*, first=2, second=1, emergency=False, speed=100):
     module, _ = _load_target_modules()
 
     def lane(speed, minutes):
@@ -27,7 +27,7 @@ def _fixture(*, first=2, second=1, emergency=False):
             dict(entity_id=CO, sensor_type="co", level="level1", room="Sample A"),
         ],
         # Reverse configuration order to expose accidental tie breaks.
-        "aq": {"level2": lane(33, second), "level1": lane(100, first)},
+        "aq": {"level2": lane(33, second), "level1": lane(speed, first)},
     })
     hass = _FakeHass(entry, {
         "sensor.example_rh": _FakeState(55), "sensor.example_t": _FakeState(20),
@@ -60,7 +60,7 @@ async def _report(engine, eid, value, **attrs):
         await task
 
 
-def test_ordinary_retries_are_per_target_and_only_changed_intent_rearms():
+def test_ordinary_retries_are_per_target_and_changed_intent_rearms():
     async def run():
         engine, clock, flags = _fixture(first=120)
         engine.hass.states._values[FAN] = _FakeState("unknown")
@@ -89,6 +89,69 @@ def test_ordinary_retries_are_per_target_and_only_changed_intent_rearms():
             await engine.async_stop()
 
     asyncio.run(run())
+
+
+def test_reported_stop_after_speed_mismatch_reopens_only_that_fan_on_next_evaluation():
+    async def run(shared):
+        engine, clock, _ = _fixture(first=120, speed=66)
+        if shared:
+            engine.humidifiers["level1"] = dict(enabled=True, outputs=[FAN], band_adjust=0)
+        start = [(FAN, "turn_on", None), (FAN, "set_percentage", 66)]
+
+        async def check(elapsed):
+            clock[0] = 10000 + elapsed
+            await engine._periodic_check(None)
+            return _calls(engine)
+
+        try:
+            await engine.async_start()
+            assert _calls(engine) == start + [(RELAY, "turn_on", None)]
+            for elapsed in (30, 150):
+                await _report(engine, FAN, "on", percentage=75)
+                assert not _calls(engine)
+                assert await check(elapsed) == start[1:] + [(RELAY, "turn_on", None)]
+            await _report(engine, FAN, "on", percentage=70)
+            assert not await check(900)
+            await _report(engine, FAN, "off")
+            assert not _calls(engine)
+            if shared:
+                await _report(engine, FAN, "off", percentage=0)
+                await _report(engine, FAN, "on", percentage=75)
+                await _report(engine, FAN, "off")
+                assert not _calls(engine)
+            assert await check(901) == start
+            for elapsed in (902, 931, 1051, 1500):
+                await _report(engine, FAN, "off")
+                assert not _calls(engine)
+                assert await check(elapsed) == (start if elapsed in (931, 1051) else [])
+        finally:
+            await engine.async_stop()
+
+    for shared in (False, True):
+        asyncio.run(run(shared))
+
+
+def test_unreported_stop_does_not_reopen_a_fixed_request():
+    async def run(marker):
+        engine, clock, _ = _fixture(first=120, speed=66)
+        engine.hass.states._values[FAN] = _FakeState("on", {"percentage": 75})
+        try:
+            await engine.async_start()
+            _calls(engine)
+            for elapsed in (30, 150):
+                clock[0] = 10000 + elapsed
+                await engine._periodic_check(None)
+                assert (FAN, "set_percentage", 66) in _calls(engine)
+            await _report(engine, FAN, "off", **{marker: True})
+            assert not _calls(engine)
+            clock[0] += 300
+            await engine._periodic_check(None)
+            assert not _calls(engine)
+        finally:
+            await engine.async_stop()
+
+    for marker in ("assumed_state", "restored"):
+        asyncio.run(run(marker))
 
 
 def test_feedback_flapping_is_bounded_and_normal_co_inputs_are_unrestricted():

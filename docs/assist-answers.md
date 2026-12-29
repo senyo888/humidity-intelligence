@@ -518,7 +518,9 @@ again with `{"topic":"previous","scope":"previous","purpose":"reason"}`.
   `windows` as a position against target. `humidity` gives a house percentage.
 - **Follow-ups** can use `topic` set to `previous` on the original tool.
   Preserve the original subject and scope unless the resident changes
-  them. Ask for clarification when several subjects fit.
+  them. Repeating the same structured follow-up in one turn checks
+  current access and evidence again. It does not extend the time limit
+  on the original reference. Ask for clarification when several subjects fit.
 - **Multiple subjects** need one call per independent topic in the same
   turn. Retain every result’s restrictions. Give priority warnings first.
   Keep a protected answer intact even when another result can be rephrased.
