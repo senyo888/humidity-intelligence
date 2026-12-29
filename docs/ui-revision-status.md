@@ -1,5 +1,12 @@
 # Rendered UI revision
 
+**v2.3.1-rc.1 (unpublished).** Mobile and Tablet retain revision 76.
+Existing revision 76 cards from Beta 1 remain compatible. The renderer
+and stamp are unchanged, so stamp schema 1 and generator contract 1
+still apply. The standalone card is unchanged. For v2.3.0 revision 74
+or any layout through revision 75, refresh the mappings and replace the
+full saved layout. [Upgrade and rollback](releases/v2.3.1-rc.1.md).
+
 **v2.3.1-beta.1 (unpublished).** Mobile and Tablet advance from revision 74
 to 76. Revision 75 added labels for assumed and restored values in Native
 Outputs. Revision 76 uses the same high-resolution artwork from the new

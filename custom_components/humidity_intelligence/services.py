@@ -131,7 +131,7 @@ _SAFE_FILENAME_RE = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
 _OWNED_REPORT_FILENAME_PREFIX = "humidity_intelligence_"
 _OWNED_REPORT_FILENAME_SUFFIX = ".json"
 _RELEASE_CHECK_MANIFEST_VERSION_RE = re.compile(
-    r"^2\.(?:0\.(?:5|(?:[6-9]|1[0-2])(?:-(?:beta|rc)\.[1-9]\d*)?)|1\.[012](?:-(?:beta|rc)\.[1-9]\d*)?|1\.3(?:-(?:beta|rc)\.1)?|2\.0(?:-(?:beta\.[1-6]|rc\.1))?|3\.0(?:-(?:beta\.(?:[1-9]|1[0-9]|2[0-3])|rc\.[12]))?|3\.1-beta\.1)$"
+    r"^2\.(?:0\.(?:5|(?:[6-9]|1[0-2])(?:-(?:beta|rc)\.[1-9]\d*)?)|1\.[012](?:-(?:beta|rc)\.[1-9]\d*)?|1\.3(?:-(?:beta|rc)\.1)?|2\.0(?:-(?:beta\.[1-6]|rc\.1))?|3\.0(?:-(?:beta\.(?:[1-9]|1[0-9]|2[0-3])|rc\.[12]))?|3\.1-(?:beta|rc)\.1)$"
 )
 _SENSITIVE_ATTR_EXACT = {
     "access_token",
@@ -1753,7 +1753,7 @@ def _release_check_manifest_status(manifest_version: Optional[str]) -> Tuple[str
     accepted = (
         "v2.0.5, v2.0.6-v2.0.12 and v2.1.0-v2.1.2 (beta/rc/stable), "
         "v2.1.3 (beta.1, rc.1, stable), v2.2.0 (beta.1–6, rc.1, stable), "
-        "v2.3.0 (beta.1–23, rc.1–2, stable) and v2.3.1-beta.1"
+        "v2.3.0 (beta.1–23, rc.1–2, stable) and v2.3.1 (beta.1, rc.1)"
     )
     if manifest_version and _RELEASE_CHECK_MANIFEST_VERSION_RE.fullmatch(manifest_version):
         return "pass", f"Manifest version {version} matches the release-check contract for {accepted}."

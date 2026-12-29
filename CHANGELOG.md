@@ -8,6 +8,12 @@ This project follows a practical changelog format for Home Assistant and HACS us
 
 ## Unreleased
 
+### v2.3.1-rc.1 — Talking with HI
+
+- Accept RC.1 in the controller package builder and the admin-only `v205_release_check`. Both package formats still require `helpers/evidence_request.py`.
+- Keep the conversation, control and CO clearance behaviour from Beta 1. No settings migration is required.
+- Keep Mobile and Tablet at revision 76. Refresh mappings and replace complete layouts through revision 75, including v2.3.0 revision 74. [Upgrade and rollback](docs/releases/v2.3.1-rc.1.md)
+
 ### v2.3.1-beta.1 — Talking with HI
 
 - Let compatible Assist and MCP clients request the evidence behind an answer using the existing read-only tools. Older calls remain available.

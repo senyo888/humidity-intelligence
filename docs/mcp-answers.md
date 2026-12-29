@@ -18,7 +18,7 @@ It has its own opt-in, identity checks and argument contract.
 
 ## Asking for specific facts
 
-In the **2.3.1 beta**, authenticated MCP clients can choose a live
+In the **2.3.1 candidates**, authenticated MCP clients can choose a live
 `topic` on the [corresponding tool](assist-answers.md#requesting-evidence).
 The client interprets the question, keeps its scope and makes one fresh
 call for each fact requested. An indoor humidity reading can remain useful

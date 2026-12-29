@@ -77,7 +77,9 @@ to ppm or ppb in its integration or template; do not guess or relabel a differen
 measurement. The warning clears when the units are supported. Missing or invalid
 readings still remain unavailable, and the warning never changes control outputs.
 
-### CO clearance in the v2.3.1-beta.1 candidate
+<a id="co-clearance-in-the-v231-beta1-candidate"></a>
+
+### CO clearance in the v2.3.1 candidates
 
 Any valid configured CO source at or above the existing start threshold can still
 activate the highest-priority emergency, including when another source is invalid.
@@ -161,7 +163,7 @@ tasks to stop, discarding queued follow-ups before entry data is removed.
 ## Validation and rollback
 
 For the current candidate, see the [validation workflow](../.github/workflows/validate.yml)
-and the [v2.3.1-beta.1 upgrade and rollback guide](releases/v2.3.1-beta.1.md).
+and the [v2.3.1-rc.1 upgrade and rollback guide](releases/v2.3.1-rc.1.md).
 
 ### Historical v2.1.2 checks and rollback
 

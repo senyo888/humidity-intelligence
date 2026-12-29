@@ -20,10 +20,10 @@ approval.
   All include the outdoor observer and shared card renderer. Beta 2 through Beta 4 require the standalone mini-card. Beta 3 and Beta 4 also require the timing receiver.
   RC1 requires the same guidance files as Beta 6, including the mini-card, report receiver, combined rooms and opening response. Builds with report-time support include their receiver. The optional Zigbee2MQTT listener is installed separately on the bridge. External
   consumers must recognize that contract to accept the artifact.
-  The v2.3.0 betas 1–23, RC.1, RC.2, Stable and the unpublished
-  `2.3.1-beta.1` use `hi-package-public-v23-conventional-1`.
-  Both RCs and v2.3.0 require the same files as Beta 23.
-  The 2.3.1 beta additionally requires `helpers/evidence_request.py`.
+  The v2.3.0 betas 1–23, RC.1, RC.2 and Stable use `hi-package-public-v23-conventional-1`.
+  Both v2.3.0 RCs and v2.3.0 Stable require the same files as Beta 23.
+  The unpublished `2.3.1-beta.1` and `2.3.1-rc.1` use the same contract
+  and additionally require `helpers/evidence_request.py`.
   Older package versions reject this helper.
   All these candidates require the final V2.2 guidance files plus `mcp.py`, `helpers/answers.py`,
   `helpers/output_binding.py`, `helpers/score_reading.py` and

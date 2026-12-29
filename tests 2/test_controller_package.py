@@ -59,6 +59,7 @@ class ControllerPackageTests(unittest.TestCase):
         self.assertEqual(BUILDER.V23_CONTRACT_ID, BUILDER._contract_for_version("2.3.0-rc.2"))
         self.assertEqual(BUILDER.V23_CONTRACT_ID, BUILDER._contract_for_version("2.3.0"))
         self.assertEqual(BUILDER.V23_CONTRACT_ID, BUILDER._contract_for_version("2.3.1-beta.1"))
+        self.assertEqual(BUILDER.V23_CONTRACT_ID, BUILDER._contract_for_version("2.3.1-rc.1"))
         self.assertEqual(BUILDER.V23_CONTRACT_ID, BUILDER._contract_for_version("2.3.0-rc.1"))
         self.assertEqual(BUILDER.V23_CONTRACT_ID, BUILDER._contract_for_version("2.3.0-beta.23"))
         self.assertEqual(BUILDER.V23_CONTRACT_ID, BUILDER._contract_for_version("2.3.0-beta.22"))
@@ -75,7 +76,8 @@ class ControllerPackageTests(unittest.TestCase):
         self.assertEqual(BUILDER.V23_CONTRACT_ID, BUILDER._contract_for_version("2.3.0-beta.11"))
         self.assertEqual(BUILDER.V23_CONTRACT_ID, BUILDER._contract_for_version("2.3.0-beta.10"))
         for version in (
-            "2.3.1-beta.01", "2.3.1-beta.2", "2.3.1-beta.1+build", "2.3.1-rc.1",
+            "2.3.1-beta.01", "2.3.1-beta.2", "2.3.1-beta.1+build",
+            "2.3.1-rc.01", "2.3.1-rc.2", "2.3.1-rc.1+build",
             "2.3.0-beta.01", "2.3.0-beta.02", "2.3.0-beta.03", "2.3.0-beta.04", "2.3.0-beta.05", "2.3.0-beta.06", "2.3.0-beta.07", "2.3.0-beta.08", "2.3.0-beta.09", "2.3.0-beta.010", "2.3.0-beta.24", "2.3.0-beta.023", "2.3.0-beta.022", "2.3.0-beta.021", "2.3.0-beta.020", "2.3.0-beta.019", "2.3.0-beta.018", "2.3.0-beta.017", "2.3.0-beta.016", "2.3.0-beta.015", "2.3.0-beta.014", "2.3.0-beta.013", "2.3.0-beta.012", "2.3.0-beta.011", "2.3.0-rc.01", "2.3.0-rc.3", "2.3.0-rc.02", "2.3.0-rc.2+build", "2.3.0-rc.1+build", "2.3.1", "2.3.0+build",
             "2.1.3-beta.01", "2.1.3-beta.1+build", "2.1.3-beta.2", "2.1.3-rc.2", "2.1.3-rc.01", "2.1.4",
             "2.2.0-beta.01", "2.2.0-beta.7", "2.2.0-rc.2", "2.2.0-rc.01", "2.2.1", "3.0.0", "2.1.0-beta.0", "2.1.0-alpha.1", "2.1.0-beta.01",
@@ -175,6 +177,7 @@ class ControllerPackageTests(unittest.TestCase):
         read_blob = BUILDER._read_blob
         for version, paths, error in (
             ("2.3.1-beta.1", stable23, "Required V2.3 file is missing: helpers/evidence_request.py"),
+            ("2.3.1-rc.1", stable23, "Required V2.3 file is missing: helpers/evidence_request.py"),
             ("2.3.0", stable23 | {"helpers/evidence_request.py"}, "Structured requests require"),
             ("2.2.0-beta.1", BUILDER.V22_GUIDANCE_FILES - {"outdoor/model.py"}, "Required guidance file is missing"),
             ("2.2.0-beta.2", BUILDER.V22_GUIDANCE_FILES, "Required guidance file is missing"),
