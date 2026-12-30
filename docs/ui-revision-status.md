@@ -179,6 +179,10 @@ retains its size and revision meaning.
 | UI differs | The revisions differ without an established upgrade relationship, including a card retained after backend rollback. Use the matching backend export. |
 | UI unverified | Revision evidence is missing, unsupported, disconnected or cannot be associated with this card. No current-status claim is made. |
 
+If cards disappear after reconnecting, try the
+[dashboard recovery steps](support.md#missing-cards-after-reconnecting)
+before replacing any saved YAML.
+
 ## Updating a card
 
 1. Use HI's existing `refresh_ui` and `view_cards` workflow to obtain fresh exports.
