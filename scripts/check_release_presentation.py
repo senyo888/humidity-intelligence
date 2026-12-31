@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import argparse
+from html.parser import HTMLParser
 import json
 from pathlib import Path
 import re
+import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
 NOTES = "## Maintainer notes"
@@ -59,6 +61,119 @@ def check_pr_notes(body: str, previous: str | None = None) -> list[str]:
     return []
 
 
+class _Homepage(HTMLParser):
+    """Read authored HTML, including disclosures, without running a browser."""
+
+    _VOID = frozenset("area base br col embed hr img input link meta param source track wbr".split())
+
+    def __init__(self):
+        super().__init__()
+        self.root = ET.Element("document")
+        self.stack = [self.root]
+
+    def handle_starttag(self, tag, attrs):
+        node = ET.Element(tag, {key: value or "" for key, value in attrs})
+        if not _hidden(node):
+            self.stack[-1].append(node)
+        # Detached subtrees keep their own children out of the visible document.
+        if tag not in self._VOID:
+            self.stack.append(node)
+
+    def handle_endtag(self, tag):
+        if len(self.stack) > 1 and self.stack[-1].tag == tag:
+            self.stack.pop()
+
+    def handle_data(self, data):
+        node = self.stack[-1]
+        if len(node):
+            node[-1].tail = (node[-1].tail or "") + data
+        else:
+            node.text = (node.text or "") + data
+
+
+def _hidden(node: ET.Element) -> bool:
+    # Computed CSS and viewport behaviour need the separate browser checks.
+    return (
+        node.tag in {"template", "script", "style", "noscript"}
+        or (node.tag == "dialog" and "open" not in node.attrib)
+        or "hidden" in node.attrib
+        or "inert" in node.attrib
+        or node.get("aria-hidden", "").strip().lower() == "true"
+        or bool(re.search(
+            r"(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*(?:hidden|collapse))\b",
+            node.get("style", ""), re.I,
+        ))
+    )
+
+
+def _has_link(node: ET.Element, href: str) -> bool:
+    return any(a.get("href") == href and "".join(a.itertext()).strip() for a in node.iter("a"))
+
+
+def _check_homepage(site: str, changelog: str) -> list[str]:
+    page = _Homepage()
+    page.feed(site)
+    page.close()
+    sections = page.root.findall(".//main/section")
+    order = ["hero", "about", "stability", "inside", "hi-mcp", "harmonization", "ventilation"]
+    names = ["hero" if "hero" in s.get("class", "").split() else s.get("id") for s in sections]
+    if names[:len(order)] != order or any(names.count(name) != 1 for name in order):
+        return ["Keep the homepage order: hero, About, Stability Score, everyday control, "
+                "HI MCP, Stable upgrade guidance, Ventilation Guidance."]
+
+    errors = []
+    _, about, score, _, feature, _, ventilation = sections[:len(order)]
+    if ventilation.find(".//img[@src='assets/release_banner/v2.2_ventilation-guidance.jpg']") is None:
+        errors.append("Keep the v2.2 artwork with the earlier Ventilation Guidance feature.")
+
+    # The archived artwork may be collapsible. Current links must stand on their own.
+    for parent in page.root.findall(".//details/.."):
+        for disclosure in parent.findall("details"):
+            parent.remove(disclosure)
+    if not _has_link(about, "guides/humidity-air-quality-control/"):
+        errors.append("About Humidity Intelligence must link to the control guide.")
+    if not _has_link(score, "guides/stability-score/"):
+        errors.append("The Stability Score summary must link to its guide.")
+    if feature.find(".//img[@src='assets/release_banner/v2.3_hi-mcp.png']") is None:
+        errors.append("Keep the HI MCP artwork visible in the HI MCP section.")
+    repo = "https://github.com/senyo888/humidity-intelligence"
+    if any(
+        link.get("href", "").startswith(f"{repo}/releases/tag/")
+        for section in sections[:4]
+        for link in section.iter("a")
+    ):
+        errors.append("Keep release links after the introduction and everyday control.")
+    lead = next((n for n in feature.iter() if "release-lede" in n.get("class", "").split()), None)
+    if lead is None or not _has_link(lead, f"{repo}/discussions/181"):
+        errors.append("Show the community discussion link beside the HI MCP example.")
+    example = lead.find(".//figure") if lead is not None else None
+    if (
+        example is None
+        or "signed-in assist" not in example.findtext("figcaption", "").lower()
+        or sum(bool("".join(p.itertext()).strip()) for p in example.iter("p")) < 2
+    ):
+        errors.append("Keep the signed-in Assist example visible beside the community invitation.")
+
+    # The integration manifest may describe an unpublished candidate.
+    stable = re.search(
+        r"^## (v\d+\.\d+\.\d+) — (?:Published )?Stable \(\d{4}-\d{2}-\d{2}\)",
+        changelog, re.M,
+    )
+    statuses = [n for n in page.root.iter() if "release-status" in n.get("class", "").split()]
+    if not stable:
+        errors.append("Cannot identify the published Stable release in CHANGELOG.md.")
+    elif len(statuses) != 1 or statuses[0] not in feature.iter():
+        errors.append("Show the Stable release details once in HI MCP outside setup instructions.")
+    else:
+        status = statuses[0]
+        label = " ".join(status.itertext())
+        if not re.search(rf"\b{re.escape(stable[1])}\b\s*·\s*Stable\b", label, re.I):
+            errors.append(f"Show {stable[1]} as the published Stable version in HI MCP.")
+        if not _has_link(status, f"{repo}/releases/tag/{stable[1]}"):
+            errors.append(f"Link the visible Stable details to the {stable[1]} release.")
+    return errors
+
+
 def check_sources(root: Path, wiki_root: Path | None = None) -> list[str]:
     errors = []
     readme = (root / "README.md").read_text(encoding="utf-8")
@@ -84,17 +199,8 @@ def check_sources(root: Path, wiki_root: Path | None = None) -> list[str]:
         errors.append("Website must retain its original product hero and logo.")
     elif "release_banner/" in hero.group(0):
         errors.append("Release artwork belongs below the original product hero.")
-    feature = re.search(r'<section [^>]*id="hi-mcp".*?</section>', site, re.S)
-    mcp_art = 'src="assets/release_banner/v2.3_hi-mcp.png"'
-    if hero is None or feature is None or feature.start() < hero.end() or mcp_art not in feature.group():
-        errors.append("Feature HI MCP below the product hero.")
-    archive_art = 'src="assets/release_banner/v2.2_ventilation-guidance.jpg"'
-    if feature is None or archive_art not in site[feature.end():]:
-        errors.append("Keep the v2.2 artwork with the earlier Ventilation Guidance feature.")
-
-    stability = re.search(r'<section [^>]*id="stability".*?</section>', site, re.S)
-    if stability is None or 'href="guides/stability-score/"' not in stability.group(0):
-        errors.append("The Stability Score summary must link to its guide.")
+    changelog = (root / "CHANGELOG.md").read_text(encoding="utf-8")
+    errors.extend(_check_homepage(site, changelog))
     guide = (root / "site/guides/stability-score/index.html").read_text(encoding="utf-8")
     artwork = ('src="../../assets/release_banner/v2.1_release.png"',
                'class="led-layer"', 'class="pause-motion"')

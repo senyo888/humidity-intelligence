@@ -131,6 +131,14 @@ class WorkflowConfigurationTests(unittest.TestCase):
         )
         self.assertNotIn("python -m compileall -q .", workflow)
 
+    def test_validate_runs_full_pages_and_presentation_suites(self) -> None:
+        workflow = (ROOT / ".github/workflows/validate.yml").read_text(encoding="utf-8")
+        lines = {line.strip() for line in workflow.splitlines()}
+        # Match a complete command so a single test selector cannot narrow coverage.
+        self.assertIn('run: python "tests 2/test_pages_site.py"', lines)
+        self.assertIn("python scripts/check_release_presentation.py", lines)
+        self.assertIn('run: python -m pytest -q "tests 2/test_release_presentation.py"', lines)
+
     def test_validate_executes_generated_card_renderers(self) -> None:
         workflow = (ROOT / ".github" / "workflows" / "validate.yml").read_text(
             encoding="utf-8"

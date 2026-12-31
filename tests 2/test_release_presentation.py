@@ -1,6 +1,7 @@
 """Keep release emphasis separate from product identity and human-owned notes."""
 import importlib.util
 from pathlib import Path
+import re
 from unittest.mock import patch
 
 import pytest
@@ -13,6 +14,97 @@ spec.loader.exec_module(module)
 
 def test_owned_presentation_contract_is_preserved():
     assert module.check_sources(ROOT) == []
+
+
+def _check_page(html):
+    """Exercise the production checker against an alternate in-memory homepage."""
+    read = Path.read_text
+
+    def override(path, *args, **kwargs):
+        if path == ROOT / "site/index.html":
+            return html
+        return read(path, *args, **kwargs)
+
+    with patch.object(Path, "read_text", override):
+        return module.check_sources(ROOT)
+
+
+@pytest.mark.parametrize("first,second", [
+    ("about", "stability"),
+    ("stability", "inside"),
+    ("inside", "hi-mcp"),
+    ("hi-mcp", "harmonization"),
+    ("harmonization", "ventilation"),
+])
+def test_rejects_swapped_homepage_sections(first, second):
+    html = (ROOT / "site/index.html").read_text(encoding="utf-8")
+    start = html.rindex("<section ", 0, html.index(f'id="{first}"'))
+    middle = html.rindex("<section ", 0, html.index(f'id="{second}"'))
+    end = html.index("</section>", middle) + len("</section>")
+    assert _check_page(html[:start] + html[middle:end] + html[start:middle] + html[end:])
+
+
+@pytest.mark.parametrize("target", ["release-status", "discussions/181"])
+@pytest.mark.parametrize("wrapper", [
+    "<details><summary>Setup</summary>{}</details>",
+    "<div hidden>{}</div>",
+    '<div aria-hidden="true">{}</div>',
+    '<div style="display: none">{}</div>',
+    "<!-- {} -->",
+    "<template>{}</template>",
+    "<dialog><div>{}</div></dialog>",
+    "<noscript>{}</noscript>",
+    '<div style="visibility: hidden !important">{}</div>',
+])
+def test_stable_and_community_links_must_be_visible(target, wrapper):
+    html = (ROOT / "site/index.html").read_text(encoding="utf-8")
+    tag = "div" if target == "release-status" else "a"
+    start = html.rindex(f"<{tag} ", 0, html.index(target))
+    end = html.index(f"</{tag}>", start) + len(f"</{tag}>")
+    assert _check_page(html[:start] + wrapper.format(html[start:end]) + html[end:])
+
+
+@pytest.mark.parametrize("pattern,replacement", [
+    (r"[Vv]\d+\.\d+\.\d+ · Stable", "Unpublished candidate"),
+    (r"releases/tag/v\d+\.\d+\.\d+", "releases/tag/next"),
+    ("discussions/181", "discussions/18"),
+    ('class="release-status"', 'class="release-status" hidden'),
+    (r"<strong>[Vv](?=\d+\.\d+\.\d+ · Stable)", "<strong hidden>v"),
+])
+def test_rejects_incorrect_or_hidden_release_information(pattern, replacement):
+    html = (ROOT / "site/index.html").read_text(encoding="utf-8")
+    changed, count = re.subn(pattern, replacement, html, count=1)
+    assert count == 1
+    assert _check_page(changed)
+
+
+@pytest.mark.parametrize("wrapper", [
+    "",
+    "<details><summary>Setup</summary>{}</details>",
+    "<div hidden>{}</div>",
+    '<figure class="hi-conversation"><figcaption>Signed-in Assist</figcaption></figure>',
+])
+def test_discussion_must_keep_a_visible_conversation_example(wrapper):
+    html = (ROOT / "site/index.html").read_text(encoding="utf-8")
+    start = html.index('<figure class="hi-conversation"')
+    end = html.index("</figure>", start) + len("</figure>")
+    changed = html[:start] + wrapper.format(html[start:end]) + html[end:]
+    assert _check_page(changed)
+
+
+def test_release_links_cannot_return_to_the_product_hero():
+    html = (ROOT / "site/index.html").read_text(encoding="utf-8")
+    link = '<a href="https://github.com/senyo888/humidity-intelligence/releases/tag/next">Release</a>'
+    assert _check_page(html.replace("</h1>", "</h1>" + link, 1))
+
+
+def test_published_version_follows_the_changelog():
+    html = (ROOT / "site/index.html").read_text(encoding="utf-8")
+    updated = re.sub(r"[Vv]\d+\.\d+\.\d+", "v9.8.7", html)
+    dated = "## v9.8.7 — Published Stable (2030-01-01)"
+    assert module._check_homepage(updated, dated) == []
+    assert module._check_homepage(html, dated)
+    assert module._check_homepage(updated, "## Unreleased")
 
 
 def test_reserved_notes_survive_agent_summary_changes():
