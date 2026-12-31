@@ -7,9 +7,11 @@ from html.parser import HTMLParser
 import json
 from pathlib import Path
 import re
+from urllib.parse import urlsplit
 import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
+REPO_PATH = "/senyo888/humidity-intelligence"
 NOTES = "## Maintainer notes"
 RESERVED = "<!-- Reserved for the maintainer's manual notes. -->"
 
@@ -66,12 +68,22 @@ class _Homepage(HTMLParser):
 
     _VOID = frozenset("area base br col embed hr img input link meta param source track wbr".split())
 
+    _OPTIONAL_END = frozenset(
+        "html head body li dt dd p rt rp optgroup option colgroup thead tbody tfoot tr td th".split()
+    )
+    _CLOSES_P = frozenset(
+        "address article aside blockquote details div dl fieldset figcaption figure footer form "
+        "h1 h2 h3 h4 h5 h6 header hgroup hr main menu nav ol p pre search section table ul".split()
+    )
+
     def __init__(self):
         super().__init__()
         self.root = ET.Element("document")
         self.stack = [self.root]
 
     def handle_starttag(self, tag, attrs):
+        if self.stack[-1].tag == "p" and tag in self._CLOSES_P:
+            self.stack.pop()
         node = ET.Element(tag, {key: value or "" for key, value in attrs})
         if not _hidden(node):
             self.stack[-1].append(node)
@@ -80,8 +92,15 @@ class _Homepage(HTMLParser):
             self.stack.append(node)
 
     def handle_endtag(self, tag):
-        if len(self.stack) > 1 and self.stack[-1].tag == tag:
-            self.stack.pop()
+        # An ancestor can close an optional child, as in <div><p>text</div>.
+        # Never skip a required wrapper or unwind the stack for a stray end tag.
+        for index in range(len(self.stack) - 1, 0, -1):
+            current = self.stack[index].tag
+            if current == tag:
+                del self.stack[index:]
+                return
+            if current not in self._OPTIONAL_END:
+                return
 
     def handle_data(self, data):
         node = self.stack[-1]
@@ -110,6 +129,19 @@ def _has_link(node: ET.Element, href: str) -> bool:
     return any(a.get("href") == href and "".join(a.itertext()).strip() for a in node.iter("a"))
 
 
+def _is_release_link(href: str) -> bool:
+    """Match this repository's release index and subpaths, ignoring queries and fragments."""
+    try:
+        url = urlsplit(href.strip())
+    except ValueError:
+        return False
+    if url.scheme not in {"", "http", "https"} or url.hostname != "github.com":
+        return False
+    path = url.path.lower()
+    releases = f"{REPO_PATH}/releases"
+    return path == releases or path.startswith(releases + "/")
+
+
 def _check_homepage(site: str, changelog: str) -> list[str]:
     page = _Homepage()
     page.feed(site)
@@ -136,9 +168,9 @@ def _check_homepage(site: str, changelog: str) -> list[str]:
         errors.append("The Stability Score summary must link to its guide.")
     if feature.find(".//img[@src='assets/release_banner/v2.3_hi-mcp.png']") is None:
         errors.append("Keep the HI MCP artwork visible in the HI MCP section.")
-    repo = "https://github.com/senyo888/humidity-intelligence"
+    repo = f"https://github.com{REPO_PATH}"
     if any(
-        link.get("href", "").startswith(f"{repo}/releases/tag/")
+        _is_release_link(link.get("href", ""))
         for section in sections[:4]
         for link in section.iter("a")
     ):
@@ -147,9 +179,11 @@ def _check_homepage(site: str, changelog: str) -> list[str]:
     if lead is None or not _has_link(lead, f"{repo}/discussions/181"):
         errors.append("Show the community discussion link beside the HI MCP example.")
     example = lead.find(".//figure") if lead is not None else None
+    caption = example.find("figcaption") if example is not None else None
+    label = "".join(caption.itertext()) if caption is not None else ""
     if (
         example is None
-        or "signed-in assist" not in example.findtext("figcaption", "").lower()
+        or "signed-in assist" not in " ".join(label.lower().split())
         or sum(bool("".join(p.itertext()).strip()) for p in example.iter("p")) < 2
     ):
         errors.append("Keep the signed-in Assist example visible beside the community invitation.")

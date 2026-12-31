@@ -92,10 +92,68 @@ def test_discussion_must_keep_a_visible_conversation_example(wrapper):
     assert _check_page(changed)
 
 
-def test_release_links_cannot_return_to_the_product_hero():
+def test_paragraph_can_end_with_its_parent():
     html = (ROOT / "site/index.html").read_text(encoding="utf-8")
-    link = '<a href="https://github.com/senyo888/humidity-intelligence/releases/tag/next">Release</a>'
-    assert _check_page(html.replace("</h1>", "</h1>" + link, 1))
+    link = html.index('href="guides/humidity-air-quality-control/"', html.index('id="about"'))
+    end = html.index("</p>", link)
+    assert _check_page(html[:end] + html[end + len("</p>"):]) == []
+
+
+def test_omitted_end_tags_keep_hidden_content_separate():
+    html = (ROOT / "site/index.html").read_text(encoding="utf-8")
+    start = html.index('<p><a class="text-link" href="guides/humidity-air-quality-control/"')
+    # A hidden paragraph ends when the next paragraph starts.
+    assert _check_page(html[:start] + "<p hidden>Hidden" + html[start:]) == []
+    # Closing the paragraph implicitly must not expose a link inside a hidden parent.
+    end = html.index("</p>", start)
+    changed = html[:start] + "<div hidden>" + html[start:end] + "</div>" + html[end + len("</p>"):]
+    assert _check_page(changed) == ["About Humidity Intelligence must link to the control guide."]
+
+
+@pytest.mark.parametrize("label, visible", [
+    ("<strong>Signed-in Assist</strong>", True),
+    ("Signed-<em>in</em>\n  Assist", True),
+    ("<strong hidden>Signed-in Assist</strong>", False),
+    ("Signed-in <span aria-hidden='true'>Assist</span>", False),
+])
+def test_example_label_uses_visible_caption_text(label, visible):
+    html = (ROOT / "site/index.html").read_text(encoding="utf-8")
+    changed = html.replace("<figcaption>Signed-in Assist", "<figcaption>" + label, 1)
+    assert changed != html
+    assert _check_page(changed) == ([] if visible else [
+        "Keep the signed-in Assist example visible beside the community invitation."
+    ])
+
+
+@pytest.mark.parametrize("href", [
+    "https://github.com/senyo888/humidity-intelligence/releases/tag/next",
+    "https://github.com/senyo888/Humidity-Intelligence/releases/tag/v2.3.0",
+    "https://GITHUB.COM/Senyo888/Humidity-Intelligence/releases",
+    "https://github.com/senyo888/humidity-intelligence/releases",
+    "https://github.com/senyo888/humidity-intelligence/releases/latest",
+    "https://github.com/senyo888/humidity-intelligence/releases?after=v2.3.0",
+    "https://github.com/senyo888/humidity-intelligence/releases/latest#assets",
+    "//github.com/senyo888/humidity-intelligence/releases/",
+])
+def test_release_links_cannot_return_to_the_product_hero(href):
+    html = (ROOT / "site/index.html").read_text(encoding="utf-8")
+    link = f'<a href="{href}">Release</a>'
+    assert _check_page(html.replace("</h1>", "</h1>" + link, 1)) == [
+        "Keep release links after the introduction and everyday control."
+    ]
+
+
+@pytest.mark.parametrize("href", [
+    "https://github.com/another/humidity-intelligence/releases",
+    "https://github.com/senyo888/humidity-intelligence-docs/releases",
+    "https://github.com/senyo888/humidity-intelligence/releases-notes",
+    "https://github.com.example.org/senyo888/humidity-intelligence/releases",
+    "https://example.org/?next=https://github.com/senyo888/humidity-intelligence/releases",
+])
+def test_other_links_are_not_hi_releases(href):
+    html = (ROOT / "site/index.html").read_text(encoding="utf-8")
+    link = f'<a href="{href}">Reference</a>'
+    assert _check_page(html.replace("</h1>", "</h1>" + link, 1)) == []
 
 
 def test_published_version_follows_the_changelog():
