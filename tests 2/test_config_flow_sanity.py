@@ -1645,7 +1645,7 @@ def test_alert_form_input_payload_helper_preserves_add_and_edit_semantics():
     }
 
 
-def test_v1_mobile_is_deprecated_but_available_in_candidate():
+def test_v1_mobile_is_deprecated_but_available():
     config_source = (INTEGRATION_ROOT / "config_flow.py").read_text(encoding="utf-8")
     strings = json.loads((INTEGRATION_ROOT / "strings.json").read_text(encoding="utf-8"))
     translations = json.loads(
@@ -1661,11 +1661,15 @@ def test_v1_mobile_is_deprecated_but_available_in_candidate():
     assert "Create Dashboard Automatically" not in config_source
     assert 'value="create_dashboard"' not in config_source
 
+    layout_hint = strings["config"]["step"]["ui_install"]["data_description"]["ui_layouts"]
+    assert layout_hint == translations["config"]["step"]["ui_install"]["data_description"]["ui_layouts"]
+    assert "V1 Mobile remains available" in layout_hint
+    assert "in this candidate" not in layout_hint.casefold()
+    assert "deprecated for new dashboards" in layout_hint
+
     for payload in (strings, translations):
         step = payload["config"]["step"]["ui_install"]
         description = step["description"] + step["data_description"]["ui_layouts"]
-        assert "V1 Mobile remains available in this candidate" in description
-        assert "deprecated for new dashboards" in description
         assert "Use V2 Mobile for new dashboards" in description
         assert "Removing V1 Mobile requires a separate approved migration" in description
         assert "Manual-card layouts" in description

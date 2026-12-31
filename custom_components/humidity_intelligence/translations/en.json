@@ -434,7 +434,7 @@
           "skip": "Continue without reviewing dashboard add-ons"
         },
         "data_description": {
-          "ui_layouts": "If File Editor was open, refresh its file tree. A file such as /config/humidity_intelligence_cards_v2_mobile.yaml is a retained legacy root file and is no longer refreshed. V1 Mobile remains available in this candidate but is deprecated for new dashboards. Use V2 Mobile for new dashboards. Removing V1 Mobile requires a separate approved migration."
+          "ui_layouts": "If File Editor was open, refresh its file tree. A file such as /config/humidity_intelligence_cards_v2_mobile.yaml is a retained legacy root file and is no longer refreshed. V1 Mobile remains available but is deprecated for new dashboards. Use V2 Mobile for new dashboards. Removing V1 Mobile requires a separate approved migration."
         }
       },
       "ventilation_guidance": {
