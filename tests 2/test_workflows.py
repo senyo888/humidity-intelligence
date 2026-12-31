@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import pathlib
 import re
+import shlex
 import shutil
 import os
 import stat
@@ -87,7 +88,7 @@ class WorkflowConfigurationTests(unittest.TestCase):
                 textwrap.dedent(
                     f"""\
                     #!/usr/bin/env bash
-                    printf '%s\n' "$@" > {marker}
+                    printf '%s\n' "$@" > {shlex.quote(str(marker))}
                     exit 0
                     """
                 ),

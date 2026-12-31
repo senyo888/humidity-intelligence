@@ -830,7 +830,7 @@ CO emergency pressure. Details are in
 >
 > **You** — Check again.
 >
-> **Assist** — It still reports Auto. The fan chooses its own speed.
+> **Assist** — It still reports Auto, matching HI’s request.
 
 HI rechecks your access and the latest evidence as you ask.
 HI compares each fan’s [reported mode or speed](docs/assist-answers.md#fan-reports)
