@@ -198,7 +198,8 @@ class NativeCancelTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(legacy=legacy):
                 station = {role: record.id for role, record in sensors.items()}
                 old = {**station, 'use_ha_report_times': legacy, 'system_effort_views': []}
-                entry = ConfigEntry(domain='humidity_intelligence', version=1, minor_version=1,
+                entry = ConfigEntry(domain='humidity_intelligence', version=1,
+                    minor_version=config_flow.HumidityIntelligenceConfigFlow.MINOR_VERSION,
                     title='Example HI', source='user', unique_id=None, discovery_keys=MappingProxyType({}),
                     subentries_data=[], data={'telemetry': [self.sensor]}, options={'ventilation_guidance': old})
                 manager = self.hass.config_entries
@@ -221,7 +222,8 @@ class NativeCancelTests(unittest.IsolatedAsyncioTestCase):
 
         sensors = self.outdoor_pair()
         station = {role: record.entity_id for role, record in sensors.items()}
-        entry = ConfigEntry(domain='humidity_intelligence', version=1, minor_version=1,
+        entry = ConfigEntry(domain='humidity_intelligence', version=1,
+            minor_version=config_flow.HumidityIntelligenceConfigFlow.MINOR_VERSION,
             title='Example HI', source='user', unique_id=None, discovery_keys=MappingProxyType({}),
             subentries_data=[], data={'telemetry': [self.sensor]}, options={'custom_target_low': 48})
         manager = self.hass.config_entries
@@ -737,7 +739,8 @@ class NativeCancelTests(unittest.IsolatedAsyncioTestCase):
         """Use HA's own dispatch and validation for every top-level options route."""
         from homeassistant import config_entries
 
-        entry = ConfigEntry(domain='humidity_intelligence', version=1, minor_version=1,
+        entry = ConfigEntry(domain='humidity_intelligence', version=1,
+            minor_version=config_flow.HumidityIntelligenceConfigFlow.MINOR_VERSION,
             title='Example HI', source='user', unique_id=None, discovery_keys=MappingProxyType({}),
             subentries_data=[], data={'telemetry': [self.sensor]}, options={})
         manager = self.hass.config_entries
@@ -829,7 +832,8 @@ class NativeCancelTests(unittest.IsolatedAsyncioTestCase):
                 "humidity_high": "7", "mould_risk": 8, "legacy": "keep",
             }, "legacy_key": 8,
         }
-        entry = ConfigEntry(domain="humidity_intelligence", version=1, minor_version=1,
+        entry = ConfigEntry(domain="humidity_intelligence", version=1,
+            minor_version=config_flow.HumidityIntelligenceConfigFlow.MINOR_VERSION,
             title="Example HI", source="user", unique_id=None, discovery_keys=MappingProxyType({}),
             subentries_data=[], data={"telemetry": [self.sensor], "zones": {"zone1": {"enabled": True}}},
             options={"zones": {"zone2": copy.deepcopy(original)}, "level_labels": {"level1": "Lower"}})
@@ -1349,7 +1353,8 @@ class NativeCancelTests(unittest.IsolatedAsyncioTestCase):
         lane = {'enabled': False, 'triggers': ['iaq_bad', 'legacy'], 'outputs': [],
                 'run_duration': 30, 'output_level': 'auto',
                 'thresholds': {'pm25_high': '41', 'legacy': 19}}
-        entry = ConfigEntry(domain='humidity_intelligence', version=1, minor_version=1,
+        entry = ConfigEntry(domain='humidity_intelligence', version=1,
+            minor_version=config_flow.HumidityIntelligenceConfigFlow.MINOR_VERSION,
             title='Example HI', source='user', unique_id=None, discovery_keys=MappingProxyType({}),
             subentries_data=[], data={'telemetry': telemetry, 'aq': {'level1': sibling, 'level2': lane}},
             options={})
