@@ -71,6 +71,83 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
             await self.hass.async_block_till_done()
             await asyncio.sleep(0)
 
+    async def test_danger_publication_uses_the_registered_entities_in_every_setup_order(self):
+        """Interleave platform setup and deliver events before and after registration."""
+        from unittest.mock import Mock, patch
+
+        sensor = importlib.import_module(PACKAGE + ".sensor")
+        binary = importlib.import_module(PACKAGE + ".binary_sensor")
+        engine = importlib.import_module(PACKAGE + ".automations.engine")
+        rh = "sensor.example_humidity"
+        temp = "sensor.example_temperature"
+        self.hass.states.async_set(temp, "21", {"unit_of_measurement": "°C"})
+        for order in ("binary_first", "during_repair", "sensor_first"):
+            with self.subTest(order=order):
+                self.hass.states.async_set(rh, "52", {"unit_of_measurement": "%"})
+                entry = SimpleNamespace(entry_id=order, options={}, async_on_unload=Mock(), data={
+                    "alert_only_mode": True,
+                    "telemetry": [
+                        dict(sensor_type=key, entity_id=eid, room="Example", level="level1")
+                        for key, eid in (("humidity", rh), ("temperature", temp))
+                    ],
+                })
+                added, flags = [], []
+
+                async def add_flags():
+                    await binary.async_setup_entry(self.hass, entry, flags.extend)
+
+                async def repair(_hass):
+                    if order == "during_repair" and not flags:
+                        await add_flags()
+
+                with (
+                    patch.object(sensor, "async_update_humidity_drift_repair_issue", repair),
+                    patch.object(sensor, "async_track_point_in_utc_time"),
+                    patch.object(sensor, "async_track_state_change_event") as track,
+                ):
+                    if order == "binary_first":
+                        await add_flags()
+                    await sensor.async_setup_entry(
+                        self.hass, entry, lambda entities, **kwargs: added.extend(entities)
+                    )
+                    runtime = self.hass.data[sensor.DOMAIN][order]
+                    handle = track.call_args.args[2]
+                    if order == "sensor_first":
+                        await handle(None)  # No entities attached yet.
+                        await add_flags()
+                    self.assertEqual(len(flags), 3)
+                    self.assertEqual(len(runtime["core_binary_sensors"]), 3)
+                    for registered, retained in zip(flags, runtime["core_binary_sensors"]):
+                        self.assertIs(registered, retained)
+                    removals = []
+                    flags[0].async_on_remove = removals.append
+                    for item in flags:
+                        item.async_write_ha_state = Mock()
+                    # A source can change after construction and before the first HA write.
+                    self.hass.states.async_set(rh, "95", {"unit_of_measurement": "%"})
+                    for item in flags:
+                        await item.async_added_to_hass()
+                        self.assertIs(item.is_on, True)
+                    self.hass.states.async_set(rh, "54", {"unit_of_measurement": "%"})
+                    await handle(None)
+                    for item in flags:
+                        self.assertIs(item.is_on, False)
+                        item.async_write_ha_state.assert_called_once()
+                    owner = engine.HIAutomationEngine(self.hass, entry)
+                    runtime["automation_engine"] = owner
+                    flags[0].async_write_ha_state.reset_mock()
+                    for remove in removals:
+                        remove()
+                    self.hass.states.async_set(rh, "95", {"unit_of_measurement": "%"})
+                    owner._refresh_core_entities()
+                    self.assertTrue(all(item.is_on for item in flags))
+                    flags[0].async_write_ha_state.assert_not_called()
+                    self.assertEqual(flags[1].async_write_ha_state.call_count, 2)
+                    self.hass.data[sensor.DOMAIN][order] = {}
+                    await handle(None)
+                    owner._refresh_core_entities()
+                    self.assertEqual(flags[1].async_write_ha_state.call_count, 2)
+
     async def test_confirmed_humidity_fan_loss_is_bounded_and_leaves_other_outputs_alone(self):
         """Exercise native HA events through to services, with a busy engine and command echoes."""
         from unittest.mock import patch

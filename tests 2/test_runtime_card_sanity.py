@@ -437,7 +437,7 @@ def _load_sensor_platform_module():
     sys.modules[f"{PKG}.helpers.drift_repairs"] = drift_repairs_mod
 
     core_mod = types.ModuleType(f"{PKG}.sensors.core")
-    core_mod.build_entities = lambda *_args, **_kwargs: ([], [], [])
+    core_mod.entry_entities = lambda *_args, **_kwargs: ([], [], [])
     sys.modules[f"{PKG}.sensors.core"] = core_mod
 
     slope_mod = types.ModuleType(f"{PKG}.sensors.slope")

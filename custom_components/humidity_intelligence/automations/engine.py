@@ -5529,18 +5529,14 @@ class HIAutomationEngine:
 
     def _refresh_core_entities(self) -> None:
         data = self.hass.data.get(DOMAIN, {}).get(self.entry.entry_id, {})
-        for sensor in data.get("core_sensors", []) or []:
-            try:
-                sensor.update_from_hass()
-                sensor.async_write_ha_state()
-            except Exception:
-                _LOGGER.debug("Failed refreshing core sensor %s", getattr(sensor, "entity_id", "unknown"), exc_info=True)
-        for sensor in data.get("core_binary_sensors", []) or []:
-            try:
-                sensor.update_from_hass()
-                sensor.async_write_ha_state()
-            except Exception:
-                _LOGGER.debug("Failed refreshing core binary sensor %s", getattr(sensor, "entity_id", "unknown"), exc_info=True)
+        if "unload_task" in data or data.get("automation_engine") is not self:
+            return
+        for key in ("core_sensors", "core_binary_sensors"):
+            for sensor in data.get(key, ()):
+                try:
+                    sensor.async_refresh()
+                except Exception:
+                    _LOGGER.debug("Failed refreshing %s", getattr(sensor, "entity_id", "unknown"), exc_info=True)
 
     def _all_zone_outputs(self) -> List[str]:
         outputs: List[str] = []

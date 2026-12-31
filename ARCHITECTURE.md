@@ -268,6 +268,11 @@ pair means unknown. An authorised named answer can still use its own verified
 pair when a different pair suppresses the aggregate. Keep the incomplete flag
 on summaries and recheck the same inputs and access at delivery.
 
+The sensor and binary sensor platforms share one set of computed entities per
+loaded entry. Source changes and engine updates refresh those same objects.
+Only enabled, attached entities publish state. Home Assistant writes the first
+state after each registration using current inputs.
+
 ## UI Truth Contract
 
 Generated dashboards are presentation surfaces, not decision engines.

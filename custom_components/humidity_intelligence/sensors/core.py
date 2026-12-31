@@ -72,7 +72,29 @@ class _RoomMetrics:
 _RISK_ORDER = {"OK": 0, "Watch": 1, "Risk": 2, "Danger": 3, "Unknown": -1}
 
 
-class HIComputedSensor(SensorEntity):
+class _ComputedEntity:
+    """Keep internal readings current even when HA has no state to write."""
+
+    _attached = False
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        # Inputs may have changed since construction. HA performs the first write.
+        self.update_from_hass()
+        self.async_on_remove(self._detach)
+        self._attached = True
+
+    def _detach(self) -> None:
+        self._attached = False
+
+    def async_refresh(self) -> None:
+        """Refresh on the event loop, publishing only during an active registration."""
+        self.update_from_hass()
+        if self._attached and self.enabled:
+            self.async_write_ha_state()
+
+
+class HIComputedSensor(_ComputedEntity, SensorEntity):
     """Sensor whose state is computed from other entities."""
 
     # Never place per-room inputs or labels in public sensor attributes.
@@ -122,7 +144,7 @@ class HIComputedSensor(SensorEntity):
                 _LOGGER.debug("HI could not retain badge evidence", exc_info=True)
 
 
-class HIComputedBinarySensor(BinarySensorEntity):
+class HIComputedBinarySensor(_ComputedEntity, BinarySensorEntity):
     """Binary sensor computed from other entities."""
 
     def __init__(
@@ -148,6 +170,15 @@ class HIComputedBinarySensor(BinarySensorEntity):
         state, attrs = self._compute()
         self._attr_is_on = state
         self._attr_extra_state_attributes = attrs
+
+
+def entry_entities(hass: HomeAssistant, entry: ConfigEntry):
+    """Share one set per loaded entry before either platform yields to HA."""
+    data = hass.data.setdefault(DOMAIN, {}).setdefault(entry.entry_id, {})
+    if "core_sources" not in data:
+        sensors, binary, sources = build_entities(hass, entry)
+        data.update(core_sensors=sensors, core_binary_sensors=binary, core_sources=sources)
+    return data["core_sensors"], data["core_binary_sensors"], data["core_sources"]
 
 
 def build_entities(hass: HomeAssistant, entry: ConfigEntry) -> Tuple[List[SensorEntity], List[BinarySensorEntity], List[str]]:

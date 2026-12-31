@@ -43,7 +43,7 @@ from .helpers.zone_validation import (
     summarize_zone_mapping_duplicate_count_warning,
 )
 from .services import _build_diagnostics_summary
-from .sensors.core import build_entities
+from .sensors.core import entry_entities
 from .sensors.slope import build_slope_entities
 from homeassistant.helpers.device_registry import DeviceInfo
 
@@ -65,7 +65,8 @@ def _utc_now() -> datetime:
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities) -> None:
     alert_only_mode = bool(_entry_section(entry, "alert_only_mode", False))
-    sensors, binary_sensors, sources = build_entities(hass, entry)
+    sensors, binary_sensors, sources = entry_entities(hass, entry)
+    runtime_data = hass.data[DOMAIN][entry.entry_id]
     slope_sensors, slope_sources, slope_map = build_slope_entities(hass, entry)
     diagnostics = HIDiagnosticsSensor(hass, entry.entry_id)
     timer_sensors = [] if alert_only_mode else [HITimerSensor(entry.entry_id, key) for key in TIMER_KEYS]
@@ -77,10 +78,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
     async_add_entities(sensors + slope_sensors + timer_sensors + [diagnostics], update_before_add=True)
     await async_update_humidity_drift_repair_issue(hass)
 
-    hass.data.setdefault(DOMAIN, {}).setdefault(entry.entry_id, {})
-    runtime_data = hass.data[DOMAIN][entry.entry_id]
-    runtime_data["core_sensors"] = sensors
-    runtime_data["core_binary_sensors"] = binary_sensors
     runtime_data["slope_map"] = slope_map
     runtime_data["hi_timers"] = {t._key: t for t in timer_sensors}
     runtime_data.setdefault("stability_snapshot_ring", StabilitySnapshotRing())
@@ -93,19 +90,26 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
         "last_invalid_reasons": [],
     }
 
+    stopped = False
+
+    def _active() -> bool:
+        return (
+            not stopped
+            and "unload_task" not in runtime_data
+            and hass.data.get(DOMAIN, {}).get(entry.entry_id) is runtime_data
+        )
+
     async def _handle_change(event) -> None:
-        for sensor in sensors:
-            sensor.update_from_hass()
-            sensor.async_write_ha_state()
-        for sensor in binary_sensors:
-            sensor.update_from_hass()
-            sensor.async_write_ha_state()
-        # Publish only after the dependent core sensors have refreshed.
-        diagnostics.update()
-        diagnostics.async_write_ha_state()
+        if not _active():
+            return
+        for sensor in (*sensors, *binary_sensors):
+            sensor.async_refresh()
+        # Scoring also runs when the Diagnostics entity is disabled.
+        _refresh_stability_aq(hass, runtime_data)
+        publish_stability_score(runtime_data, observed_at=_utc_now())
+        diagnostics.async_refresh()
         await async_update_humidity_drift_repair_issue(hass)
 
-    stopped = False
     unsubscribe = None
 
     def _arm_stability_bucket(scheduled_at: datetime) -> None:
@@ -122,10 +126,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
     def _capture_stability_bucket(scheduled_at: datetime) -> None:
         nonlocal unsubscribe
         unsubscribe = None
-        if stopped:
-            return
-        current_runtime_data = hass.data.get(DOMAIN, {}).get(entry.entry_id)
-        if current_runtime_data is not runtime_data:
+        if not _active():
             return
         scheduled_at = (
             scheduled_at.replace(tzinfo=timezone.utc)
@@ -199,18 +200,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
                             runtime_data, observed_at=observed_at,
                             capture_available=not capture_failed and sampling["last_capture_status"] == "captured",
                         )
-                    diagnostics.update(publish=False)
-                    diagnostics.async_write_ha_state()
+                    diagnostics.async_refresh()
                 except Exception:
                     _LOGGER.exception(
                         "Unable to record Stability Score movement for HI entry %s",
                         entry.entry_id,
                     )
-            if (
-                not stopped
-                and hass.data.get(DOMAIN, {}).get(entry.entry_id)
-                is runtime_data
-            ):
+            if _active():
                 _arm_stability_bucket(next_bucket_boundary_after(observed_at))
 
     all_sources = list(set(sources + slope_sources))
@@ -331,6 +327,7 @@ class HIDiagnosticsSensor(SensorEntity):
         self.hass = hass
         self.entry_id = entry_id
         self._attr_extra_state_attributes = {}
+        self._attached = False
         self._air_keys: dict[str, tuple[str, ...]] | None = None
         self._attr_name = "HI Diagnostics"
         self._attr_unique_id = f"hi_{entry_id}_diagnostics"
@@ -353,9 +350,23 @@ class HIDiagnosticsSensor(SensorEntity):
             er.EVENT_ENTITY_REGISTRY_UPDATED, self._air_registry_changed
         ))
         self._refresh_air_sources()
+        self.async_on_remove(self._detach)
+        self._attached = True
+
+    def _detach(self) -> None:
+        self._attached = False
+
+    @callback
+    def async_refresh(self) -> None:
+        """Publish after scoring, only while HA owns this entity."""
+        if self._attached and self.enabled:
+            self.update(publish=False)
+            self.async_write_ha_state()
 
     @callback
     def _air_registry_changed(self, event) -> None:
+        if not self._attached or not self.enabled:
+            return
         entity_id = event.data.get("entity_id", "")
         if not entity_id.startswith(("sensor.", "switch.")):
             return
