@@ -2050,7 +2050,7 @@ class HIAutomationEngine:
                     "run_window_active": running,
                     "trigger_facts": trigger_facts,
                     "triggers": trigger_details
-                    or ["AQ run window is still active from a recent trigger."],
+                    or ["AQ run window is still active from a recent trigger"],
                 })
         # Resolve every shared output first. An overridden level keeps its
         # own deadline and its unshared outputs, including across recovery.

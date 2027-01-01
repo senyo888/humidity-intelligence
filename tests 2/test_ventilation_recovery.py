@@ -215,8 +215,11 @@ def test_newer_lower_aq_demand_survives_provider_outage_then_hands_back():
             clock[0] += 5
             await _report(engine, SECOND, 40)
             assert _calls(engine) == [(FAN, "set_percentage", 33)]
+            data = engine.hass.data["humidity_intelligence"][ENTRY_ID]
+            assert data["runtime_reason"].endswith("IAQ 40.0 <= threshold 75.")
             await _report(engine, FAN, "on", percentage=33)
             await _report(engine, SECOND, 90)
+            assert data["runtime_reason"].endswith("recent trigger.")
             await _report(engine, FAN, "unavailable")
             await _report(engine, FAN, "on", percentage=100)
             assert _calls(engine) == [(FAN, "set_percentage", 33)]
