@@ -28,6 +28,7 @@ from homeassistant.util import slugify
 from ..const import DOMAIN
 from ..helpers.air_quality import AQ_CANONICAL_UNITS, aq_display_band, parse_aq_value
 from ..helpers.drift import (
+    HOUSE_AVG_HUMIDITY_UNIQUE_SUFFIX,
     HOUSE_HUMIDITY_MEAN_7D_ENTITY,
     house_drift_unavailable_attributes,
     humidity_drift_dependency_status,
@@ -142,6 +143,74 @@ class HIComputedSensor(_ComputedEntity, SensorEntity):
             except Exception:
                 # This optional record must never prevent an entity update.
                 _LOGGER.debug("HI could not retain badge evidence", exc_info=True)
+
+
+class _HouseAverageHumiditySensor(HIComputedSensor):
+    """Publish each observed set of room reports once to the Statistics helper."""
+
+    _attr_should_poll = False
+
+    def __init__(self, hass, entry_id, compute, sources: Iterable[str]) -> None:
+        super().__init__(
+            hass,
+            name="HI House Average Humidity",
+            unique_id=f"hi_{entry_id}_{HOUSE_AVG_HUMIDITY_UNIQUE_SUFFIX}",
+            compute=compute,
+            unit=UnitOfRatio.PERCENTAGE,
+            state_class=SensorStateClass.MEASUREMENT,
+            icon="mdi:water-percent",
+        )
+        self._entry_id = entry_id
+        self._sources = tuple(dict.fromkeys(sources))
+
+    def _reports(self) -> tuple:
+        # HA can advance last_reported on the same State object. Copy the
+        # timestamp to distinguish input reports even when the average rounds
+        # to the same value. This tracks HA reports, not physical sampling.
+        reports = []
+        for entity_id in self._room_sources:
+            state = self.hass.states.get(entity_id)
+            if state is not None:
+                reports.append((
+                    entity_id, state.state, state.attributes.get("unit_of_measurement"), state.last_reported,
+                ))
+        return tuple(reports)
+
+    async def async_added_to_hass(self) -> None:
+        from homeassistant.core import callback
+        from homeassistant.helpers import entity_registry as er
+        from homeassistant.helpers.event import async_track_state_report_event
+
+        await super().async_added_to_hass()
+        registry = er.async_get(self.hass)
+        self._room_sources = tuple(
+            eid for eid in self._sources
+            if eid not in (HOUSE_HUMIDITY_MEAN_7D_ENTITY, self.entity_id)
+            and not ((row := registry.async_get(eid)) and row.platform == DOMAIN)
+        )
+        self._published_reports = self._reports()  # HA owns the initial write.
+        runtime = self.hass.data[DOMAIN][self._entry_id]
+
+        @callback
+        def _reported(event) -> None:
+            # Identical reports do not wake the normal state-change listener.
+            if (self._attached and "unload_task" not in runtime
+                    and self.hass.data.get(DOMAIN, {}).get(self._entry_id) is runtime):
+                self.async_refresh()
+
+        if self._room_sources:
+            self.async_on_remove(async_track_state_report_event(self.hass, self._room_sources, _reported))
+
+    def async_refresh(self) -> None:
+        if not self._attached or not self.enabled:
+            self.update_from_hass()
+            return
+        # The engine and sensor listener can both see one input. A helper
+        # update must refresh drift without feeding a sample back to itself.
+        reports = self._reports()
+        if reports != self._published_reports:
+            super().async_refresh()
+            self._published_reports = reports
 
 
 class HIComputedBinarySensor(_ComputedEntity, BinarySensorEntity):
@@ -275,13 +344,11 @@ class _CoreComputations:
                 sensor.capture_answers = lambda: self._humidity_snapshot(key == "house_drift_7d")
             return sensor
 
-        sensors.append(make(
-            "HI House Average Humidity",
-            "house_avg_humidity",
+        sensors.append(_HouseAverageHumiditySensor(
+            self.hass,
+            entry_id,
             self._compute_house_avg_humidity,
-            unit=UnitOfRatio.PERCENTAGE,
-            state_class=SensorStateClass.MEASUREMENT,
-            icon="mdi:water-percent",
+            (eid for level in self.levels.values() for eid in level.get("humidity", []) if eid),
         ))
         sensors.append(make(
             "HI House Average Temperature",
