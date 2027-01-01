@@ -41,6 +41,7 @@ from .helpers.co_repairs import async_setup_co_unit_repair
 from .helpers.entity_registry import normalize_pm25_aggregate_entity_ids
 from .helpers.lifecycle import lifecycle_for
 from .ui.register import async_register_cards, async_build_entity_mapping
+from .automations import async_remove_protection
 from .automations import async_setup_entry as async_setup_automations
 from .automations import async_unload_entry as async_unload_automations
 
@@ -411,6 +412,10 @@ async def _async_finish_unload(hass: HomeAssistant, entry: ConfigEntry, data: di
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Remove config entry data and generated files."""
     cleanup_failures = []
+    try:
+        await async_remove_protection(hass, entry)
+    except Exception as err:
+        cleanup_failures.append(f"CO protection record: {type(err).__name__}")
     current_entries = hass.config_entries.async_entries(DOMAIN)
     remaining_entries = [
         item for item in current_entries if item.entry_id != entry.entry_id

@@ -9,7 +9,7 @@ from math import isclose, isfinite
 import time
 from time import time as _co_wall_time
 from datetime import datetime, timedelta
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Tuple
 
 from homeassistant.core import HomeAssistant
 from homeassistant.config_entries import ConfigEntry
@@ -63,6 +63,9 @@ from ..helpers.seasonal import (
     mould_level as seasonal_mould_level,
     resolve_target_profile,
 )
+
+if TYPE_CHECKING:
+    from .co_protection import COProtection
 
 CO_EMERGENCY_START = 15
 CO_EMERGENCY_CLEAR = 10
@@ -235,7 +238,8 @@ class _AlertMatch:
 
 
 class HIAutomationEngine:
-    def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
+    def __init__(self, hass: HomeAssistant, entry: ConfigEntry, *,
+                 protection: COProtection | None = None) -> None:
         """Initialize entry configuration and task ownership without starting automation."""
         self.hass = hass
         self.entry = entry
@@ -265,7 +269,11 @@ class HIAutomationEngine:
         self._co_clear_recheck_task: Optional[asyncio.Task] = None
         self._last_alert: Dict[int, datetime] = {}
         self._active_alert_identity: Optional[Tuple[str, str, str]] = None
-        self._co_emergency_active = False
+        # Outside the disposable entry runtime so failed writes survive a reload.
+        self._co_key = f"{DOMAIN}.co_active.{entry.entry_id}"
+        self._protection = protection
+        self._restoring_co = False
+        self._co_emergency_active = hass.data.get(self._co_key) is True
         self._co_below_since: Optional[float] = None
         self._co_clear_generation = 0
         self._co_changes: dict[str, _COChange] = {}
@@ -342,6 +350,16 @@ class HIAutomationEngine:
             self._periodic_check,
             timedelta(minutes=self.engine_interval_minutes),
         )
+        # Sample before the first storage await. An existing high needs no
+        # historical evidence, even if it disappears while storage is busy.
+        if self._protection is not None and not self._co_emergency_triggered():
+            # Admit emergency dispatch during I/O, but no ordinary lane.
+            self._restoring_co = True
+            try:
+                if await self._protection.async_restore():
+                    self._latch_co()
+            finally:
+                self._restoring_co = False
         await self.async_request_evaluate()
         self._schedule_startup_recheck()
         self._notify_other_humidifier_engines()
@@ -393,6 +411,8 @@ class HIAutomationEngine:
         self._ventilation_attempts.clear()
         self._managed_ventilation.clear()
         self._co_clear_recheck_task = None
+        if self._protection is not None:
+            await self._protection.async_drain()
         self._co_changes.clear()
         self._co_below_since = None
         self._aq_tasks.clear()
@@ -437,7 +457,7 @@ class HIAutomationEngine:
             )
             # Retain a high even if a low replaces it before the lock is free.
             if value is not None and value >= start_threshold:
-                self._co_emergency_active = True
+                self._latch_co()
             self._observe_co(entity_id, state, clear_threshold, time.monotonic(), _co_wall_time())
         if self._is_pause_timer_countdown_update(event):
             return
@@ -478,6 +498,8 @@ class HIAutomationEngine:
                    or any(eid in self.aq[level]["outputs"] for level in self._aq_trigger_order))):
             # A provider can return callable but unknown and then report a
             # partial speed or Off. Do not chase subsequent percentage changes.
+            if handle := self._co_recovery_rechecks.pop(eid, None):
+                handle.cancel()
             self._queue_recovery(eid)
             return
         if eid in self._configured_humidifier_outputs():
@@ -564,7 +586,7 @@ class HIAutomationEngine:
                 return
 
     def _co_response_interrupted(self, eid: str, old: Any, new: Any, first_report: bool) -> bool:
-        """Only a reported Off or partial speed proves a lost response."""
+        """Detect loss of fixed full speed without chasing ordinary ramp events."""
         pending = eid in self._co_speed_gaps
         self._co_speed_gaps.discard(eid)
         if not self._co_emergency_active or not _state_is_reported(new):
@@ -578,8 +600,13 @@ class HIAutomationEngine:
         speed = _to_float(new.attributes.get("percentage"))
         if speed is None or not 0 <= speed <= 100:
             self._co_speed_gaps.add(eid)
+            if (not first_report and not self._fan_outputs_isolated()
+                    and new.attributes.get("preset_mode") not in (None, "", "manual", "Manual")):
+                # Allow a split mode/speed report to settle. Keep the immediate
+                # recovery edge available for Off or a confirmed partial speed.
+                self._defer_co_recovery(eid, 1.0)
             return False
-        return speed < 100
+        return not _ventilation_matches(eid, new, "100")
 
     def _queue_recovery(self, eid: str) -> None:
         self._recovering_outputs.add(eid)
@@ -679,7 +706,7 @@ class HIAutomationEngine:
 
         A request during an active cycle queues a follow-up and returns without
         waiting for it. Cancellation of the task running evaluation propagates."""
-        if self._stopped:
+        if self._stopped or (self._restoring_co and not self._co_emergency_active):
             return
         evaluate_lock = self._get_evaluate_lock()
         if evaluate_lock.locked():
@@ -887,11 +914,8 @@ class HIAutomationEngine:
                 self._revoke_visual_alerts()
             if self._manual_override_active() or self._fan_outputs_isolated():
                 self._ventilation_attempts.clear()
-            if self._co_emergency_active and self._co_clear_ready():
-                self._co_emergency_active = False
-                self._co_below_since = None
-                self._cancel_co_clear_recheck()
-                self._cancel_co_recovery_rechecks()
+            if self._co_emergency_active and not self._restoring_co and self._co_clear_ready():
+                await self._try_clear_co()
             if not self._co_emergency_active:
                 self._recovery_targets = None
             if self._co_emergency_triggered():
@@ -1299,6 +1323,30 @@ class HIAutomationEngine:
             self._reset_co_clear_hold()
         return low
 
+    def _latch_co(self) -> None:
+        self._co_emergency_active = True
+        self.hass.data[self._co_key] = True
+        if self._protection is not None and not self._restoring_co:
+            self._protection.protect()
+
+    async def _try_clear_co(self) -> None:
+        generation = self._co_clear_generation
+
+        def ready() -> bool:
+            return (not self._stopped and generation == self._co_clear_generation
+                    and self._co_clear_ready())
+
+        def clear() -> None:
+            self._co_emergency_active = False
+            self.hass.data.pop(self._co_key, None)
+            self._reset_co_clear_hold()
+            self._cancel_co_recovery_rechecks()
+
+        if self._protection is None:
+            clear()
+        else:
+            await self._protection.async_clear(ready, clear)
+
     def _co_emergency_triggered(self) -> bool:
         start_threshold, clear_threshold, _ = self._co_emergency_settings()
         if not self._co_emergency_active:
@@ -1307,9 +1355,8 @@ class HIAutomationEngine:
                 state = self.hass.states.get(source) if source else None
                 self._observe_co(source, state, clear_threshold, now, wall)
         co_values = self._collect_values("co")
-        if any(val >= start_threshold for val in co_values):
-            self._co_emergency_active = True
-            return True
+        if self._co_emergency_active or any(val >= start_threshold for val in co_values):
+            self._latch_co()
         return self._co_emergency_active
 
     def _co_clear_ready(self) -> bool:
@@ -3876,6 +3923,13 @@ class HIAutomationEngine:
                 "A CO value reached the emergency threshold. HI cannot confirm a current high reading "
                 "and keeps protection active.",
             ))
+        elif self._protection is not None and self._protection.fault:
+            variant = "clearance_unavailable"
+            lines.append(ReasonLine(
+                "why", "safety", "co.clearance_unavailable", "unavailable",
+                "CO protection remains active. HI cannot verify its saved status. "
+                "Check storage before restarting.",
+            ))
         elif not readings or len(reported) != len(readings):
             variant = "clearance_unavailable"
             lines.append(ReasonLine(
@@ -5671,9 +5725,13 @@ def _ventilation_matches(eid: str, state: Any, intent: str) -> bool:
         return False
     if eid.startswith("switch."):
         return state.state == ("off" if intent == FAN_OUTPUT_LEVEL_AUTO else "on")
+    preset = state.attributes.get("preset_mode")
     if intent == FAN_OUTPUT_LEVEL_AUTO:
-        return str(state.attributes.get("preset_mode", "")).lower() == "auto"
-    return state.state == "on" and _to_float(state.attributes.get("percentage")) == int(intent)
+        return isinstance(preset, str) and preset.casefold() == "auto"
+    # A provider may retain its last percentage in Auto or another preset.
+    speed = state.attributes.get("percentage")
+    return (state.state == "on" and preset in (None, "", "manual", "Manual")
+            and type(speed) in (float, int) and speed == int(intent))
 
 
 def _state_is_reported(state: Any) -> bool:

@@ -1,10 +1,9 @@
 # Rendered UI revision
 
-**v2.3.1-rc.1 (unpublished).** Mobile and Tablet retain revision 76.
-Existing revision 76 cards from Beta 1 remain compatible. The renderer
-and stamp are unchanged, so stamp schema 1 and generator contract 1
-still apply. The standalone card is unchanged. For v2.3.0 revision 74
-or any layout through revision 75, refresh the mappings and replace the
+**v2.3.1-rc.1 (unpublished).** Mobile and Tablet advance to revision 77.
+Native Outputs shows Auto when a fan also reports a percentage. Stamp
+schema 1, generator contract 1 and the standalone card are unchanged.
+For any layout through revision 76, refresh the mappings and replace the
 full saved layout. [Upgrade and rollback](releases/v2.3.1-rc.1.md).
 
 **v2.3.1-beta.1 (unpublished).** Mobile and Tablet advance from revision 74

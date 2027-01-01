@@ -46,7 +46,7 @@ House review must assess these authority boundaries as well as internal consiste
 
 ## Canonical Version Model
 
-- `2.3.1-rc.1` is an unpublished release candidate. **UI unchanged and compatible** with `2.3.1-beta.1`. Both layouts retain revision 76, stamp schema 1 and generator contract 1 because the renderer, stamp and interpretation are unchanged. The standalone card is unchanged. **UI revision advanced** from 74 to 76 against `2.3.0`. Refresh mappings and replace complete Mobile and Tablet layouts through revision 75. Both packages still require `helpers/evidence_request.py`. [Upgrade and rollback](releases/v2.3.1-rc.1.md).
+- `2.3.1-rc.1` is an unpublished release candidate. **UI revision advanced** from 76 in `2.3.1-beta.1` and 74 in `2.3.0` to 77. Both Native Outputs layouts show Auto ahead of a retained percentage. Stamp schema 1, generator contract 1 and the standalone card are unchanged. Refresh mappings and replace complete Mobile and Tablet layouts through revision 76. Both packages still require `helpers/evidence_request.py`. [Upgrade and rollback](releases/v2.3.1-rc.1.md).
 
 - `2.3.1-beta.1` is an unpublished candidate. **UI revision advanced** against `2.3.0`. Mobile and Tablet advance from 74 to 76. Revision 75 added assumed and restored output labels. Revision 76 updates the shared renderer to embed the same artwork from `brand/icon@2x.png`. Refresh the mappings and replace both full layouts through revision 75. The stamp format and its interpretation are unchanged, so schema 1 and generator contract 1 still apply. The standalone card is unchanged. The controller package now requires `helpers/evidence_request.py`. [Candidate changes and rollback](releases/v2.3.1-beta.1.md).
 

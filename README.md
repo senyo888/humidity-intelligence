@@ -845,12 +845,12 @@ or who started a fan.
   alert still needs it as the newer one ends.
 - Mobile and Tablet show **Unknown** for assumed or restored output states.
 
-CO clearance requires a change less than four minutes old from every
-source throughout the two-minute hold. A steady low can leave protection
-active indefinitely. [CO clearance rules](docs/home-assistant-2026.11.md#air-quality-units-and-co-clearance)
+HI resumes saved CO protection after restart. Every source needs a change
+under four minutes old throughout a new two-minute hold. Steady lows can
+keep protection active indefinitely. [CO clearance rules](docs/home-assistant-2026.11.md#air-quality-units-and-co-clearance)
 
-Keep revision 76 cards from Beta 1. For Mobile and Tablet layouts through
-revision 75, refresh mappings and replace the full cards.
+For Mobile and Tablet through revision 76, refresh mappings and replace
+both cards. Revision 77 shows Auto over a retained speed.
 [Changes, upgrade and rollback](docs/releases/v2.3.1-rc.1.md)
 
 ### v2.3.0 — HI MCP (Current Stable)

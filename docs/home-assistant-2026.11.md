@@ -108,6 +108,22 @@ evaluation and starts a full two minutes once all sources qualify again.
 Thresholds, lane priority, Manual exception, output ownership and humidifier
 independence remain unchanged.
 
+### CO protection after restart
+
+From v2.3.1-rc.1, HI saves an active emergency for the affected configuration
+entry. After a restart or reload, HI resumes that response from its saved
+record. Each source must establish a new baseline and then change. The
+two-minute hold starts over. Time offline never counts towards clearance.
+Turning the dashboard switch on or off does not establish or dismiss an
+emergency. Removing the entry removes its saved record.
+
+HI stores no readings in this record. If a write fails, the running system
+retains protection in memory across an entry reload. HI logs storage errors.
+Check storage before restarting. A missing, damaged or unwritten record
+cannot prove earlier protection after process loss. This also applies on
+the first upgrade from a version without this record. A high reading can
+still trigger protection. Avoid an upgrade during an active response.
+
 ### Diagnostics and slope handling in v2.1.2
 
 Native Diagnostics, compact live Diagnostics and the support export include bounded

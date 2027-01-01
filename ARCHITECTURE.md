@@ -577,6 +577,18 @@ are unchanged.
 Any valid CO value at or above the start threshold triggers protection, including
 a stale, assumed or restored high. A high event remains latched if a low replaces
 it while evaluation is busy. Only the existing controller writes outputs.
+A retained percentage in Auto or another non-manual preset cannot confirm
+a fixed target. A confirmed full-speed fan returning to Auto with a retained
+speed uses the existing bounded recovery path.
+
+HI stores an active CO marker per config entry in private Home Assistant
+storage. The writable switch cannot establish or clear that marker. On
+reload or startup, the same entry resumes verified active protection before
+ordinary control. No readings, deadlines or clearance credit are restored.
+The engine checks the full hold again after removing the marker and restores
+it if the evidence changed. A failed save retains protection across a same-process
+reload. A missing or unreadable marker cannot establish continuity after
+process loss. See [CO storage limits](docs/home-assistant-2026.11.md#co-protection-after-restart).
 
 To clear, every configured CO source must stay strictly below the clear threshold
 with continuous evidence for two monotonic minutes. HI tracks changes in normalized

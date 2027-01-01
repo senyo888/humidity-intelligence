@@ -51,8 +51,10 @@ In the 2.3.1 candidates, output records and humidifier diagnostics distinguish
 `reported`, `assumed`, `restored` and `unknown` in `observation_basis`.
 An assumed or saved value cannot confirm On, Off, speed or humidifying.
 Linked diagnostic readings with those markers cannot establish a fault or
-an all-clear. The Native Outputs fallback in Mobile and Tablet revisions 75 and 76
-also identifies assumed and restored values.
+an all-clear. The Native Outputs fallback from Mobile and Tablet revision 75
+also identifies assumed and restored values. In revision 77 and Adaptive
+Outputs on RC.1, Auto takes precedence over a retained percentage. HI
+checks for fixed speed separately. Auto cannot confirm a fixed request.
 
 **Humidifier limitation.** A device that only supplies assumed state cannot
 start from HI demand alone. HI needs a reported Off before requesting On.
