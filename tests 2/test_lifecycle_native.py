@@ -824,3 +824,194 @@ class NativeLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(services._light_flash_locks(self.hass, ["light.example_alert"])[0].locked())
         self.assertEqual(self.owner.entries[self.entry.entry_id], "failed")
         self.assertTrue(self.hass.services.has_service(services.DOMAIN, services.SERVICE_FLASH_LIGHTS))
+
+
+class COContinuityTests(unittest.IsolatedAsyncioTestCase):
+    """Exercise real HA storage without a network or any output devices."""
+
+    async def asyncSetUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.hass = HomeAssistant(folder.name)
+        self.entry = SimpleNamespace(entry_id="example_co", data={"telemetry": [
+            {"sensor_type": "co", "entity_id": "sensor.example_co"},
+        ]}, options={})
+        self.addAsyncCleanup(self.stop)
+        self.protection = sys.modules[NAME + ".automations.co_protection"].COProtection
+        self.marker = self.protection(self.hass, self.entry.entry_id)
+
+    async def stop(self):
+        await self.marker.async_drain()
+        await self.hass.async_stop(force=True)
+        if core.async_get_hass_or_none() is self.hass:
+            core._hass.__dict__.clear()
+
+    def engine(self):
+        return engine_class(self.hass, self.entry, protection=self.marker)
+
+    async def activate(self):
+        self.hass.states.async_set("sensor.example_co", "18", {"unit_of_measurement": "ppm"})
+        engine = self.engine()
+        self.assertTrue(engine._co_emergency_triggered())
+        await self.marker.async_drain()
+        return engine
+
+    async def test_only_entry_bound_active_marker_restores(self):
+        self.assertFalse(await self.marker.async_restore())
+        await self.activate()
+        other = self.protection(self.hass, "other_entry")
+        self.assertFalse(await other.async_restore())
+        self.assertTrue(await self.protection(self.hass, self.entry.entry_id).async_restore())
+        for record in ({"entry_id": "another", "active": True},
+                       {"entry_id": self.entry.entry_id, "active": 1}, {}):
+            with self.subTest(record=record):
+                await other._store().async_save(record)
+                self.assertFalse(await other.async_restore())
+        await integration.async_remove_protection(self.hass, self.entry)
+        self.assertFalse(await self.protection(self.hass, self.entry.entry_id).async_restore())
+        self.assertFalse(self.engine()._co_emergency_active)
+
+    async def test_ignored_or_failed_write_keeps_memory_and_blocks_clear(self):
+        with patch.object(type(self.marker._store()), "async_save", new_callable=AsyncMock) as save:
+            engine = await self.activate()
+            self.assertTrue(self.marker.fault)
+            self.hass.states.async_remove("sensor.example_co")
+            self.assertTrue(self.engine()._co_emergency_active)
+            self.assertFalse(self.engine()._co_clear_ready())
+            for _ in range(10):
+                self.assertTrue(engine._co_emergency_triggered())
+            save.assert_awaited_once()
+            self.marker._retry_at = 0
+            save.side_effect = OSError
+            self.assertTrue(engine._co_emergency_triggered())
+            await self.marker.async_drain()
+            self.assertTrue(self.marker.fault)
+            await self.marker.async_clear(lambda: True, self.fail)
+        self.marker._retry_at = 0
+        self.assertTrue(engine._co_emergency_triggered())
+        await self.marker.async_drain()
+        self.assertTrue(await self.protection(self.hass, self.entry.entry_id).async_restore())
+
+    async def test_new_high_during_clear_reinstates_marker(self):
+        engine = await self.activate()
+        store = type(self.marker._store())
+        remove = store.async_remove
+        entered, finish = asyncio.Event(), asyncio.Event()
+
+        async def delayed(instance):
+            await remove(instance)
+            entered.set()
+            await finish.wait()
+
+        with patch.object(store, "async_remove", delayed), patch.object(engine, "_co_clear_ready", return_value=True):
+            task = asyncio.create_task(engine._try_clear_co())
+            await asyncio.wait_for(entered.wait(), 3)
+            engine._co_below_since = 1
+            engine._observe_co("sensor.example_co", self.hass.states.get("sensor.example_co"), 10, 2, 3)
+            engine._latch_co()
+            finish.set()
+            await task
+        self.assertTrue(engine._co_emergency_active)
+        self.assertTrue(await self.protection(self.hass, self.entry.entry_id).async_restore())
+
+    async def test_failed_removal_does_not_clear_or_spin(self):
+        engine = await self.activate()
+        with patch.object(type(self.marker._store()), "async_remove", side_effect=OSError) as remove:
+            for _ in range(4):
+                await self.marker.async_clear(lambda: True, self.fail)
+            remove.assert_awaited_once()
+        self.assertTrue(self.marker.fault)
+        self.assertTrue(engine._co_emergency_active)
+        self.assertTrue(await self.protection(self.hass, self.entry.entry_id).async_restore())
+
+    async def test_high_at_start_is_latched_before_storage_io(self):
+        self.hass.states.async_set("sensor.example_co", "20", {"unit_of_measurement": "ppm"})
+        engine = self.engine()
+        self.addAsyncCleanup(engine.async_stop)
+        with patch.object(engine, "_apply_co_emergency", new_callable=AsyncMock) as apply:
+            await engine.async_start()
+            self.assertTrue(engine._co_emergency_active)
+            apply.assert_awaited()
+        await self.marker.async_drain()
+        self.assertTrue(await self.protection(self.hass, self.entry.entry_id).async_restore())
+
+    async def test_high_during_slow_restore_cannot_be_lost_or_wait_for_io(self):
+        entered, finish, response = asyncio.Event(), asyncio.Event(), asyncio.Event()
+        engine = self.engine()
+        self.addAsyncCleanup(engine.async_stop)
+        self.hass.states.async_set("sensor.example_co", "1", {"unit_of_measurement": "ppm"})
+
+        async def delayed():
+            entered.set()
+            await finish.wait()
+            return False
+
+        async def dispatched():
+            response.set()
+
+        with patch.object(self.marker, "async_restore", delayed), patch.object(
+            engine, "_apply_co_emergency", dispatched
+        ):
+            task = asyncio.create_task(engine.async_start())
+            try:
+                await asyncio.wait_for(entered.wait(), 3)
+                self.hass.states.async_set("sensor.example_co", "21", {"unit_of_measurement": "ppm"})
+                await asyncio.wait_for(response.wait(), 3)
+                self.hass.states.async_remove("sensor.example_co")
+            finally:
+                finish.set()
+                await task
+        await self.marker.async_drain()
+        self.assertTrue(engine._co_emergency_active)
+        self.assertIsNone(engine._co_below_since)
+
+    async def test_slow_clear_cannot_commit_after_its_evaluation_has_left(self):
+        engine = await self.activate()
+        store = type(self.marker._store())
+        remove = store.async_remove
+        finish = asyncio.Event()
+        entered = asyncio.Event()
+
+        async def delayed(instance):
+            await remove(instance)
+            entered.set()
+            await finish.wait()
+
+        with patch.object(store, "async_remove", delayed), patch.object(
+            sys.modules[self.protection.__module__], "_CLEAR_TIMEOUT", 0.1
+        ):
+            task = asyncio.create_task(self.marker.async_clear(lambda: True, self.fail))
+            try:
+                await asyncio.wait_for(entered.wait(), 3)
+                await asyncio.wait_for(task, 1)
+                self.assertTrue(engine._co_emergency_active)
+                self.assertTrue(self.marker.fault)
+            finally:
+                finish.set()
+                await self.marker.async_drain()
+        self.assertTrue(await self.protection(self.hass, self.entry.entry_id).async_restore())
+
+    async def test_cancelled_clear_repairs_storage_before_unload_completes(self):
+        engine = await self.activate()
+        store = type(self.marker._store())
+        remove = store.async_remove
+        entered, finish = asyncio.Event(), asyncio.Event()
+
+        async def delayed(instance):
+            await remove(instance)
+            entered.set()
+            await finish.wait()
+
+        with patch.object(store, "async_remove", delayed):
+            task = asyncio.create_task(self.marker.async_clear(lambda: True, self.fail))
+            await asyncio.wait_for(entered.wait(), 3)
+            task.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+            drain = asyncio.create_task(engine.async_stop())
+            await asyncio.sleep(0)
+            self.assertFalse(drain.done())
+            finish.set()
+            await asyncio.wait_for(drain, 3)
+        self.assertTrue(engine._co_emergency_active)
+        self.assertTrue(await self.protection(self.hass, self.entry.entry_id).async_restore())

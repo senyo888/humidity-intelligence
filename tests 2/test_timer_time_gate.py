@@ -43,7 +43,7 @@ def _load_timer_sensor_module():
     services._build_diagnostics_summary = lambda *_args, **_kwargs: {}
     sys.modules[services.__name__] = services
     core = types.ModuleType(f"{TIMER_PKG}.sensors.core")
-    core.build_entities = lambda *_args, **_kwargs: ([], [], [])
+    core.entry_entities = lambda *_args, **_kwargs: ([], [], [])
     sys.modules[core.__name__] = core
     slope = types.ModuleType(f"{TIMER_PKG}.sensors.slope")
     slope.build_slope_entities = lambda *_args, **_kwargs: ([], [], {})

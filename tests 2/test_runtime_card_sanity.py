@@ -357,6 +357,9 @@ def _install_homeassistant_stubs(*, include_unit_ratio: bool = True) -> None:
     sys.modules["homeassistant.exceptions"] = exceptions
     sys.modules["homeassistant.helpers"] = helpers
     sys.modules["homeassistant.helpers.config_validation"] = config_validation
+    storage = types.ModuleType("homeassistant.helpers.storage")
+    storage.Store = object
+    sys.modules["homeassistant.helpers.storage"] = storage
     sys.modules["homeassistant.helpers.event"] = event
     sys.modules["homeassistant.helpers.issue_registry"] = issue_registry
     sys.modules["homeassistant.helpers.device_registry"] = device_registry
@@ -437,7 +440,7 @@ def _load_sensor_platform_module():
     sys.modules[f"{PKG}.helpers.drift_repairs"] = drift_repairs_mod
 
     core_mod = types.ModuleType(f"{PKG}.sensors.core")
-    core_mod.build_entities = lambda *_args, **_kwargs: ([], [], [])
+    core_mod.entry_entities = lambda *_args, **_kwargs: ([], [], [])
     sys.modules[f"{PKG}.sensors.core"] = core_mod
 
     slope_mod = types.ModuleType(f"{PKG}.sensors.slope")
@@ -500,6 +503,7 @@ def _load_integration_init_module():
     sys.modules[f"{PKG}.ui"].register = register_mod
 
     automations_mod = sys.modules[f"{PKG}.automations"]
+    automations_mod.async_remove_protection = async_noop
     automations_mod.async_setup_entry = async_noop
     automations_mod.async_unload_entry = async_noop
 

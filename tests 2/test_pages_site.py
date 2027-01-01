@@ -123,7 +123,7 @@ class PagesSiteTests(unittest.TestCase):
             self.assertEqual(parser.meta[f"{channel}:title"], parser.title)
             self.assertEqual(parser.meta[f"{channel}:description"], parser.meta["description"])
 
-    def test_release_copy_preserves_established_product_hero(self) -> None:
+    def test_homepage_introduces_the_integration_and_score_before_releases(self) -> None:
         html, _parser = parse_index()
         hero = html.split('<section class="hero"', 1)[1].split("</section>", 1)[0]
         stability = html.split('id="stability"', 1)[1].split("</section>", 1)[0]
@@ -141,9 +141,13 @@ class PagesSiteTests(unittest.TestCase):
         self.assertLess(html.index('id="ventilation"'), archive_art)
         self.assertLess(html.index('<section class="hero"'), release_art)
         self.assertLess(release_art, html.index('id="ventilation"'))
-        self.assertLess(html.index('id="ventilation"'), html.index('id="about"'))
-        self.assertLess(html.index('id="about"'), html.index('id="harmonization"'))
-        self.assertLess(html.index('id="harmonization"'), html.index('id="stability"'))
+        sections = re.findall(r"<section\b[^>]*>", html)
+        self.assertIn('class="hero"', sections[0])
+        self.assertIn('id="about"', sections[1])
+        self.assertIn('id="stability"', sections[2])
+        self.assertLess(html.index('id="inside"'), release_art)
+        self.assertLess(html.index('id="stability"'), html.index('id="harmonization"'))
+        self.assertLess(html.index('id="hi-mcp"'), html.index('class="release-status"'))
 
     def test_pages_site_has_search_discovery_structured_data(self) -> None:
         _html, parser = parse_index()

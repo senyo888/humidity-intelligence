@@ -1,10 +1,13 @@
 # Rendered UI revision
 
-**v2.3.1-rc.1 (unpublished).** Mobile and Tablet retain revision 76.
-Existing revision 76 cards from Beta 1 remain compatible. The renderer
-and stamp are unchanged, so stamp schema 1 and generator contract 1
-still apply. The standalone card is unchanged. For v2.3.0 revision 74
-or any layout through revision 75, refresh the mappings and replace the
+**v2.3.1-rc.1 (unpublished).** Mobile and Tablet advance to revision 77.
+Native Outputs shows `AUTO` only when the fan reports On with the Auto
+preset, even if it also reports a percentage. A fan reporting Off shows
+`OFF`. Restored and assumed states keep their `UNKNOWN (RESTORED)` and
+`UNKNOWN (ASSUMED)` labels.
+
+Stamp schema 1, generator contract 1 and the standalone card are unchanged.
+For any layout through revision 76, refresh the mappings and replace the
 full saved layout. [Upgrade and rollback](releases/v2.3.1-rc.1.md).
 
 **v2.3.1-beta.1 (unpublished).** Mobile and Tablet advance from revision 74
@@ -178,6 +181,10 @@ retains its size and revision meaning.
 | UI update | The backend explicitly identifies this revision as superseded by its compatible target. Export and replace the card. |
 | UI differs | The revisions differ without an established upgrade relationship, including a card retained after backend rollback. Use the matching backend export. |
 | UI unverified | Revision evidence is missing, unsupported, disconnected or cannot be associated with this card. No current-status claim is made. |
+
+If cards disappear after reconnecting, try the
+[dashboard recovery steps](support.md#missing-cards-after-reconnecting)
+before replacing any saved YAML.
 
 ## Updating a card
 

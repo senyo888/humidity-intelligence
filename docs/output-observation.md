@@ -51,8 +51,10 @@ In the 2.3.1 candidates, output records and humidifier diagnostics distinguish
 `reported`, `assumed`, `restored` and `unknown` in `observation_basis`.
 An assumed or saved value cannot confirm On, Off, speed or humidifying.
 Linked diagnostic readings with those markers cannot establish a fault or
-an all-clear. The Native Outputs fallback in Mobile and Tablet revisions 75 and 76
-also identifies assumed and restored values.
+an all-clear. The Native Outputs fallback from Mobile and Tablet revision 75
+also identifies assumed and restored values. In revision 77 and Adaptive
+Outputs on RC.1, Auto takes precedence over a retained percentage. HI
+checks for fixed speed separately. Auto cannot confirm a fixed request.
 
 **Humidifier limitation.** A device that only supplies assumed state cannot
 start from HI demand alone. HI needs a reported Off before requesting On.
@@ -142,8 +144,23 @@ normal exports. Replace the complete Manual-card YAML in the dashboard using the
 new export. `refresh_ui` / `dump_cards` remain the recovery path if export
 regeneration is incomplete.
 
-If the resource is missing or cannot load, select native presentation, export again,
-and replace the Manual card to recover controls independently of the custom element.
+If Outputs disappears after a connection drop, first
+[reopen the dashboard as a fresh page](support.md#missing-cards-after-reconnecting).
+The inline controls above need the Adaptive Outputs script to load.
+
+If that script remains unavailable, you can switch to native controls.
+
+1. In HI Options, open **Output monitoring → Monitoring and dashboard view**.
+   Set **Outputs dashboard view** to **Native Outputs panel**.
+2. Choose **Keep changes and return**, then **Save changes**. Wait for HI to
+   reload and regenerate the exports.
+3. Check that **Humidity Intelligence UI Updated** lists a new file for each
+   affected layout. Use those files to [replace the complete Manual cards](ui-revision-status.md#updating-a-card).
+   If the reload or export fails, keep the saved cards until a fresh export succeeds.
+
+This removes the need for the Adaptive Outputs script. The surrounding
+layout still uses `button-card` and `card-mod`.
+
 A browser refresh may be needed after resource changes. English is the initial
 translation and the fallback for other interface languages; source labels retain
 their Home Assistant names. No additional language support is implied.

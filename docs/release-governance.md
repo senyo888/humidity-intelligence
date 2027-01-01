@@ -14,13 +14,18 @@ Do not change test baselines merely to make an unapproved redesign pass. The app
 placement retains the HI logo/name hero over `assets/first-interaction-welcome.png`,
 the same image used by the issue welcome message.
 
-Keep **Get started** and **Read the support manual** in the website’s product
-hero alongside the published Stable release. Feature the HI MCP artwork first
-below the hero, with the [HI MCP community discussion](https://github.com/senyo888/humidity-intelligence/discussions/181)
-beside the conversation example. Preserve the v2.2 artwork in the
-**Ventilation Guidance** section below HI MCP. The homepage links
-to the Stability Score guide, which preserves the v2.1 artwork, LEDs and pause
-control.
+Keep **Get started** and **Read the support manual** in the product hero.
+Follow the [site guide](../site/README.md) for the homepage layout. Put
+**About Humidity Intelligence** first below the hero, followed immediately by
+**How steady has your home been?** Link each section to its guide. Explain
+everyday control before introducing releases.
+
+Show the HI MCP artwork, signed-in Assist example and published Stable release
+details together. Keep the [HI MCP community discussion](https://github.com/senyo888/humidity-intelligence/discussions/181)
+visible beside the example without expanding the setup instructions. Place
+**Ventilation Guidance** and its v2.2 artwork after the Stable upgrade guidance.
+Keep the v2.1 artwork, LEDs and pause control in the
+[Stability Score guide](../site/guides/stability-score/index.html).
 
 Use `.github/pull_request_template.md` when preparing or updating a PR. Preserve its
 `Maintainer notes` section and any existing human-authored content verbatim. That
@@ -41,7 +46,7 @@ House review must assess these authority boundaries as well as internal consiste
 
 ## Canonical Version Model
 
-- `2.3.1-rc.1` is an unpublished release candidate. **UI unchanged and compatible** with `2.3.1-beta.1`. Both layouts retain revision 76, stamp schema 1 and generator contract 1 because the renderer, stamp and interpretation are unchanged. The standalone card is unchanged. **UI revision advanced** from 74 to 76 against `2.3.0`. Refresh mappings and replace complete Mobile and Tablet layouts through revision 75. Both packages still require `helpers/evidence_request.py`. [Upgrade and rollback](releases/v2.3.1-rc.1.md).
+- `2.3.1-rc.1` is an unpublished release candidate. **UI revision advanced** from 76 in `2.3.1-beta.1` and 74 in `2.3.0` to 77. Both Native Outputs layouts show Auto ahead of a retained percentage. Stamp schema 1, generator contract 1 and the standalone card are unchanged. Refresh mappings and replace complete Mobile and Tablet layouts through revision 76. Both packages still require `helpers/evidence_request.py`. [Upgrade and rollback](releases/v2.3.1-rc.1.md).
 
 - `2.3.1-beta.1` is an unpublished candidate. **UI revision advanced** against `2.3.0`. Mobile and Tablet advance from 74 to 76. Revision 75 added assumed and restored output labels. Revision 76 updates the shared renderer to embed the same artwork from `brand/icon@2x.png`. Refresh the mappings and replace both full layouts through revision 75. The stamp format and its interpretation are unchanged, so schema 1 and generator contract 1 still apply. The standalone card is unchanged. The controller package now requires `helpers/evidence_request.py`. [Candidate changes and rollback](releases/v2.3.1-beta.1.md).
 

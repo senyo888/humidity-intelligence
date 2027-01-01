@@ -158,11 +158,15 @@ def normalize(configured, states, mappings):
             availability = 'unknown'
         record['availability'] = _facet(availability, dict(missing='Missing output', unavailable='Unavailable', unknown='State unknown', available='Available')[availability], 'warning' if availability != 'available' else 'neutral')
         operation = ('on' if value == 'on' else 'off' if value == 'off' else 'unknown') if supported and availability == 'available' else 'unknown'
-        percent = attrs.get('percentage') if operation == 'on' else None
+        auto_fan = (operation == 'on' and entity.startswith('fan.')
+                    and str(attrs.get('preset_mode', '')).casefold() == 'auto')
+        percent = attrs.get('percentage') if operation == 'on' and not auto_fan else None
         record['percentage'] = percent if supported and entity.startswith('fan.') and type(percent) in (int, float) and isfinite(percent) and 0 <= percent <= 100 else None
         record['device_icon'] = DEVICE_ICONS.get(entity.split('.')[0], 'devices')
         record['operation'] = _facet(operation, {'on':'On', 'off':'Off', 'unknown':'Operation unknown'}[operation], 'active' if operation == 'on' else 'neutral', record['device_icon'] if operation == 'on' else 'power')
-        if operation == 'on' and record['percentage'] is not None:
+        if auto_fan:
+            record['operation']['label'] = 'On · Auto'
+        elif operation == 'on' and record['percentage'] is not None:
             record['operation']['label'] = f'On · {record["percentage"]:g}%'
         # A humidifier may be on while idle. Only the platform's explicit action
         # attribute describes activity; absence never becomes inferred operation.

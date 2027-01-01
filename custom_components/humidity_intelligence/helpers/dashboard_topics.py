@@ -1,4 +1,4 @@
-"""Public, telemetry-free meanings of the revision 68 through 76 HI cards.
+"""Public, telemetry-free meanings of the revision 68 through 77 HI cards.
 
 Only versioned product facts belong here. No HA context, source names, service
 calls, live readings or text supplied by a client are interpolated.
@@ -7,8 +7,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-GUIDE_REVISION = 76
-COMPATIBLE_GUIDES = (68, 69, 70, 71, 72, 73, 74, 75, GUIDE_REVISION)
+GUIDE_REVISION = 77
+COMPATIBLE_GUIDES = (68, 69, 70, 71, 72, 73, 74, 75, 76, GUIDE_REVISION)
 LAYOUTS = ("v2_mobile", "v2_tablet", "standalone")
 CONTROL = "hi_explain_control"
 GUIDANCE = "hi_explain_ventilation_guidance"
@@ -277,6 +277,7 @@ TOPICS = {
         "Below the controls, native Outputs lists mapped devices and reported states."
         " On may include a fan percentage, even zero, or a preset. Missing, unknown, unavailable and off differ."
         " Starting with revision 75, the card labels restored and assumed states as unknown."
+        " From revision 77, Auto takes precedence over a retained fan percentage."
         " Adaptive Outputs summarises notices, affected devices and coverage. No notices cannot prove health."
         " Hidden or alert-only details do not imply everything is off.",
         "Tap native Outputs to expand or collapse the view. Outputs & controls opens the adaptive list."

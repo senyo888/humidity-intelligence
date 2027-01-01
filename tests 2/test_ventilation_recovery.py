@@ -213,10 +213,15 @@ def test_newer_lower_aq_demand_survives_provider_outage_then_hands_back():
             await _report(engine, FAN, "on", percentage=100)
             await _report(engine, RELAY, "on")
             clock[0] += 5
-            await _report(engine, SECOND, 40)
+            await _report(engine, SECOND, 52)
             assert _calls(engine) == [(FAN, "set_percentage", 33)]
+            data = engine.hass.data["humidity_intelligence"][ENTRY_ID]
+            assert "For air quality in Level 2, HI selected 33%" in data["runtime_reason"]
+            assert data["runtime_reason"].endswith("IAQ 52.0 <= threshold 75.")
             await _report(engine, FAN, "on", percentage=33)
             await _report(engine, SECOND, 90)
+            assert "For air quality in Level 2, HI selected 33%" in data["runtime_reason"]
+            assert data["runtime_reason"].endswith("recent trigger.")
             await _report(engine, FAN, "unavailable")
             await _report(engine, FAN, "on", percentage=100)
             assert _calls(engine) == [(FAN, "set_percentage", 33)]
@@ -224,6 +229,8 @@ def test_newer_lower_aq_demand_survives_provider_outage_then_hands_back():
             clock[0] += 61
             await engine.async_request_evaluate()
             assert _calls(engine) == [(FAN, "set_percentage", 100)]
+            assert "For air quality in Level 1, HI selected 100%" in data["runtime_reason"]
+            assert data["runtime_reason"].endswith("IAQ 40.0 <= threshold 75.")
         finally:
             await engine.async_stop()
 
@@ -429,6 +436,69 @@ def test_completed_fan_targets_follow_shared_ownership_release_and_gates():
             clock[0] += 61
             await engine.async_request_evaluate()
             assert targets() == {FAN: "auto"}
+        finally:
+            await engine.async_stop()
+
+    asyncio.run(run())
+
+
+def test_co_fixed_target_rejects_retained_auto_speed_and_coalesces_feedback():
+    async def run(isolated, report):
+        engine, _, flags = _fixture(emergency=True)
+        flags["air_control_manual_override"].is_on = True
+        flags["air_isolate_fan_outputs"].is_on = isolated
+        engine.hass.states._values[FAN] = _FakeState("on", {"preset_mode": "Auto", "percentage": 100})
+        engine.hass.states._values[RELAY] = _FakeState("on")
+        request = [] if isolated else [(FAN, "set_percentage", 100)]
+        try:
+            await engine.async_start()
+            assert _calls(engine) == request
+            await _report(engine, FAN, "on", preset_mode="manual", percentage=100)
+            await engine.async_request_evaluate()
+            assert not _calls(engine)
+            await _report(engine, FAN, "on", **report)
+            if "percentage" not in report and not isolated:
+                assert not _calls(engine)
+                assert FAN in engine._co_recovery_rechecks
+                await asyncio.sleep(1.1)
+                if engine._recovery_task:
+                    await engine._recovery_task
+            assert _calls(engine) == request
+            for speed in (100, 66, 100):
+                await _report(engine, FAN, "on", preset_mode="auto", percentage=speed)
+            assert not _calls(engine)
+            await _report(engine, FAN, "unavailable")
+            await _report(engine, FAN, "on", preset_mode="auto", percentage=100)
+            assert not _calls(engine)
+            assert len(engine._co_recovery_rechecks) <= 1
+            await engine.async_request_evaluate()
+            assert _calls(engine) == request
+        finally:
+            await engine.async_stop()
+
+    for isolated in (True, False):
+        for report in ({"preset_mode": "AUTO", "percentage": 100}, {"preset_mode": "auto"},
+                       {"preset_mode": "quiet", "percentage": 100}):
+            asyncio.run(run(isolated, report))
+
+
+def test_retained_percentage_does_not_confirm_ordinary_demand_or_reset_retry_budget():
+    async def run():
+        engine, clock, _ = _fixture(first=120, speed=66)
+        engine.hass.states._values[FAN] = _FakeState("on", {"preset_mode": "Auto", "percentage": 66})
+        engine.hass.states._values[RELAY] = _FakeState("on")
+        request = [(FAN, "set_percentage", 66)]
+        try:
+            await engine.async_start()
+            assert _calls(engine) == request
+            for seconds in (2, 30, 31, 150, 300):
+                clock[0] = 10000 + seconds
+                await _report(engine, FAN, "on", preset_mode="quiet", percentage=66)
+                await engine.async_request_evaluate()
+                assert _calls(engine) == (request if seconds in (30, 150) else [])
+            await _report(engine, FAN, "on", preset_mode="Manual", percentage=66)
+            await engine.async_request_evaluate()
+            assert not _calls(engine)
         finally:
             await engine.async_stop()
 

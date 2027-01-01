@@ -1,6 +1,7 @@
 """Keep release emphasis separate from product identity and human-owned notes."""
 import importlib.util
 from pathlib import Path
+import re
 from unittest.mock import patch
 
 import pytest
@@ -13,6 +14,176 @@ spec.loader.exec_module(module)
 
 def test_owned_presentation_contract_is_preserved():
     assert module.check_sources(ROOT) == []
+
+
+def _check_page(html):
+    """Exercise the production checker against an alternate in-memory homepage."""
+    read = Path.read_text
+
+    def override(path, *args, **kwargs):
+        if path == ROOT / "site/index.html":
+            return html
+        return read(path, *args, **kwargs)
+
+    with patch.object(Path, "read_text", override):
+        return module.check_sources(ROOT)
+
+
+@pytest.mark.parametrize("first,second", [
+    ("about", "stability"),
+    ("stability", "inside"),
+    ("inside", "hi-mcp"),
+    ("hi-mcp", "harmonization"),
+    ("harmonization", "ventilation"),
+])
+def test_rejects_swapped_homepage_sections(first, second):
+    html = (ROOT / "site/index.html").read_text(encoding="utf-8")
+    start = html.rindex("<section ", 0, html.index(f'id="{first}"'))
+    middle = html.rindex("<section ", 0, html.index(f'id="{second}"'))
+    end = html.index("</section>", middle) + len("</section>")
+    assert _check_page(html[:start] + html[middle:end] + html[start:middle] + html[end:])
+
+
+@pytest.mark.parametrize("target", ["release-status", "discussions/181"])
+@pytest.mark.parametrize("wrapper", [
+    "<details><summary>Setup</summary>{}</details>",
+    "<details open><summary>Setup</summary>{}</details>",
+    "<div hidden>{}</div>",
+    '<div aria-hidden="true">{}</div>',
+    '<div style="display: none">{}</div>',
+    "<!-- {} -->",
+    "<template>{}</template>",
+    "<dialog><div>{}</div></dialog>",
+    "<noscript>{}</noscript>",
+    '<div style="visibility: hidden !important">{}</div>',
+])
+def test_stable_and_community_links_must_be_visible(target, wrapper):
+    html = (ROOT / "site/index.html").read_text(encoding="utf-8")
+    tag = "div" if target == "release-status" else "a"
+    start = html.rindex(f"<{tag} ", 0, html.index(target))
+    end = html.index(f"</{tag}>", start) + len(f"</{tag}>")
+    assert _check_page(html[:start] + wrapper.format(html[start:end]) + html[end:])
+
+
+@pytest.mark.parametrize("pattern,replacement", [
+    (r"[Vv]\d+\.\d+\.\d+ · Stable", "Unpublished candidate"),
+    (r"releases/tag/v\d+\.\d+\.\d+", "releases/tag/next"),
+    ("discussions/181", "discussions/18"),
+    ('class="release-status"', 'class="release-status" hidden'),
+    (r"<strong>[Vv](?=\d+\.\d+\.\d+ · Stable)", "<strong hidden>v"),
+])
+def test_rejects_incorrect_or_hidden_release_information(pattern, replacement):
+    html = (ROOT / "site/index.html").read_text(encoding="utf-8")
+    changed, count = re.subn(pattern, replacement, html, count=1)
+    assert count == 1
+    assert _check_page(changed)
+
+
+@pytest.mark.parametrize("wrapper", [
+    "",
+    "<details><summary>Setup</summary>{}</details>",
+    "<div hidden>{}</div>",
+    '<figure class="hi-conversation"><figcaption>Signed-in Assist</figcaption></figure>',
+])
+def test_discussion_must_keep_a_visible_conversation_example(wrapper):
+    html = (ROOT / "site/index.html").read_text(encoding="utf-8")
+    start = html.index('<figure class="hi-conversation"')
+    end = html.index("</figure>", start) + len("</figure>")
+    changed = html[:start] + wrapper.format(html[start:end]) + html[end:]
+    assert _check_page(changed)
+
+
+def test_paragraph_can_end_with_its_parent():
+    html = (ROOT / "site/index.html").read_text(encoding="utf-8")
+    link = html.index('href="guides/humidity-air-quality-control/"', html.index('id="about"'))
+    end = html.index("</p>", link)
+    assert _check_page(html[:end] + html[end + len("</p>"):]) == []
+
+
+def test_omitted_end_tags_keep_hidden_content_separate():
+    html = (ROOT / "site/index.html").read_text(encoding="utf-8")
+    start = html.index('<p><a class="text-link" href="guides/humidity-air-quality-control/"')
+    # A hidden paragraph ends when the next paragraph starts.
+    assert _check_page(html[:start] + "<p hidden>Hidden" + html[start:]) == []
+    # Closing the paragraph implicitly must not expose a link inside a hidden parent.
+    end = html.index("</p>", start)
+    changed = html[:start] + "<div hidden>" + html[start:end] + "</div>" + html[end + len("</p>"):]
+    assert _check_page(changed) == ["About Humidity Intelligence must link to the control guide."]
+
+
+@pytest.mark.parametrize("label, visible", [
+    ("<strong>Signed-in Assist</strong>", True),
+    ("Signed-<em>in</em>\n  Assist", True),
+    ("<strong hidden>Signed-in Assist</strong>", False),
+    ("Signed-in <span aria-hidden='true'>Assist</span>", False),
+])
+def test_example_label_uses_visible_caption_text(label, visible):
+    html = (ROOT / "site/index.html").read_text(encoding="utf-8")
+    changed = html.replace("<figcaption>Signed-in Assist", "<figcaption>" + label, 1)
+    assert changed != html
+    assert _check_page(changed) == ([] if visible else [
+        "Keep the signed-in Assist example visible beside the community invitation."
+    ])
+
+
+@pytest.mark.parametrize("href", [
+    "https://github.com/senyo888/humidity-intelligence/releases/tag/next",
+    "https://github.com/senyo888/Humidity-Intelligence/releases/tag/v2.3.0",
+    "https://GITHUB.COM/Senyo888/Humidity-Intelligence/releases",
+    "https://github.com/senyo888/humidity-intelligence/releases",
+    "https://github.com/senyo888/humidity-intelligence/releases/latest",
+    "https://github.com/senyo888/humidity-intelligence/releases?after=v2.3.0",
+    "https://github.com/senyo888/humidity-intelligence/releases/latest#assets",
+    "//github.com/senyo888/humidity-intelligence/releases/",
+])
+def test_release_links_cannot_return_to_the_product_hero(href):
+    html = (ROOT / "site/index.html").read_text(encoding="utf-8")
+    link = f'<a href="{href}">Release</a>'
+    assert _check_page(html.replace("</h1>", "</h1>" + link, 1)) == [
+        "Keep release links after the introduction and everyday control."
+    ]
+
+
+@pytest.mark.parametrize("wrapper,visible", [
+    ("<details open><summary>More</summary>{}</details>", True),
+    ('<details open="false">{}</details>', True),
+    ("<details><summary><span>{}</span></summary></details>", True),
+    ("<details><summary>More</summary>{}</details>", False),
+    ("<details><summary>More</summary><summary>{}</summary></details>", False),
+    ("<details><summary hidden>More</summary><summary>{}</summary></details>", False),
+    ("<details open><div hidden>{}</div></details>", False),
+    ("<details open><details><summary>{}</summary></details></details>", True),
+    ("<details open><details><summary>More</summary>{}</details></details>", False),
+    ("<details><summary>More</summary><details open>{}</details></details>", False),
+])
+def test_early_release_links_follow_disclosure_visibility(wrapper, visible):
+    html = (ROOT / "site/index.html").read_text(encoding="utf-8")
+    link = '<a href="https://github.com/senyo888/humidity-intelligence/releases">Releases</a>'
+    errors = _check_page(html.replace("</h1>", "</h1>" + wrapper.format(link), 1))
+    expected = ["Keep release links after the introduction and everyday control."] if visible else []
+    assert errors == expected
+
+
+@pytest.mark.parametrize("href", [
+    "https://github.com/another/humidity-intelligence/releases",
+    "https://github.com/senyo888/humidity-intelligence-docs/releases",
+    "https://github.com/senyo888/humidity-intelligence/releases-notes",
+    "https://github.com.example.org/senyo888/humidity-intelligence/releases",
+    "https://example.org/?next=https://github.com/senyo888/humidity-intelligence/releases",
+])
+def test_other_links_are_not_hi_releases(href):
+    html = (ROOT / "site/index.html").read_text(encoding="utf-8")
+    link = f'<a href="{href}">Reference</a>'
+    assert _check_page(html.replace("</h1>", "</h1>" + link, 1)) == []
+
+
+def test_published_version_follows_the_changelog():
+    html = (ROOT / "site/index.html").read_text(encoding="utf-8")
+    updated = re.sub(r"[Vv]\d+\.\d+\.\d+", "v9.8.7", html)
+    dated = "## v9.8.7 — Published Stable (2030-01-01)"
+    assert module._check_homepage(updated, dated) == []
+    assert module._check_homepage(html, dated)
+    assert module._check_homepage(updated, "## Unreleased")
 
 
 def test_reserved_notes_survive_agent_summary_changes():

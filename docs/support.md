@@ -77,7 +77,8 @@ Until then, setup and Options show **Not inspectable** and diagnostics
 report `not_inspectable`. Open a dashboard and check again once Home
 Assistant has loaded its resources. HI leaves loading and migration to
 Home Assistant. Environmental control continues. A detected URL confirms
-a declaration only. It cannot tell you how many times the browser loaded the card.
+a resource declaration only. Check the browser to see whether the script
+ran or loaded more than once. See [Missing cards after reconnecting](#missing-cards-after-reconnecting).
 
 ## What Is Redacted
 
@@ -98,6 +99,28 @@ Native diagnostics prefer structure, counts, and statuses over raw entity IDs, r
 names, Area names, Label names, entity maps, and state dumps. Selected mapping and
 local-name evidence is generally reduced, but user-configured display and level labels may remain.
 Review the complete file before uploading it to a public issue.
+
+## Missing cards after reconnecting
+
+If a connection drops while the dashboard is loading, built-in cards may
+still appear while custom cards show configuration errors. Leave Home
+Assistant Core running.
+
+1. Once the connection is back, **open the same dashboard URL in a new
+   browser tab** or save any edits and reload the whole page. Switching
+   views can leave the failed cards in place.
+2. Check that the missing cards display their content again. **UI current**
+   compares revisions only. If the cards return, keep the saved layout.
+3. If errors persist, check **Settings → Dashboards → ⋮ → Resources**.
+   If you manage resources in YAML, check the configured list there.
+   Open the browser’s Network panel, reload the page and check whether the
+   browser requested the affected script and finished downloading it.
+   A transfer can stop even after an HTTP 200 response.
+
+If several HI cards fail together, check `button-card` and `card-mod` first.
+If only **Adaptive Outputs** fails, check its
+[JavaScript module and Native Outputs fallback](output-observation.md#generated-cards-and-resource-setup).
+Keep private URLs and credentials out of any error report.
 
 ## Diagnostics And Release Check
 

@@ -245,15 +245,15 @@ a:focus-visible,summary:focus-visible {
 .hero {
   position:relative;
   overflow:hidden;
-  min-height:74vh;
-  padding:56px 0 0;
+  padding-block:12px;
   color:#eff6f7;
   background:#163243;
 }
 
 .hero::before {
   position:absolute;
-  inset:0;
+  /* Crop the artwork’s corner mark so the separate HI logo appears once. */
+  inset:0 -8% 0 0;
   content:"";
   background:url('assets/first-interaction-welcome.png') center/cover no-repeat;
   opacity:.72;
@@ -263,7 +263,7 @@ a:focus-visible,summary:focus-visible {
   position:absolute;
   inset:0;
   content:"";
-  background:rgba(12,33,47,.24);
+  background:linear-gradient(90deg,rgba(7,19,30,.65),rgba(7,19,30,.14));
   pointer-events:none;
 }
 
@@ -292,13 +292,13 @@ a:focus-visible,summary:focus-visible {
 }
 
 .hero h1 {
-  max-width:840px;
-  font-size:clamp(3.1rem,8vw,6.9rem);
+  font-size:clamp(3.1rem,7.5vw,5.75rem);
   line-height:1.03;
 }
 
 .hero .lede {
   max-width:740px;
+  text-wrap:balance;
   margin-top:24px;
   color:#e6edf1;
   font-size:clamp(1.12rem,2vw,1.48rem);
@@ -362,12 +362,12 @@ a:focus-visible,summary:focus-visible {
 }
 
 .release-status {
-  padding:24px 0 30px;
+  padding-top:24px;
   display:flex;
   align-items:center;
   justify-content:space-between;
   gap:25px;
-  font-size:.75rem;
+  font-size:.85rem;
   color:#aebfc9;
 }
 
@@ -381,17 +381,6 @@ a:focus-visible,summary:focus-visible {
   color:#d5e3e9;
 }
 
-.candidate-note {
-  max-width:890px;
-  padding-bottom:30px;
-  font-size:.85rem;
-  color:#aebfc9;
-}
-
-.candidate-note a {
-  color:#d5e3e9;
-}
-
 .stability-grid {
   display:grid;
   grid-template-columns:1.12fr 1fr;
@@ -399,8 +388,11 @@ a:focus-visible,summary:focus-visible {
   align-items:center;
 }
 
+.overview {
+  padding-block:clamp(36px, 5vw, 64px);
+}
+
 .about-section {
-  padding-block:64px;
   background:var(--white);
   border-bottom:1px solid var(--line);
 }
@@ -994,9 +986,19 @@ a:focus-visible,summary:focus-visible {
   gap:8px;
 }
 
-@media(min-width:1600px) {
-  .hero {
-    padding-top:32px;
+@media(min-width:741px) and (max-width:980px) {
+  .home-links {
+    gap:clamp(12px, 8vw - 50px, 26px);
+    font-size:.78rem;
+  }
+  .home-links .nav-guide {
+    padding-inline:8px;
+  }
+}
+
+@media(max-width:820px) {
+  .home-links .nav-guide {
+    display:none;
   }
 }
 
@@ -1086,8 +1088,11 @@ a:focus-visible,summary:focus-visible {
   .nav-links .nav-guide {
     display:none;
   }
-  .hero {
-    padding-top:22px;
+  .home-links {
+    width:100%;
+    justify-content:space-between;
+    font-size:.8rem;
+    gap:10px;
   }
   .hero h1 {
     font-size:clamp(2.7rem,8.5vw,3.8rem);
@@ -1113,8 +1118,7 @@ a:focus-visible,summary:focus-visible {
   }
   .release-status {
     display:block;
-    font-size:.71rem;
-    padding-block:19px 25px;
+    padding-top:19px;
   }
   .release-status a {
     display:inline-block;
@@ -1140,9 +1144,6 @@ a:focus-visible,summary:focus-visible {
   .about-grid,.stability-grid,.everyday-intro,.start-grid,.stable-grid,.support-grid {
     grid-template-columns:1fr;
     gap:32px;
-  }
-  .about-section {
-    padding-block:48px;
   }
   .about-copy {
     font-size:.97rem;
@@ -1271,6 +1272,13 @@ a:focus-visible,summary:focus-visible {
   }
   .site-footer {
     padding-block:36px;
+  }
+}
+
+@media(max-width:540px) {
+  .home-links {
+    display:grid;
+    grid-template-columns:repeat(3,auto);
   }
 }
 
@@ -1459,14 +1467,14 @@ a:focus-visible,summary:focus-visible {
   .guide-layout { padding-top:38px; padding-bottom:48px; }
 }
 
-/* Release details sit below the established product hero. */
+/* Questions and upgrade notes for the current release. */
 .harmonization-points ul { list-style:none; margin:24px 0 0; padding:0; }
 .harmonization-points li { padding:14px 0; border-top:1px solid var(--line); font-size:.88rem; line-height:1.65; }
 
-/* Keep the restored product hero readable beside the original logo on phones. */
 @media(max-width:700px) {
-  .hero-copy { padding:12px 0 28px; }
-  .hero-logo { position:static; width:76px; margin-bottom:22px; }
+  .hero-copy { padding:16px 0 20px; }
+  .hero-logo { top:56px; width:clamp(46px, 14vw, 72px); }
+  .hero h1 { max-width:calc(100% - 76px); }
 }
 
 /* Keep the release illustration legible at phone widths without cropping it. */

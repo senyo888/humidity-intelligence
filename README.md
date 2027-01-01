@@ -810,16 +810,47 @@ CO emergency pressure. Details are in
 
 ### v2.3.1-rc.1 — Talking with HI (unpublished)
 
-Ask signed-in Assist which fans match HI’s last request, or ask about the
-Reason field and follow up with “Please explain”. HI checks access and
-current evidence again. Fan reports cannot confirm airflow.
+![Humidity Intelligence v2.3.1 · HI MCP · Conversational continuity](assets/release_banner/v2.3.1_hi-mcp.png)
 
-CO clearance requires a change less than four minutes old from every
-source throughout the two-minute hold. A steady low can leave protection
-active indefinitely. [CO clearance rules](docs/home-assistant-2026.11.md#air-quality-units-and-co-clearance)
+**Example conversation in [signed-in Assist](docs/assist-answers.md#asking-for-an-explanation)**
 
-Keep revision 76 cards from Beta 1. For Mobile and Tablet layouts through
-revision 75, refresh mappings and replace the full cards.
+*You can hear a fan running. Did HI ask it to? Replies shortened for this example.*
+
+> **You** — What does the Reason field say now?
+>
+> **Assist** — HI was monitoring conditions at its last check.
+>
+> **You** — Please explain.
+>
+> **Assist** — HI didn’t call for ventilation. A fan can still run independently.
+>
+> **You** — Which fans match HI’s targets?
+>
+> **Assist** — The fan reports Auto, which matches HI’s request.
+>
+> **You** — Check again.
+>
+> **Assist** — It still reports Auto, matching HI’s request.
+
+HI rechecks your access and the latest evidence as you ask.
+HI compares each fan’s [reported mode or speed](docs/assist-answers.md#fan-reports)
+with its last request. A matching report cannot confirm physical airflow
+or who started a fan.
+
+**Also in 2.3.1**
+
+- Ask which reading is missing from window advice or why one room can
+  be damp when the house average is on target.
+- When air quality alerts share a fan, HI checks whether the earlier
+  alert still needs it as the newer one ends.
+- Mobile and Tablet show **Unknown** for assumed or restored output states.
+
+HI resumes saved CO protection after restart. Every source needs a change
+under four minutes old throughout a new two-minute hold. Steady lows can
+keep protection active indefinitely. [CO clearance rules](docs/home-assistant-2026.11.md#air-quality-units-and-co-clearance)
+
+For Mobile and Tablet through revision 76, refresh mappings and replace
+both cards. Revision 77 shows Auto over a retained speed.
 [Changes, upgrade and rollback](docs/releases/v2.3.1-rc.1.md)
 
 ### v2.3.0 — HI MCP (Current Stable)

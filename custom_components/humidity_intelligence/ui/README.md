@@ -1,9 +1,9 @@
 # Humidity Intelligence V2 UI
 
-The unpublished v2.3.1-rc.1 candidate keeps Mobile and Tablet at
-**revision 76**. Existing revision 76 cards remain compatible. Stamp
-schema 1, generator contract 1 and the standalone card are unchanged.
-Refresh the mappings and replace complete layouts through revision 75.
+The unpublished v2.3.1-rc.1 candidate advances Mobile and Tablet to
+**revision 77**. Native Outputs shows Auto ahead of a retained percentage.
+Stamp schema 1, generator contract 1 and the standalone card are unchanged.
+Refresh the mappings and replace complete layouts through revision 76.
 See [upgrade and rollback](../../../docs/releases/v2.3.1-rc.1.md).
 
 The unpublished v2.3.1-beta.1 candidate advanced Mobile and Tablet to

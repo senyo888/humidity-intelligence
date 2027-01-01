@@ -6685,6 +6685,7 @@ card:
             if (attrs?.restored) return 'UNKNOWN (RESTORED)';
             if (attrs?.assumed_state) return 'UNKNOWN (ASSUMED)';
             if (st !== 'on') return st.toUpperCase();
+            if (typeof preset === 'string' && preset.toLowerCase() === 'auto') return 'AUTO';
             if (typeof pct === 'number' && Number.isFinite(pct)) return `${pct}%`;
             if (preset) return String(preset).toUpperCase();
             return 'ON';

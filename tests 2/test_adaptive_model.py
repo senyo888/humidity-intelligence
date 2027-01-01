@@ -42,6 +42,17 @@ class AdaptiveOutputTests(unittest.TestCase):
         c[0]['label']='Zebra';c[1]['label']='Apple'
         self.assertEqual([r['label'] for r in self.run_model()['records']][:2],['Zebra','Apple'])
 
+    def test_fan_in_auto_does_not_claim_a_retained_percentage(self):
+        source = self.f['configured'][0]['entity_id']
+        for preset in ('Auto', 'AUTO', 'auto'):
+            attrs = {'preset_mode': preset, 'percentage': 100}
+            self.f['states'][source] = {'state': 'on', 'attributes': attrs}
+            output = self.run_model()['records'][0]
+            self.assertEqual(output['operation']['label'], 'On · Auto')
+            self.assertIsNone(output['percentage'])
+            attrs['assumed_state'] = True
+            self.assertEqual(self.run_model()['records'][0]['operation']['label'], 'Operation unknown')
+
     def test_availability_never_infers_fault(self):
         for value in ('unknown','unavailable'):
             self.f['states'][self.f['configured'][0]['entity_id']]={'state':value}

@@ -196,7 +196,8 @@ def _load_sensor_module(registrations, captures, repair_updates):
         def update_from_hass(self):
             self.update_calls += 1
 
-        def async_write_ha_state(self):
+        def async_refresh(self):
+            self.update_from_hass()
             self.write_calls += 1
 
     class BinarySensor(CoreSensor):
@@ -205,11 +206,11 @@ def _load_sensor_module(registrations, captures, repair_updates):
     core_sensor = CoreSensor()
     binary_sensor = BinarySensor()
     sensors_core = types.ModuleType(f"{PKG}.sensors.core")
-    sensors_core.build_entities = lambda _hass, _entry: (
-        [core_sensor],
-        [binary_sensor],
-        ["sensor.primary"],
-    )
+    def entry_entities(hass, entry):
+        hass.data.setdefault(DOMAIN, {}).setdefault(entry.entry_id, {})
+        return [core_sensor], [binary_sensor], ["sensor.primary"]
+
+    sensors_core.entry_entities = entry_entities
     sys.modules[f"{PKG}.sensors.core"] = sensors_core
 
     sensors_slope = types.ModuleType(f"{PKG}.sensors.slope")

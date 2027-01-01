@@ -71,6 +71,239 @@ class NativeAlignmentTests(unittest.IsolatedAsyncioTestCase):
             await self.hass.async_block_till_done()
             await asyncio.sleep(0)
 
+    async def test_danger_publication_uses_the_registered_entities_in_every_setup_order(self):
+        """Interleave platform setup and deliver events before and after registration."""
+        from unittest.mock import Mock, patch
+
+        sensor = importlib.import_module(PACKAGE + ".sensor")
+        binary = importlib.import_module(PACKAGE + ".binary_sensor")
+        engine = importlib.import_module(PACKAGE + ".automations.engine")
+        rh = "sensor.example_humidity"
+        temp = "sensor.example_temperature"
+        self.hass.states.async_set(temp, "21", {"unit_of_measurement": "°C"})
+        for order in ("binary_first", "during_repair", "sensor_first"):
+            with self.subTest(order=order):
+                self.hass.states.async_set(rh, "52", {"unit_of_measurement": "%"})
+                entry = SimpleNamespace(entry_id=order, options={}, async_on_unload=Mock(), data={
+                    "alert_only_mode": True,
+                    "telemetry": [
+                        dict(sensor_type=key, entity_id=eid, room="Example", level="level1")
+                        for key, eid in (("humidity", rh), ("temperature", temp))
+                    ],
+                })
+                added, flags = [], []
+
+                async def add_flags():
+                    await binary.async_setup_entry(self.hass, entry, flags.extend)
+
+                async def repair(_hass):
+                    if order == "during_repair" and not flags:
+                        await add_flags()
+
+                with (
+                    patch.object(sensor, "async_update_humidity_drift_repair_issue", repair),
+                    patch.object(sensor, "async_track_point_in_utc_time"),
+                    patch.object(sensor, "async_track_state_change_event") as track,
+                ):
+                    if order == "binary_first":
+                        await add_flags()
+                    await sensor.async_setup_entry(
+                        self.hass, entry, lambda entities, **kwargs: added.extend(entities)
+                    )
+                    runtime = self.hass.data[sensor.DOMAIN][order]
+                    handle = track.call_args.args[2]
+                    if order == "sensor_first":
+                        await handle(None)  # No entities attached yet.
+                        await add_flags()
+                    self.assertEqual(len(flags), 3)
+                    self.assertEqual(len(runtime["core_binary_sensors"]), 3)
+                    for registered, retained in zip(flags, runtime["core_binary_sensors"]):
+                        self.assertIs(registered, retained)
+                    removals = []
+                    flags[0].async_on_remove = removals.append
+                    for item in flags:
+                        item.async_write_ha_state = Mock()
+                    # A source can change after construction and before the first HA write.
+                    self.hass.states.async_set(rh, "95", {"unit_of_measurement": "%"})
+                    for item in flags:
+                        await item.async_added_to_hass()
+                        self.assertIs(item.is_on, True)
+                    self.hass.states.async_set(rh, "54", {"unit_of_measurement": "%"})
+                    await handle(None)
+                    for item in flags:
+                        self.assertIs(item.is_on, False)
+                        item.async_write_ha_state.assert_called_once()
+                    owner = engine.HIAutomationEngine(self.hass, entry)
+                    runtime["automation_engine"] = owner
+                    flags[0].async_write_ha_state.reset_mock()
+                    for remove in removals:
+                        remove()
+                    self.hass.states.async_set(rh, "95", {"unit_of_measurement": "%"})
+                    owner._refresh_core_entities()
+                    self.assertTrue(all(item.is_on for item in flags))
+                    flags[0].async_write_ha_state.assert_not_called()
+                    self.assertEqual(flags[1].async_write_ha_state.call_count, 2)
+                    self.hass.data[sensor.DOMAIN][order] = {}
+                    await handle(None)
+                    owner._refresh_core_entities()
+                    self.assertEqual(flags[1].async_write_ha_state.call_count, 2)
+
+    async def test_statistics_mean_never_resamples_its_own_source(self):
+        """Only new humidity evidence may contribute another house average."""
+        from unittest.mock import AsyncMock, Mock, patch
+
+        sensor = importlib.import_module(PACKAGE + ".sensor")
+        engine = importlib.import_module(PACKAGE + ".automations.engine")
+        rh = "sensor.example_humidity"
+        temp = "sensor.example_temperature"
+        mean = "sensor.house_humidity_mean_7d"
+        entry = SimpleNamespace(entry_id="example", options={}, async_on_unload=Mock(), data={
+            "alert_only_mode": True,
+            "telemetry": [
+                dict(sensor_type=kind, entity_id=eid, room="Example", level="level1")
+                for kind, eid in (("humidity", rh), ("temperature", temp))
+            ],
+        })
+        states = self.hass.states
+        states.async_set(rh, "53", {"unit_of_measurement": "%"})
+        states.async_set(temp, "21", {"unit_of_measurement": "°C"})
+        with (
+            patch.object(sensor, "async_update_humidity_drift_repair_issue", new_callable=AsyncMock) as repair,
+            patch.object(sensor, "async_track_point_in_utc_time"),
+            patch.object(sensor, "async_track_state_change_event") as track,
+            patch.object(sensor.HIDiagnosticsSensor, "async_refresh") as diagnostics,
+        ):
+            await sensor.async_setup_entry(self.hass, entry, lambda *args, **kwargs: None)
+            runtime = self.hass.data[sensor.DOMAIN][entry.entry_id]
+            owner = engine.HIAutomationEngine(self.hass, entry)
+            runtime["automation_engine"] = owner
+            self.assertIn(mean, track.call_args.args[1])
+            handle = track.call_args.args[2]
+            sensors = {item.unique_id: item for item in runtime["core_sensors"]}
+            average = sensors["hi_example_house_avg_humidity"]
+            drift = sensors["hi_example_house_drift_7d"]
+            average.entity_id = "sensor.renamed_average"
+            removals = []
+            average.async_on_remove = removals.append
+            average.async_write_ha_state = Mock()
+            drift.async_write_ha_state = Mock()
+            await average.async_added_to_hass()
+            await drift.async_added_to_hass()
+
+            async def change(entity, value, **attrs):
+                if value is None:
+                    states.async_remove(entity)
+                else:
+                    states.async_set(entity, value, attrs)
+                await handle(SimpleNamespace(data={"entity_id": entity}))
+
+            await change(mean, "49.3", age_coverage_ratio=0.84)
+            self.assertIsNone(drift.native_value)
+            await change(mean, "49.3", age_coverage_ratio=0.85)
+            self.assertEqual(drift.native_value, 3.7)
+            self.assertIs(drift.answer_snapshot[-1][1], states.get(mean))
+            self.assertEqual(diagnostics.call_count, 2)
+            self.assertEqual(repair.await_count, 3)  # Setup and both coverage updates.
+            average.async_write_ha_state.assert_not_called()
+            self.assertFalse(average.should_poll)
+
+            await change(mean, None)
+            self.assertIsNone(drift.native_value)
+            await change(mean, "50", age_coverage_ratio=1)
+            self.assertEqual(drift.native_value, 3)
+            await change(temp, "23", unit_of_measurement="°C")
+            owner._refresh_core_entities()
+            average.async_write_ha_state.assert_not_called()
+
+            # A new input can round to the same number. Both callback orders
+            # must contribute exactly one sample per observation.
+            await change(rh, "53.01", unit_of_measurement="%")
+            owner._refresh_core_entities()
+            self.assertEqual(average.native_value, 53)
+            average.async_write_ha_state.assert_called_once()
+            states.async_set(rh, "54", {"unit_of_measurement": "%"})
+            owner._refresh_core_entities()
+            await handle(SimpleNamespace(data={"entity_id": rh}))
+            self.assertEqual(average.async_write_ha_state.call_count, 2)
+            self.assertEqual(drift.native_value, 4)
+            await change(rh, "unavailable")
+            self.assertIsNone(average.native_value)
+            self.assertIsNone(drift.native_value)
+            await change(rh, "54", unit_of_measurement="%")
+            self.assertEqual(drift.native_value, 4)
+            self.assertEqual(average.async_write_ha_state.call_count, 4)
+            # HA reuses a State on identical reports. A new provider report
+            # is eligible once without waiting for the next engine check.
+            previous = states.get(rh)
+            states.async_set(rh, "54", {"unit_of_measurement": "%"},
+                             timestamp=previous.last_reported.timestamp() + 0.001)
+            await self.drain_feedback()
+            self.assertEqual(average.async_write_ha_state.call_count, 5)
+            owner._refresh_core_entities()
+            self.assertEqual(average.async_write_ha_state.call_count, 5)
+            average.registry_entry = SimpleNamespace(disabled=True)
+            await change(rh, "55", unit_of_measurement="%")
+            self.assertEqual(average.native_value, 55)
+            self.assertEqual(average.async_write_ha_state.call_count, 5)
+            average.registry_entry = None
+            while removals:
+                removals.pop()()
+            await change(rh, "56", unit_of_measurement="%")
+            self.assertEqual(average.native_value, 56)
+            self.assertEqual(average.async_write_ha_state.call_count, 5)
+            await average.async_added_to_hass()
+            owner._refresh_core_entities()
+            self.assertEqual(average.async_write_ha_state.call_count, 5)
+            while removals:
+                removals.pop()()
+            runtime["core_unsub"]()
+            runtime["stability_snapshot_unsub"]()
+            states.async_set(rh, "56", {"unit_of_measurement": "%"})
+            await self.drain_feedback()
+            await change(rh, "57", unit_of_measurement="%")
+            self.assertEqual(average.async_write_ha_state.call_count, 5)
+
+    async def test_average_updates_once_when_a_room_disappears_and_returns(self):
+        from unittest.mock import Mock
+
+        module = importlib.import_module(PACKAGE + ".sensors.core")
+        sources = ("sensor.example_first", "sensor.example_second")
+        entry = SimpleNamespace(entry_id="rooms", options={}, data={"telemetry": [
+            dict(sensor_type="humidity", entity_id=eid, room=eid, level="level1")
+            for eid in sources
+        ]})
+        states = self.hass.states
+        states.async_set(sources[0], "51")
+        states.async_set(sources[1], "53")
+        sensors, _, _ = module.entry_entities(self.hass, entry)
+        average = next(item for item in sensors if item.unique_id == "hi_rooms_house_avg_humidity")
+        average.entity_id = "sensor.example_average"
+        average.async_write_ha_state = Mock()
+        removals = []
+        average.async_on_remove = removals.append
+        await average.async_added_to_hass()
+        self.assertEqual(average.native_value, 52)
+        states.async_remove(sources[0])
+        average.async_refresh()
+        average.async_refresh()
+        self.assertEqual(average.native_value, 53)
+        average.async_write_ha_state.assert_called_once()
+        states.async_set(sources[0], "51")
+        average.async_refresh()
+        self.assertEqual(average.native_value, 52)
+        self.assertEqual(average.async_write_ha_state.call_count, 2)
+        runtime = self.hass.data[module.DOMAIN][entry.entry_id]
+        runtime["unload_task"] = object()
+        states.async_set(sources[0], "51")
+        await self.drain_feedback()
+        self.hass.data[module.DOMAIN][entry.entry_id] = {}
+        runtime.pop("unload_task")
+        states.async_set(sources[1], "53")
+        await self.drain_feedback()
+        self.assertEqual(average.async_write_ha_state.call_count, 2)
+        while removals:
+            removals.pop()()
+
     async def test_confirmed_humidity_fan_loss_is_bounded_and_leaves_other_outputs_alone(self):
         """Exercise native HA events through to services, with a busy engine and command echoes."""
         from unittest.mock import patch

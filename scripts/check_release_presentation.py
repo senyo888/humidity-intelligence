@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 import argparse
+from html.parser import HTMLParser
 import json
 from pathlib import Path
 import re
+from urllib.parse import urlsplit
+import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
+REPO_PATH = "/senyo888/humidity-intelligence"
 NOTES = "## Maintainer notes"
 RESERVED = "<!-- Reserved for the maintainer's manual notes. -->"
 
@@ -59,6 +63,161 @@ def check_pr_notes(body: str, previous: str | None = None) -> list[str]:
     return []
 
 
+class _Homepage(HTMLParser):
+    """Read authored HTML, including disclosures, without running a browser."""
+
+    _VOID = frozenset("area base br col embed hr img input link meta param source track wbr".split())
+
+    _OPTIONAL_END = frozenset(
+        "html head body li dt dd p rt rp optgroup option colgroup thead tbody tfoot tr td th".split()
+    )
+    _CLOSES_P = frozenset(
+        "address article aside blockquote details div dl fieldset figcaption figure footer form "
+        "h1 h2 h3 h4 h5 h6 header hgroup hr main menu nav ol p pre search section table ul".split()
+    )
+
+    def __init__(self):
+        super().__init__()
+        self.root = ET.Element("document")
+        self.stack = [self.root]
+        self.first_summary: dict[ET.Element, ET.Element] = {}
+
+    def handle_starttag(self, tag, attrs):
+        if self.stack[-1].tag == "p" and tag in self._CLOSES_P:
+            self.stack.pop()
+        node = ET.Element(tag, {key: value or "" for key, value in attrs})
+        # A hidden first summary still occupies the disclosure's summary slot.
+        if tag == "summary" and self.stack[-1].tag == "details":
+            self.first_summary.setdefault(self.stack[-1], node)
+        if not _hidden(node):
+            self.stack[-1].append(node)
+        # Detached subtrees keep their own children out of the visible document.
+        if tag not in self._VOID:
+            self.stack.append(node)
+
+    def handle_endtag(self, tag):
+        # An ancestor can close an optional child, as in <div><p>text</div>.
+        # Never skip a required wrapper or unwind the stack for a stray end tag.
+        for index in range(len(self.stack) - 1, 0, -1):
+            current = self.stack[index].tag
+            if current == tag:
+                del self.stack[index:]
+                return
+            if current not in self._OPTIONAL_END:
+                return
+
+    def handle_data(self, data):
+        node = self.stack[-1]
+        if len(node):
+            node[-1].tail = (node[-1].tail or "") + data
+        else:
+            node.text = (node.text or "") + data
+
+
+def _hidden(node: ET.Element) -> bool:
+    # Computed CSS and viewport behaviour need the separate browser checks.
+    return (
+        node.tag in {"template", "script", "style", "noscript"}
+        or (node.tag == "dialog" and "open" not in node.attrib)
+        or "hidden" in node.attrib
+        or "inert" in node.attrib
+        or node.get("aria-hidden", "").strip().lower() == "true"
+        or bool(re.search(
+            r"(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*(?:hidden|collapse))\b",
+            node.get("style", ""), re.I,
+        ))
+    )
+
+
+def _has_link(node: ET.Element, href: str) -> bool:
+    return any(a.get("href") == href and "".join(a.itertext()).strip() for a in node.iter("a"))
+
+
+def _is_release_link(href: str) -> bool:
+    """Match this repository's release index and subpaths, ignoring queries and fragments."""
+    try:
+        url = urlsplit(href.strip())
+    except ValueError:
+        return False
+    if url.scheme not in {"", "http", "https"} or url.hostname != "github.com":
+        return False
+    path = url.path.lower()
+    releases = f"{REPO_PATH}/releases"
+    return path == releases or path.startswith(releases + "/")
+
+
+def _check_homepage(site: str, changelog: str) -> list[str]:
+    page = _Homepage()
+    page.feed(site)
+    page.close()
+    sections = page.root.findall(".//main/section")
+    order = ["hero", "about", "stability", "inside", "hi-mcp", "harmonization", "ventilation"]
+    names = ["hero" if "hero" in s.get("class", "").split() else s.get("id") for s in sections]
+    if names[:len(order)] != order or any(names.count(name) != 1 for name in order):
+        return ["Keep the homepage order: hero, About, Stability Score, everyday control, "
+                "HI MCP, Stable upgrade guidance, Ventilation Guidance."]
+
+    errors = []
+    _, about, score, _, feature, _, ventilation = sections[:len(order)]
+    if ventilation.find(".//img[@src='assets/release_banner/v2.2_ventilation-guidance.jpg']") is None:
+        errors.append("Keep the v2.2 artwork with the earlier Ventilation Guidance feature.")
+
+    # An open disclosure shows its body. A closed one shows only its first direct summary.
+    for disclosure in page.root.findall(".//details"):
+        if "open" not in disclosure.attrib:
+            summary = page.first_summary.get(disclosure)
+            disclosure[:] = [child for child in disclosure if child is summary]
+    if any(
+        _is_release_link(link.get("href", ""))
+        for section in sections[:4]
+        for link in section.iter("a")
+    ):
+        errors.append("Keep release links after the introduction and everyday control.")
+
+    # Required links and current release content must stand outside all disclosures.
+    for parent in page.root.findall(".//details/.."):
+        for disclosure in parent.findall("details"):
+            parent.remove(disclosure)
+    if not _has_link(about, "guides/humidity-air-quality-control/"):
+        errors.append("About Humidity Intelligence must link to the control guide.")
+    if not _has_link(score, "guides/stability-score/"):
+        errors.append("The Stability Score summary must link to its guide.")
+    if feature.find(".//img[@src='assets/release_banner/v2.3_hi-mcp.png']") is None:
+        errors.append("Keep the HI MCP artwork visible in the HI MCP section.")
+    repo = f"https://github.com{REPO_PATH}"
+    lead = next((n for n in feature.iter() if "release-lede" in n.get("class", "").split()), None)
+    if lead is None or not _has_link(lead, f"{repo}/discussions/181"):
+        errors.append("Show the community discussion link beside the HI MCP example.")
+    example = lead.find(".//figure") if lead is not None else None
+    caption = example.find("figcaption") if example is not None else None
+    label = "".join(caption.itertext()) if caption is not None else ""
+    if (
+        example is None
+        or "signed-in assist" not in " ".join(label.lower().split())
+        or sum(bool("".join(p.itertext()).strip()) for p in example.iter("p")) < 2
+    ):
+        errors.append("Keep the signed-in Assist example visible beside the community invitation.")
+
+    # The integration manifest may describe an unpublished candidate.
+    stable = re.search(
+        r"^## (v\d+\.\d+\.\d+) — (?:Published )?Stable \(\d{4}-\d{2}-\d{2}\)",
+        changelog, re.M,
+    )
+    statuses = [n for n in page.root.iter() if "release-status" in n.get("class", "").split()]
+    if not stable:
+        errors.append("Cannot identify the published Stable release in CHANGELOG.md.")
+    elif len(statuses) != 1 or statuses[0] not in feature.iter():
+        errors.append("Show the Stable release details once in HI MCP outside setup instructions.")
+    else:
+        status = statuses[0]
+        label = " ".join(status.itertext())
+        if not re.search(rf"\b{re.escape(stable[1])}\b\s*·\s*Stable\b", label, re.I):
+            errors.append(f"Show {stable[1]} as the published Stable version in HI MCP.")
+        if not _has_link(status, f"{repo}/releases/tag/{stable[1]}"):
+            errors.append(f"Link the visible Stable details to the {stable[1]} release.")
+    return errors
+
+
 def check_sources(root: Path, wiki_root: Path | None = None) -> list[str]:
     errors = []
     readme = (root / "README.md").read_text(encoding="utf-8")
@@ -84,17 +243,8 @@ def check_sources(root: Path, wiki_root: Path | None = None) -> list[str]:
         errors.append("Website must retain its original product hero and logo.")
     elif "release_banner/" in hero.group(0):
         errors.append("Release artwork belongs below the original product hero.")
-    feature = re.search(r'<section [^>]*id="hi-mcp".*?</section>', site, re.S)
-    mcp_art = 'src="assets/release_banner/v2.3_hi-mcp.png"'
-    if hero is None or feature is None or feature.start() < hero.end() or mcp_art not in feature.group():
-        errors.append("Feature HI MCP below the product hero.")
-    archive_art = 'src="assets/release_banner/v2.2_ventilation-guidance.jpg"'
-    if feature is None or archive_art not in site[feature.end():]:
-        errors.append("Keep the v2.2 artwork with the earlier Ventilation Guidance feature.")
-
-    stability = re.search(r'<section [^>]*id="stability".*?</section>', site, re.S)
-    if stability is None or 'href="guides/stability-score/"' not in stability.group(0):
-        errors.append("The Stability Score summary must link to its guide.")
+    changelog = (root / "CHANGELOG.md").read_text(encoding="utf-8")
+    errors.extend(_check_homepage(site, changelog))
     guide = (root / "site/guides/stability-score/index.html").read_text(encoding="utf-8")
     artwork = ('src="../../assets/release_banner/v2.1_release.png"',
                'class="led-layer"', 'class="pause-motion"')
