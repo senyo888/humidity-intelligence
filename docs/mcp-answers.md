@@ -189,9 +189,13 @@ can sit beside the selected response. On 68 and 69 an active warning could
 turn the primary status red. Check the reason for the decision in either case.
 On revisions 73 through 77, AQ level chips only appear while AQ is selected and no CO
 emergency takes priority. Native Outputs shows a published CO emergency
-even when the CO switch is unavailable. The fallback from revision 75 identifies
-assumed and restored output states as unknown. From revision 77, a fan
-reporting Auto shows Auto even when it also reports a percentage.
+even when the CO switch is unavailable.
+
+Since revision 75, Native Outputs labels restored and assumed states
+as `UNKNOWN (RESTORED)` and `UNKNOWN (ASSUMED)` respectively. From revision 77,
+`AUTO` appears only when the fan reports On with the Auto preset, even if
+it also reports a percentage. A fan reporting Off shows `OFF`.
+
 A room in a quoted Warning label supplies no live evidence. “Why is the
 warning next to AQ there now?” uses the existing access checks for Current Air
 Control. A definition alone cannot verify the room or a current alert.

@@ -1,8 +1,12 @@
 # Rendered UI revision
 
 **v2.3.1-rc.1 (unpublished).** Mobile and Tablet advance to revision 77.
-Native Outputs shows Auto when a fan also reports a percentage. Stamp
-schema 1, generator contract 1 and the standalone card are unchanged.
+Native Outputs shows `AUTO` only when the fan reports On with the Auto
+preset, even if it also reports a percentage. A fan reporting Off shows
+`OFF`. Restored and assumed states keep their `UNKNOWN (RESTORED)` and
+`UNKNOWN (ASSUMED)` labels.
+
+Stamp schema 1, generator contract 1 and the standalone card are unchanged.
 For any layout through revision 76, refresh the mappings and replace the
 full saved layout. [Upgrade and rollback](releases/v2.3.1-rc.1.md).
 
