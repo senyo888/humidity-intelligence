@@ -80,11 +80,15 @@ class _Homepage(HTMLParser):
         super().__init__()
         self.root = ET.Element("document")
         self.stack = [self.root]
+        self.first_summary: dict[ET.Element, ET.Element] = {}
 
     def handle_starttag(self, tag, attrs):
         if self.stack[-1].tag == "p" and tag in self._CLOSES_P:
             self.stack.pop()
         node = ET.Element(tag, {key: value or "" for key, value in attrs})
+        # A hidden first summary still occupies the disclosure's summary slot.
+        if tag == "summary" and self.stack[-1].tag == "details":
+            self.first_summary.setdefault(self.stack[-1], node)
         if not _hidden(node):
             self.stack[-1].append(node)
         # Detached subtrees keep their own children out of the visible document.
@@ -158,7 +162,19 @@ def _check_homepage(site: str, changelog: str) -> list[str]:
     if ventilation.find(".//img[@src='assets/release_banner/v2.2_ventilation-guidance.jpg']") is None:
         errors.append("Keep the v2.2 artwork with the earlier Ventilation Guidance feature.")
 
-    # The archived artwork may be collapsible. Current links must stand on their own.
+    # An open disclosure shows its body. A closed one shows only its first direct summary.
+    for disclosure in page.root.findall(".//details"):
+        if "open" not in disclosure.attrib:
+            summary = page.first_summary.get(disclosure)
+            disclosure[:] = [child for child in disclosure if child is summary]
+    if any(
+        _is_release_link(link.get("href", ""))
+        for section in sections[:4]
+        for link in section.iter("a")
+    ):
+        errors.append("Keep release links after the introduction and everyday control.")
+
+    # Required links and current release content must stand outside all disclosures.
     for parent in page.root.findall(".//details/.."):
         for disclosure in parent.findall("details"):
             parent.remove(disclosure)
@@ -169,12 +185,6 @@ def _check_homepage(site: str, changelog: str) -> list[str]:
     if feature.find(".//img[@src='assets/release_banner/v2.3_hi-mcp.png']") is None:
         errors.append("Keep the HI MCP artwork visible in the HI MCP section.")
     repo = f"https://github.com{REPO_PATH}"
-    if any(
-        _is_release_link(link.get("href", ""))
-        for section in sections[:4]
-        for link in section.iter("a")
-    ):
-        errors.append("Keep release links after the introduction and everyday control.")
     lead = next((n for n in feature.iter() if "release-lede" in n.get("class", "").split()), None)
     if lead is None or not _has_link(lead, f"{repo}/discussions/181"):
         errors.append("Show the community discussion link beside the HI MCP example.")

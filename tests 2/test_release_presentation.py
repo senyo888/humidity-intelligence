@@ -47,6 +47,7 @@ def test_rejects_swapped_homepage_sections(first, second):
 @pytest.mark.parametrize("target", ["release-status", "discussions/181"])
 @pytest.mark.parametrize("wrapper", [
     "<details><summary>Setup</summary>{}</details>",
+    "<details open><summary>Setup</summary>{}</details>",
     "<div hidden>{}</div>",
     '<div aria-hidden="true">{}</div>',
     '<div style="display: none">{}</div>',
@@ -141,6 +142,26 @@ def test_release_links_cannot_return_to_the_product_hero(href):
     assert _check_page(html.replace("</h1>", "</h1>" + link, 1)) == [
         "Keep release links after the introduction and everyday control."
     ]
+
+
+@pytest.mark.parametrize("wrapper,visible", [
+    ("<details open><summary>More</summary>{}</details>", True),
+    ('<details open="false">{}</details>', True),
+    ("<details><summary><span>{}</span></summary></details>", True),
+    ("<details><summary>More</summary>{}</details>", False),
+    ("<details><summary>More</summary><summary>{}</summary></details>", False),
+    ("<details><summary hidden>More</summary><summary>{}</summary></details>", False),
+    ("<details open><div hidden>{}</div></details>", False),
+    ("<details open><details><summary>{}</summary></details></details>", True),
+    ("<details open><details><summary>More</summary>{}</details></details>", False),
+    ("<details><summary>More</summary><details open>{}</details></details>", False),
+])
+def test_early_release_links_follow_disclosure_visibility(wrapper, visible):
+    html = (ROOT / "site/index.html").read_text(encoding="utf-8")
+    link = '<a href="https://github.com/senyo888/humidity-intelligence/releases">Releases</a>'
+    errors = _check_page(html.replace("</h1>", "</h1>" + wrapper.format(link), 1))
+    expected = ["Keep release links after the introduction and everyday control."] if visible else []
+    assert errors == expected
 
 
 @pytest.mark.parametrize("href", [

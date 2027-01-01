@@ -213,12 +213,14 @@ def test_newer_lower_aq_demand_survives_provider_outage_then_hands_back():
             await _report(engine, FAN, "on", percentage=100)
             await _report(engine, RELAY, "on")
             clock[0] += 5
-            await _report(engine, SECOND, 40)
+            await _report(engine, SECOND, 52)
             assert _calls(engine) == [(FAN, "set_percentage", 33)]
             data = engine.hass.data["humidity_intelligence"][ENTRY_ID]
-            assert data["runtime_reason"].endswith("IAQ 40.0 <= threshold 75.")
+            assert "For air quality in Level 2, HI selected 33%" in data["runtime_reason"]
+            assert data["runtime_reason"].endswith("IAQ 52.0 <= threshold 75.")
             await _report(engine, FAN, "on", percentage=33)
             await _report(engine, SECOND, 90)
+            assert "For air quality in Level 2, HI selected 33%" in data["runtime_reason"]
             assert data["runtime_reason"].endswith("recent trigger.")
             await _report(engine, FAN, "unavailable")
             await _report(engine, FAN, "on", percentage=100)
@@ -227,6 +229,8 @@ def test_newer_lower_aq_demand_survives_provider_outage_then_hands_back():
             clock[0] += 61
             await engine.async_request_evaluate()
             assert _calls(engine) == [(FAN, "set_percentage", 100)]
+            assert "For air quality in Level 1, HI selected 100%" in data["runtime_reason"]
+            assert data["runtime_reason"].endswith("IAQ 40.0 <= threshold 75.")
         finally:
             await engine.async_stop()
 
