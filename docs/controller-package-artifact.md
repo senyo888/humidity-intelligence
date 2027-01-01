@@ -22,7 +22,7 @@ approval.
   consumers must recognize that contract to accept the artifact.
   The v2.3.0 betas 1–23, RC.1, RC.2 and Stable use `hi-package-public-v23-conventional-1`.
   Both v2.3.0 RCs and v2.3.0 Stable require the same files as Beta 23.
-  The unpublished `2.3.1-beta.1` and `2.3.1-rc.1` use the same contract
+  Versions `2.3.1-beta.1`, `2.3.1-rc.1` and `2.3.1` use the same contract
   and additionally require `helpers/evidence_request.py`.
   Older package versions reject this helper.
   All these candidates require the final V2.2 guidance files plus `mcp.py`, `helpers/answers.py`,

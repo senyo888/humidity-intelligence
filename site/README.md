@@ -4,6 +4,8 @@ The HI logo and product name lead the homepage. Place **About Humidity Intellige
 
 Keep the v2.3.0 HI MCP artwork, signed-in Assist example and Stable release details together. The [community invitation](https://github.com/senyo888/humidity-intelligence/discussions/181) stays visible without expanding setup instructions. Verify the [published release](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.3.0), package, installation link, badge and card revisions together.
 
+Keep the [v2.3.1 fan example](guides/hi-mcp/index.html#fan-reports) separate from the published Stable instructions. At publication, check the release badge, download link, upgrade and rollback links and both card revisions against the new tag. Retain the previous banner URL.
+
 The Ventilation Guidance section preserves the v2.2 artwork and [dashboard examples](../assets/ui/v2.2/README.md). The [Stability Score guide](guides/stability-score/index.html) retains the v2.1 artwork, optional animation and historical dashboard capture.
 
 Build the static site using the Pages workflow. It also builds the browser-local Support Bundle Inspector and preserves earlier public image URLs. Pages publishes from `main`. A local preview lets you verify the release presentation before publication.

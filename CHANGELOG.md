@@ -8,7 +8,15 @@ This project follows a practical changelog format for Home Assistant and HACS us
 
 ## Unreleased
 
-### v2.3.1-rc.1 — Talking with HI
+### v2.3.1 — Talking with HI (Stable in preparation)
+
+- Accept the final `2.3.1` version in the controller package builder and the admin-only `v205_release_check`. Both packages still require `helpers/evidence_request.py`.
+- Retain RC.1 control behaviour and revision 77 on Mobile and Tablet. Keep revision 77 layouts from the published RC.1. Replace complete layouts through revision 76, including v2.3.0 revision 74.
+- [Changes since v2.3.0, upgrade and rollback](docs/releases/v2.3.1.md) cover signed-in Assist, CO protection, reported fan modes, the seven-day humidity mean and danger sensors.
+
+## v2.3.1-rc.1 — Talking with HI (prerelease, 2027-01-01)
+
+[Release and downloads](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.3.1-rc.1)
 
 - Prevent repeated house humidity reports from skewing the seven-day mean when HI recalculates drift or checks the controls.
 - Fix a startup race that could leave the humidity, mould and condensation danger sensors showing old readings.
@@ -18,7 +26,7 @@ This project follows a practical changelog format for Home Assistant and HACS us
 - Resume a saved CO emergency after reload or restart. Require new qualifying changes from every configured source and a full two-minute hold. No settings migration is required.
 - Request fixed speed even when a fan in Auto retains the target percentage. Mobile and Tablet revision 77 show Auto in Outputs. Refresh mappings and replace complete layouts through revision 76, including v2.3.0 revision 74. [Upgrade and rollback](docs/releases/v2.3.1-rc.1.md)
 
-### v2.3.1-beta.1 — Talking with HI
+## v2.3.1-beta.1 — Talking with HI (unpublished)
 
 - Let compatible Assist and MCP clients request the evidence behind an answer using the existing read-only tools. Older calls remain available.
 - In signed-in Assist, distinguish a check-in or a question about the current Reason field from dashboard help. After an overview or a current Reason answer, [“Please explain”](docs/assist-answers.md#asking-for-an-explanation) rechecks the decision and explains it in context.

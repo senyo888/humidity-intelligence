@@ -1,6 +1,12 @@
 # Rendered UI revision
 
-**v2.3.1-rc.1 (unpublished).** Mobile and Tablet advance to revision 77.
+**v2.3.1 (in preparation).** Mobile and Tablet retain revision 77.
+Keep the complete revision 77 layouts when upgrading from RC.1. For
+v2.3.0 at revision 74 or any layout through 76, refresh the mappings and
+replace each affected layout in full. The standalone card, stamp schema 1
+and generator contract 1 are unchanged. [Upgrade and rollback](releases/v2.3.1.md).
+
+**v2.3.1-rc.1 (published 1 January 2027).** Mobile and Tablet advanced to revision 77.
 Native Outputs shows `AUTO` only when the fan reports On with the Auto
 preset, even if it also reports a percentage. A fan reporting Off shows
 `OFF`. Restored and assumed states keep their `UNKNOWN (RESTORED)` and

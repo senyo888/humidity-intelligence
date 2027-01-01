@@ -79,7 +79,7 @@ readings still remain unavailable, and the warning never changes control outputs
 
 <a id="co-clearance-in-the-v231-beta1-candidate"></a>
 
-### CO clearance in the v2.3.1 candidates
+### CO clearance in v2.3.1
 
 Any valid configured CO source at or above the existing start threshold can still
 activate the highest-priority emergency, including when another source is invalid.
@@ -178,8 +178,8 @@ tasks to stop, discarding queued follow-ups before entry data is removed.
 
 ## Validation and rollback
 
-For the current candidate, see the [validation workflow](../.github/workflows/validate.yml)
-and the [v2.3.1-rc.1 upgrade and rollback guide](releases/v2.3.1-rc.1.md).
+See the [validation workflow](../.github/workflows/validate.yml)
+and the [v2.3.1 upgrade and rollback guide](releases/v2.3.1.md).
 
 ### Historical v2.1.2 checks and rollback
 
