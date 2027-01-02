@@ -17,42 +17,72 @@ NOTES = "## Maintainer notes"
 RESERVED = "<!-- Reserved for the maintainer's manual notes. -->"
 
 
-def _unfenced_lines(body: str) -> Iterator[tuple[int, str]]:
-    """Yield original offsets and complete lines outside Markdown code fences."""
+def _visible_lines(body: str, *, top_level_only: bool = False) -> Iterator[tuple[int, int, str]]:
+    """Scan the document once, keeping source bounds for verbatim PR notes."""
     fence = ""
-    list_indent = 0
+    comment = paragraph = False
+    indents = [0]
     offset = 0
     for line in body.splitlines(keepends=True):
-        text = line.rstrip("\r\n").expandtabs(4)
-        # A fence inside a list item ends when the next line leaves the item.
-        if list_indent and text.strip() and not text.startswith(" " * list_indent):
+        start = offset
+        offset += len(line)
+        text = line.expandtabs(4)
+        # A block inside a list item ends when a nonblank line leaves the item.
+        while text.strip() and not text.startswith(" " * indents[-1]):
             fence = ""
-            list_indent = 0
+            comment = paragraph = False
+            indents.pop()
+        text = text[indents[-1]:]
         if fence:
             closing = r" {0,3}" + re.escape(fence[0]) + r"{" + str(len(fence)) + r",} *"
-            if re.fullmatch(closing, text[list_indent:]):
+            if re.fullmatch(closing, text.rstrip("\r\n")):
                 fence = ""
-        else:
-            marker = re.match(r" {0,3}(?:[-+*]|[0-9]{1,9}[.)]) {1,4}", text)
-            if marker:
-                list_indent = marker.end()
-            opening = re.match(r" {0,3}(`{3,}|~{3,})(.*)$", text[list_indent:])
-            if opening and not (opening[1][0] == "`" and "`" in opening[2]):
-                fence = opening[1]
-            else:
-                yield offset, line
-        offset += len(line)
+            continue
+        if comment:
+            comment = "-->" not in text
+            continue
+
+        if not paragraph and text.startswith("    "):
+            continue  # Indented code, relative to the enclosing list item.
+
+        # Only an ordered list starting at 1 can interrupt a paragraph.
+        marker = re.match(r" {0,3}(?:[-+*]|([0-9]{1,9})[.)]) {1,4}(?=\S)", text)
+        if marker and (not paragraph or marker[1] is None or int(marker[1]) == 1):
+            indents.append(indents[-1] + marker.end())
+            text = text[marker.end():]
+
+        opening = re.match(r" {0,3}(`{3,}|~{3,})(.*)", text)
+        if opening and not (opening[1][0] == "`" and "`" in opening[2]):
+            fence = opening[1]
+            paragraph = False
+            continue
+        # Code samples can contain comment delimiters, and vice versa.
+        if re.match(r" {0,3}<!--", text):
+            comment = "-->" not in text
+            paragraph = False
+            continue
+        paragraph = bool(text.strip()) and not re.match(
+            r" {0,3}(?:#{1,6}(?:\s|$)|>|(?:=+|-+|\*{3,}|_{3,})\s*$)", text
+        )
+        if not top_level_only or len(indents) == 1:
+            yield start, offset, text
+
+
+def _section_title(line: str) -> str | None:
+    """Return a level-two ATX heading without its optional closing hashes."""
+    heading = re.fullmatch(r" {0,3}##(?:[ \t]+(.*))?", line.rstrip("\r\n"))
+    if heading:
+        return re.sub(r"[ \t]+#+[ \t]*$", "", heading[1] or "").strip()
+    return None
 
 
 def _section_headings(body: str) -> list[tuple[str, int, int]]:
-    """Locate level-two ATX headings outside fenced Markdown examples."""
-    headings = []
-    for offset, line in _unfenced_lines(body):
-        heading = re.fullmatch(r" {0,3}##(?:[ \t]+(.*))?", line.rstrip("\r\n"))
-        if heading:
-            title = re.sub(r"[ \t]+#+[ \t]*$", "", heading[1] or "").strip()
-            headings.append((title, offset, offset + len(line)))
-    return headings
+    # A list item's heading must not replace or truncate a reserved PR section.
+    return [
+        (title, start, end)
+        for start, end, line in _visible_lines(body, top_level_only=True)
+        if (title := _section_title(line)) is not None
+    ]
 
 
 def notes_block(body: str) -> str | None:
@@ -252,14 +282,20 @@ def _check_stable_readme(readme: str, version: str) -> list[str]:
     visible = re.sub(re.escape(start) + r".*?" + re.escape(end), "", readme, flags=re.S)
     if start in visible or end in visible:
         return ["Check the README Marketplace exclusion markers."]
-    visible = re.sub(r"<!--.*?-->", "", visible, flags=re.S)
+    # Retain list context across headings. Remove inline comments only after
+    # filtering examples, so delimiters inside code cannot mask real text.
+    prose = "".join(line for _, _, line in _visible_lines(visible))
+    prose = re.sub(r"<!--.*?-->", "", prose, flags=re.S)
+    sections: dict[str, list[str]] = {}
+    lines: list[str] = []
+    for line in prose.splitlines(keepends=True):
+        title = _section_title(line)
+        if title is not None:
+            lines = sections[title] = []
+        else:
+            lines.append(line)
+    content = {name: "".join(lines) for name, lines in sections.items()}
     errors = []
-    sections = _section_headings(visible)
-    content = {}
-    for i, (name, _, offset) in enumerate(sections):
-        stop = sections[i + 1][1] if i + 1 < len(sections) else len(visible)
-        # Example headings, links and disclosure tags are not rendered instructions.
-        content[name] = "".join(line for _, line in _unfenced_lines(visible[offset:stop]))
     notes = re.split(r"<details\b", content.get("Release Notes", ""), maxsplit=1, flags=re.I)[0]
     if not re.search(rf"^### v{re.escape(version)} ", notes, re.M):
         errors.append(f"Expand the v{version} summary in Marketplace Release Notes.")

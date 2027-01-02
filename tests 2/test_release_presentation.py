@@ -2,6 +2,7 @@
 import importlib.util
 from pathlib import Path
 import re
+from textwrap import indent
 from unittest.mock import patch
 
 import pytest
@@ -264,6 +265,91 @@ def test_marketplace_install_choice_must_be_outside_examples(marketplace_guide):
     choice = "Select **v3.0.0** when available."
     guide = marketplace_guide.replace(choice, f"~~~\n{choice}\n~~~")
     assert module._check_stable_readme(guide, "3.0.0")
+
+
+@pytest.mark.parametrize("fence", ["```", "~~~"])
+def test_comment_example_cannot_hide_a_later_release_heading(marketplace_guide, fence):
+    heading = "### v3.0.0 — Stable"
+    example = f"{fence}html\n<!-- Example comment\n{fence}\n"
+    guide = marketplace_guide.replace(heading, example + heading + "\n<!-- Real comment -->")
+    assert module._check_stable_readme(guide, "3.0.0") == []
+
+
+def test_inline_comment_preserves_the_readme_section_name(marketplace_guide):
+    guide = marketplace_guide.replace("## Release Notes", "## Release Notes <!-- current -->")
+    assert module._check_stable_readme(guide, "3.0.0") == []
+
+
+def test_fence_inside_a_comment_is_not_a_code_block(marketplace_guide):
+    heading = "### v3.0.0 — Stable"
+    hidden = f"<!--\n```markdown\n{heading}\n-->"
+    guide = marketplace_guide.replace(heading, hidden)
+    assert module._check_stable_readme(guide, "3.0.0") == [
+        "Expand the v3.0.0 summary in Marketplace Release Notes."
+    ]
+    assert module._check_stable_readme(guide.replace(hidden, hidden + "\n" + heading), "3.0.0") == []
+
+
+@pytest.mark.parametrize("wrapper", [
+    "Check this <!--\n{}\n-->",
+    "\n    {}",
+])
+def test_install_choice_hidden_in_a_comment_or_indented_example(marketplace_guide, wrapper):
+    choice = "Select **v3.0.0** when available."
+    guide = marketplace_guide.replace(choice, wrapper.format(choice))
+    assert module._check_stable_readme(guide, "3.0.0") == [
+        "Identify v3.0.0 as the Marketplace install choice when available."
+    ]
+
+
+@pytest.mark.parametrize("fence", ["```", "~~~"])
+@pytest.mark.parametrize("setup", ["- Setup", "- Setup\n  - Preparation"])
+def test_installation_in_a_list_needs_visible_steps(marketplace_guide, fence, setup):
+    start = marketplace_guide.index("## Installation")
+    steps = marketplace_guide.index("Check [Stable]")
+    stop = marketplace_guide.index("<!-- ha-marketplace")
+    headings = indent(marketplace_guide[start:steps], "  ")
+    instructions = marketplace_guide[steps:stop]
+    example = f"    {fence}md\n{indent(instructions, '    ')}    {fence}\n"
+    guide = marketplace_guide[:start] + setup + "\n\n" + headings + example
+    rest = marketplace_guide[stop:]
+    assert module._check_stable_readme(guide + rest, "3.0.0") == [
+        "Identify v3.0.0 as the Marketplace install choice when available.",
+        "Link Marketplace readers to the latest published Stable release.",
+    ]
+    assert module._check_stable_readme(guide + indent(instructions, "  ") + rest, "3.0.0") == []
+
+
+@pytest.mark.parametrize("marker", ["2.", "3)", "0."])
+def test_ordered_marker_in_a_paragraph_cannot_end_a_fenced_example(marker):
+    note = "## Maintainer notes\n\nKeep this note.\n"
+    body = f"Example:\n{marker} item\n   ```markdown\n{note}"
+    assert module.notes_block(body) is None
+    assert module.check_pr_notes(body)
+    assert module.check_pr_notes(body, note)
+
+
+@pytest.mark.parametrize("prefix", [
+    "Example:\n1. item", "Example:\n\n2. item", "## Example\n2. item", "1. item\n2. item",
+])
+def test_dedented_notes_after_a_real_ordered_list_keep_exact_text(prefix):
+    note = "## Maintainer notes\r\n\r\nKeep this note.\r\n"
+    body = prefix + "\n   ```markdown\n" + note
+    assert module.notes_block(body) == "\r\nKeep this note.\r\n"
+    assert module.check_pr_notes(body, note) == []
+
+
+@pytest.mark.parametrize("item", ["- ##", "- Item\n  ##", "1. Item\n   ##"])
+def test_list_heading_cannot_replace_the_reserved_notes_heading(item):
+    assert module.check_pr_notes(f"{item} Maintainer notes\n  Example only.\n")
+
+
+@pytest.mark.parametrize("item", ["- ##", "- Item\n  ##", "1. Item\n   ##"])
+def test_list_heading_does_not_shorten_the_owned_block(item):
+    block = f"Keep this.\n\n{item} Context\n   Human detail.\n\n"
+    body = "## Maintainer notes\n" + block + "## Checks\nOK\n"
+    assert module.notes_block(body) == block
+    assert module.check_pr_notes(body.replace("Human detail.", "Changed."), body)
 
 
 def test_reserved_notes_survive_agent_summary_changes():
