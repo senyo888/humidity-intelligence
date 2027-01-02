@@ -46,23 +46,12 @@ async def async_frontend_dependency_status(hass: HomeAssistant) -> dict:
             "Lovelace resource collection is not available in this Home Assistant runtime context."
         )
 
-    if getattr(resources, "loaded", True) is False:
-        async_load = getattr(resources, "async_load", None)
-        if not callable(async_load):
-            return frontend_dependency_not_inspectable(
-                "Lovelace resource collection is not loaded and cannot be loaded in this runtime context."
-            )
-        try:
-            await _maybe_await(async_load())
-            try:
-                resources.loaded = True
-            except Exception:
-                pass
-        except Exception:
-            _LOGGER.debug("Unable to load Lovelace resources for dependency inspection", exc_info=True)
-            return frontend_dependency_not_inspectable(
-                "Lovelace resource collection could not be loaded for inspection."
-            )
+    # Loading can migrate inline dashboard resources and save both stores.
+    # Only Core should initiate that migration or mark a collection ready.
+    if getattr(resources, "loaded", None) is not True:
+        return frontend_dependency_not_inspectable(
+            "HI can inspect Lovelace resources once Home Assistant has loaded them."
+        )
 
     async_items = getattr(resources, "async_items", None)
     if not callable(async_items):

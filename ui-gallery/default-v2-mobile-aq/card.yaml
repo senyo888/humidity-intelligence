@@ -6871,10 +6871,14 @@ card:
           }[char]));
           const fanTxt = (id) => {
             const st = states[id]?.state;
-            const pct = states[id]?.attributes?.percentage;
-            const preset = states[id]?.attributes?.preset_mode;
-            if (typeof st !== 'string' || !st) return 'UNAVAILABLE';
+            const attrs = states[id]?.attributes;
+            const pct = attrs?.percentage;
+            const preset = attrs?.preset_mode;
+            if (typeof st !== 'string' || !st || st === 'unavailable') return 'UNAVAILABLE';
+            if (attrs?.restored) return 'UNKNOWN (RESTORED)';
+            if (attrs?.assumed_state) return 'UNKNOWN (ASSUMED)';
             if (st !== 'on') return st.toUpperCase();
+            if (typeof preset === 'string' && preset.toLowerCase() === 'auto') return 'AUTO';
             if (typeof pct === 'number' && Number.isFinite(pct)) return `${pct}%`;
             if (preset) return String(preset).toUpperCase();
             return 'ON';

@@ -14,13 +14,18 @@ Do not change test baselines merely to make an unapproved redesign pass. The app
 placement retains the HI logo/name hero over `assets/first-interaction-welcome.png`,
 the same image used by the issue welcome message.
 
-Keep **Get started** and **Read the support manual** in the website’s product
-hero alongside the published Stable release. Feature the HI MCP artwork first
-below the hero, with the [HI MCP community discussion](https://github.com/senyo888/humidity-intelligence/discussions/181)
-beside the conversation example. Preserve the v2.2 artwork in the
-**Ventilation Guidance** section below HI MCP. The homepage links
-to the Stability Score guide, which preserves the v2.1 artwork, LEDs and pause
-control.
+Keep **Get started** and **Read the support manual** in the product hero.
+Follow the [site guide](../site/README.md) for the homepage layout. Put
+**About Humidity Intelligence** first below the hero, followed immediately by
+**How steady has your home been?** Link each section to its guide. Explain
+everyday control before introducing releases.
+
+Show the HI MCP artwork, signed-in Assist example and Stable guide version
+together. Link to the latest published Stable release. Keep the [HI MCP community discussion](https://github.com/senyo888/humidity-intelligence/discussions/181)
+visible beside the example without expanding the setup instructions. Place
+**Ventilation Guidance** and its v2.2 artwork after the Stable upgrade guidance.
+Keep the v2.1 artwork, LEDs and pause control in the
+[Stability Score guide](../site/guides/stability-score/index.html).
 
 Use `.github/pull_request_template.md` when preparing or updating a PR. Preserve its
 `Maintainer notes` section and any existing human-authored content verbatim. That
@@ -40,6 +45,12 @@ and validated. Disclosure, prior existence or optional Lab status does not waive
 House review must assess these authority boundaries as well as internal consistency.
 
 ## Canonical Version Model
+
+- `2.3.1` (Stable). **UI unchanged and compatible** against the published `2.3.1-rc.1`. Mobile and Tablet retain revision 77, stamp schema 1 and generator contract 1. The standalone card and generated layouts are unchanged. Keep both complete revision 77 layouts. For revision 76 or earlier, including v2.3.0 at 74, refresh mappings and replace both complete layouts. The controller builder and admin release check accept the exact Stable version. [Upgrade and rollback](releases/v2.3.1.md).
+
+- [`2.3.1-rc.1`](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.3.1-rc.1) was published as a prerelease on 1 January 2027. **UI revision advanced** from 76 in `2.3.1-beta.1` and 74 in `2.3.0` to 77. Both Native Outputs layouts show Auto ahead of a retained percentage. Stamp schema 1, generator contract 1 and the standalone card are unchanged. Refresh mappings and replace complete Mobile and Tablet layouts through revision 76. Both packages still require `helpers/evidence_request.py`. [Upgrade and rollback](releases/v2.3.1-rc.1.md).
+
+- `2.3.1-beta.1` is an unpublished candidate. **UI revision advanced** against `2.3.0`. Mobile and Tablet advance from 74 to 76. Revision 75 added assumed and restored output labels. Revision 76 updates the shared renderer to embed the same artwork from `brand/icon@2x.png`. Refresh the mappings and replace both full layouts through revision 75. The stamp format and its interpretation are unchanged, so schema 1 and generator contract 1 still apply. The standalone card is unchanged. The controller package now requires `helpers/evidence_request.py`. [Candidate changes and rollback](releases/v2.3.1-beta.1.md).
 
 - `2.3.0` was published on 20 December 2026. **UI revision advanced** against `2.3.0-rc.2`. Mobile and Tablet advance from 71 to 74, superseding the unpublished revisions 72 and 73. The Stability dialog rechecks its return target when a dashboard moves the card. Refresh the mappings and replace both full layouts. Stamp schema 1 and generator contract 1 remain compatible because the stamp format and interpretation are unchanged. The standalone card is unchanged. [Upgrade and rollback](releases/v2.3.0.md).
 
@@ -134,9 +145,11 @@ must remain aligned with the
 `custom_components/humidity_intelligence/manifest.json` version contained in the
 published GitHub Release/tag.
 
-Current Stable is **[v2.3.0](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.3.0)**, published on 20 December 2026. See [upgrade and verification](releases/v2.3.0.md#upgrade-and-verification) and [rollback](releases/v2.3.0.md#rollback).
+See [GitHub Releases](https://github.com/senyo888/humidity-intelligence/releases/latest) for the latest published Stable version. [v2.3.1 upgrade and rollback](releases/v2.3.1.md) cover revision 77.
 
-Previous Stable **[v2.2.0](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.2.0)**, published on 6 December 2026. See the [card upgrade and rollback instructions](releases/v2.2.0.md#updating-and-rollback).
+**[v2.3.0](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.3.0)**, published on 20 December 2026. See [upgrade and verification](releases/v2.3.0.md#upgrade-and-verification) and [rollback](releases/v2.3.0.md#rollback).
+
+**[v2.2.0](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.2.0)**, published on 6 December 2026. See the [card upgrade and rollback instructions](releases/v2.2.0.md#updating-and-rollback).
 
 Earlier Stable **[v2.1.3](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.1.3)**, published on 24 November 2026. See the [card upgrade and rollback instructions](releases/v2.1.3.md#updating-and-rollback).
 
@@ -417,8 +430,9 @@ record:
 
 ## README Release-Note Structure
 
-The README keeps the current Published Stable summary expanded, alongside a current
-candidate when one exists. Preceding Stable releases and earlier candidates belong
+The README keeps the Stable summary for this source version expanded, alongside
+a current candidate when one exists. The [published Stable release](https://github.com/senyo888/humidity-intelligence/releases/latest)
+can differ from the version in the guide. Preceding Stable releases and earlier candidates belong
 in the collapsible
 `Previous Releases` container, with their historical publication facts and links
 preserved. Move a displaced current summary into that container when a newer release
@@ -855,7 +869,7 @@ separate implementation patch is explicitly approved.
 
 [Home Assistant](https://contributors.home-assistant.io/blog/2026/02/24/brands-proxy-api/) prefers the integration’s own `brand/` files. The [HACS validator](https://github.com/hacs/integration/blob/main/custom_components/hacs/validate/brands.py) checks the tracked component icon before using its external fallback. An external-only probe can report “No branding found” even with valid local images.
 
-Keep the raw result. Verify both tracked mirrors against the source PNGs, run the native local-image test in the [pinned HA environment](config-flow-testing.md), and [verify the exact ZIP](release-packaging.md). If those pass and the only branding finding is an external icon miss, record that specific finding as an external lookup limitation. Investigate missing, mismatched or unservable images and any separate HACS failure.
+Keep the raw result. Verify both `icon.png` and `icon@2x.png` against the repository PNGs, run the native local-image test in the [pinned HA environment](config-flow-testing.md), and [verify the exact ZIP](release-packaging.md). If those pass and the only branding finding is an external icon miss, record that specific finding as an external lookup limitation. Investigate missing, mismatched or unservable images and any separate HACS failure.
 
 ```sh
 python -X faulthandler -m pytest "tests 2/test_ha202611_native.py" -k local_brand_images

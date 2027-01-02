@@ -1,10 +1,15 @@
 # Optional output monitoring
 
-This guide describes output monitoring in [published Stable v2.1.1](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.1.1),
-released on 24 October 2026. Monitoring is opt-in and defaults to disabled, with
-native Outputs presentation. Installing the complete package requires a full
-Home Assistant restart. After changing the dashboard view, refresh/export and
-replace saved cards as described in [the v2.1.1 upgrade guide](releases/v2.1.1.md#updating-and-rollback).
+Output monitoring is off by default. The default dashboard view is Native Outputs.
+After changing the view, [replace the complete saved cards](ui-revision-status.md#updating-a-card).
+Installing the complete integration requires a full Home Assistant restart.
+
+For [v2.3.1](releases/v2.3.1.md#upgrade-and-verification), Mobile and Tablet
+use **revision 77**. Keep unchanged layouts from the published RC.1. Replace
+layouts at revision 76 or earlier.
+
+The [v2.1.1 upgrade guide](releases/v2.1.1.md#updating-and-rollback) records
+the revision 13 instructions for the [24 October 2026 release](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.1.1).
 
 ## Reader recovery in v2.3.0-beta.22
 
@@ -46,6 +51,21 @@ or become an input to the control engine. Ventilation priority, independent humi
 resolution, Manual ownership, and Stability calculations remain unchanged.
 An observed `on` state means Home Assistant reports On. It does not prove command
 completion, physical airflow, moisture production, or device health.
+
+In HI v2.3.1, output records and humidifier diagnostics distinguish
+`reported`, `assumed`, `restored` and `unknown` in `observation_basis`.
+An assumed or saved value cannot confirm On, Off, speed or humidifying.
+Linked diagnostic readings with those markers cannot establish a fault or
+an all-clear. The Native Outputs fallback from Mobile and Tablet revision 75
+also identifies assumed and restored values. In revision 77 and Adaptive
+Outputs on RC.1, Auto takes precedence over a retained percentage. HI
+checks for fixed speed separately. Auto cannot confirm a fixed request.
+
+**Humidifier limitation.** A device that only supplies assumed state cannot
+start from HI demand alone. HI needs a reported Off before requesting On.
+When demand ends, a callable output with uncertain state can receive one
+best-effort Off. Missing and unavailable outputs receive no humidifier
+command. Manual, isolation and ownership protections still apply.
 
 Only supported diagnostic device classes have automatic meanings. Other sources
 remain context until explicitly confirmed. Exact binary, enumeration, or numeric
@@ -129,8 +149,23 @@ normal exports. Replace the complete Manual-card YAML in the dashboard using the
 new export. `refresh_ui` / `dump_cards` remain the recovery path if export
 regeneration is incomplete.
 
-If the resource is missing or cannot load, select native presentation, export again,
-and replace the Manual card to recover controls independently of the custom element.
+If Outputs disappears after a connection drop, first
+[reopen the dashboard as a fresh page](support.md#missing-cards-after-reconnecting).
+The inline controls above need the Adaptive Outputs script to load.
+
+If that script remains unavailable, you can switch to native controls.
+
+1. In HI Options, open **Output monitoring → Monitoring and dashboard view**.
+   Set **Outputs dashboard view** to **Native Outputs panel**.
+2. Choose **Keep changes and return**, then **Save changes**. Wait for HI to
+   reload and regenerate the exports.
+3. Check that **Humidity Intelligence UI Updated** lists a new file for each
+   affected layout. Use those files to [replace the complete Manual cards](ui-revision-status.md#updating-a-card).
+   If the reload or export fails, keep the saved cards until a fresh export succeeds.
+
+This removes the need for the Adaptive Outputs script. The surrounding
+layout still uses `button-card` and `card-mod`.
+
 A browser refresh may be needed after resource changes. English is the initial
 translation and the fallback for other interface languages; source labels retain
 their Home Assistant names. No additional language support is implied.

@@ -1,8 +1,6 @@
 # Ask Humidity Intelligence in Assist
 
-HI v2.3.0 offers six read-only tools to a
-compatible Home Assistant conversation
-agent. Access starts off. It works independently of the [MCP Server](mcp-answers.md) and
+HI offers six read-only tools to a compatible Home Assistant conversation agent. Access starts off. It works independently of the [MCP Server](mcp-answers.md) and
 [local household devices](household-answers.md). No personal MCP setup is needed.
 
 | Ask in English | What HI can explain |
@@ -16,6 +14,34 @@ agent. Access starts off. It works independently of the [MCP Server](mcp-answers
 
 **[Join the HI MCP discussion](https://github.com/senyo888/humidity-intelligence/discussions/181)** · Share a question and the answer you hoped for. Please leave out personal details.
 
+## From a check-in to a follow-up
+
+In **HI v2.3.1**, a compatible agent can choose which HI facts to check
+as you talk. Try this sequence in one signed-in conversation.
+
+| You ask | What HI checks |
+| --- | --- |
+| Can I have a summary from HI? | The last control decision. During routine monitoring or a simple automatic hold, HI can also include permitted humidity, seven-day drift and risk readings. |
+| Any alerts from HI? | The last decision and the alerts HI could verify. A missing assessment stays unknown. |
+| Would opening a window help? | Current airing advice, precautions and any limits on the comparison. |
+| What exactly isn’t lining up? | The latest comparison. When HI can identify a timing or location issue it explains the problem and what to check. Otherwise the cause stays uncertain. |
+| What about the study? | A fresh comparison for that shared room, including how humidity compares with target. |
+| Actually, I meant the kitchen. | The kitchen’s own comparison, if available and shared. |
+| Are the outputs reporting? | The latest monitoring report. |
+
+A general question such as “Any advice from HI?” starts a check-in even
+after another subject. Name the topic for a specific request, such as
+“Any window advice from HI?” or “What’s HI’s Stability Score?”
+“Hi” by itself starts as a greeting. If HI asks whether you mean an update
+on conditions, you can confirm on the next turn. Ask separately about
+software updates, the card revision or a particular reading. A check-in
+cannot establish the health of every device or changes since yesterday.
+
+Ask “How humid is it and would airing help?” to request two checks. A
+missing outdoor comparison can leave a useful indoor reading. To follow
+up on several results, name the one you mean. The agent chooses which
+tools to call, so recognition and final wording can vary by client.
+
 ## Asking for an explanation
 
 **New in v2.3.0.** Try “Should I open the study window?” and follow up
@@ -23,6 +49,32 @@ with “Please explain” or “Could you explain your reasoning?” HI checks t
 latest comparison for the study. If a warning has taken priority, you hear
 that warning. “Please explain your reason” after a question about Zone 2
 refers to Zone 2. To ask about the dashboard itself, name the Reason field.
+
+“What does the Reason field say now?” asks for the decision at HI’s
+last check, even after a question about a particular zone or air quality.
+HI can explain the decision without quoting the text on your screen.
+If HI was monitoring normally, follow up with “Please explain” to hear
+why a fan could still be running even though HI didn’t call for ventilation.
+HI checks the decision again. It doesn’t look up fan readings or house
+averages for this question.
+If a moisture alert takes priority, ask “What needs to change?” to hear
+what HI needs to check again.
+“What does the Reason field mean?” explains how to read it.
+
+After an HI overview, “Please explain” asks what the current decision
+means. For example, HI can explain why a house average can hide a room
+outside its target, or which checks take priority over a zone request.
+During an automatic hold, HI explains which checks it skipped without
+revealing the private cause of the hold.
+After a humidity danger alert in an overview or the current Reason field,
+“Please explain” describes how a single room can trigger the alert even
+when the house average is lower. If HI also reported mould risk, it
+explains what that risk means without claiming mould is present.
+When mould or condensation takes priority, the explanation describes
+how HI uses the gap between room temperature and the dew point. It
+doesn’t establish that mould has grown or a surface is wet.
+“What needs to change?” asks what could lead to a different decision.
+HI checks the latest evidence each time.
 
 Stay in the same signed-in conversation and follow up on the preceding topic
 within two minutes. HI checks access again. If the subject is unclear, name
@@ -38,6 +90,12 @@ the measurements mean. Check the row in **Current Air Control** for the
 actual values and units. A control decision cannot tell you the current
 particle concentration or rule out a carbon monoxide alarm.
 
+For an air quality update, ask “How’s the indoor air quality?” After
+an air quality decision, try “Which pollutant triggered that?” HI checks
+the decision again. It can name a recorded trigger such as fine particles.
+If the only trigger was the indoor air quality index, HI can explain that
+the index crossed its threshold without guessing which pollutant caused it.
+
 ## Fan reports
 
 Ask “How many fans are on?” or “Are the fans running?” for a count of enabled zone and air quality
@@ -51,6 +109,32 @@ differs from a rename of HI’s own Output Status sensor.
 The count needs access to every mapped fan in that group and a usable recent
 report from each one. A switch alone cannot identify a fan. A fan output
 can represent equipment such as a purifier. An on state cannot prove airflow.
+
+In signed-in Assist, ask “Which fans are on, at what speeds, and do they
+match HI’s targets?” Follow up with a specific fan or “Check again”.
+The dashboard tool uses `fan_reports`. All fans enabled in zone or air
+quality mappings must be readable and explicitly exposed to Assist.
+Check sharing before using this with a model provider.
+HI can name a fan from its Home Assistant
+label when it identifies a unique approved room, part of an approved
+combined area or a supported floor. A combined selection needs a current
+matching guidance roster and verified member mappings. Its full name
+can select a single fan. One member’s name cannot identify another member’s
+fan. Other outputs get numbers for this list only.
+A name identifies the fan. It cannot establish which area the fan ventilates.
+The personal MCP count and shared decision answers stay unchanged.
+
+HI compares each fan’s report with its own target from the last completed
+decision. A fan can report Auto even when HI selected a percentage. Auto
+lets the fan choose its speed and gives no fixed percentage. A missing
+target, preset or speed can leave the match unknown. HI ignores restored,
+assumed and stale reports.
+
+If a report differs, HI waits one second at most once per turn and checks
+again. A repeated difference needs a newer report for the same target and
+decision. When a report includes a sample time, that time must also advance.
+HI reads existing Home Assistant data without refreshing or operating the
+device. A match cannot prove which command ran or establish physical speed.
 
 Ask “Does HI own fan control?” for HI’s latest decision and its limits.
 Other controls can operate the same equipment. Neither a fan reading nor
@@ -88,6 +172,45 @@ incompatible or disconnected. The integration update indicator is separate.
 
 ## Rooms and quantities
 
+“Should I open any windows?” checks the house. If a room lacks a
+comparison, HI can still identify other rooms where airing could help.
+It keeps the missing evidence and any precautions in the reply.
+
+You can also ask “Would opening a window improve humidity?” or “Should
+I close a window?” For closing, HI explains where it advises holding off
+on airing and why. That comparison cannot confirm an open window or
+predict how humidity would change after closing it. After a question
+about one shared room, “What about closing it?” checks that room again.
+After a house list, “What needs to change?” checks the current reasons
+for that advice. If HI can’t verify the timing for the whole house, it
+can still explain what would help in rooms it could check. For example,
+warmer outdoor air could lift a cold limit in those rooms. HI needs a
+fresh comparison before it can recommend airing. To ask about one room,
+name it. These questions never operate a window.
+
+If no room has a usable comparison, HI explains what prevents it from
+suggesting opening a window or assessing whether closing one would help.
+Ask “What needs to change?” for the missing evidence.
+
+During a moisture alert, HI puts window advice on hold. It needs a new
+comparison after the alert clears before it can suggest opening a window.
+It can’t tell whether closing one would improve humidity.
+
+Try “Would warming or cooling any rooms improve relative humidity?”
+Then ask “And the study?” or “Why?” HI checks the indoor readings again.
+A room can have a useful estimate even when its readings are too far
+apart in time from the outdoor readings for window advice. If the indoor
+pair is missing, “Please explain” tells you why the estimate needs both
+readings and how recent and close together they must be. If HI can use
+readings from only part of a combined area, it explains why that part
+alone can’t represent the whole area.
+
+The estimate stays within the configured comfort range. It assumes
+unchanged water vapour. Air conditioning can also remove moisture.
+HI distinguishes humidity already on target from a possible improvement.
+Missing estimates count as unknown. A room name requires sharing with
+Assist. These answers leave heating, cooling and ventilation untouched.
+
 Ask “How is the kitchen doing?” for HI’s current humidity comparison.
 Follow with “And the study?” to change rooms. Keep the number when a
 name includes one. “Which rooms could benefit from airing?” asks about
@@ -95,10 +218,35 @@ the rooms with a possible benefit, subject to the published precautions.
 A short reply like “the other room” depends on an earlier, still valid
 two-room choice.
 
+You can also start with “Does HI have any heating or cooling advice?”
+HI checks the house. Give a room name on its own to narrow the next
+answer. A short name can identify a shared combined area when the match
+is unique. HI needs readings from the whole area for a temperature estimate.
+After the house estimate, “Which rooms are in target?” uses the latest
+indoor assessment even if the outdoor readings are too old for airing advice.
+
+After house window advice, including a list of rooms, “Name the rooms
+that are in target” starts a fresh humidity comparison across the house.
+“Which of those rooms?” can need clarification because it refers to a
+previous list. You can also ask “Name the rooms above the humidity
+target”. HI checks the latest comparison
+and only names rooms shared with Assist. Other rooms still count. A room
+can be within target even when airing would take humidity out of range.
+If whole-house airing advice is unavailable, HI can still list rooms
+confirmed in range by a complete indoor assessment. It tells you how
+many rooms it could check. An area with only partial indoor readings
+cannot qualify for that list.
+
 Try “What about the study?” on the next turn, even if no room could
 benefit. HI checks the room again, including current warnings and access.
 After a filtered list, name the room rather than saying “the other one”.
 If HI gives advice for one room, ask “Can you explain that, please?” to hear the reasoning behind it.
+
+“Does HI report any condensation or mould risk events?” checks both
+current risk ratings and the latest recorded alert assessment. The two can
+differ. Ask “Which rooms?” to check current risks for shared rooms.
+“Please explain” then keeps those risks in focus and checks the latest readings.
+This check cannot show a history of events or confirm damage.
 
 After asking what the ventilation logo does, try “What about tapping it?”
 or “What about holding it?” These questions explain the gesture without
@@ -227,6 +375,24 @@ be named together. A verified filtration role can also be shared with a
 permitted reader of the decision and selected outputs. Raw readings,
 opening positions and identifiers stay out of the explanation.
 
+### Combined room names
+
+If you see **Studio/Office** in the list, select it for the destinations
+you want to use. You can say “Would warming the studio and office help?”
+or “And the office?” HI answers for the combined area and uses its full
+name. A short name works when it uniquely identifies the area. A separate
+Office takes precedence. When two combined areas share a word, give the
+full name of the one you mean.
+
+HI recognises complete room types separated by a slash, an ampersand,
+a plus sign, a hyphen, a space or “and”. Keep numbers and qualifiers such
+as “Guest Bedroom 2”. A name containing unrecognised text stays private.
+Two labels with the same spoken form cannot be shared separately.
+If only part of the area has usable readings, HI cannot estimate the
+temperature effect for the whole area.
+
+### Changes to room sharing
+
 A renamed room may need a fresh selection. If a saved name temporarily
 disappears, HI can share it again when the same room and name return.
 Changing one destination's selection saves only the names selected there
@@ -246,6 +412,18 @@ you edit, HI asks you to review them again. Earlier chat history may
 still contain previous replies.
 
 ## When HI cannot advise on windows
+
+If the last comparison identified an old reading, HI can say which
+temperature or humidity reading needs refreshing. A room name requires
+sharing for that destination. If the indoor and outdoor readings are too
+far apart in time, HI may know only that the comparison failed.
+
+Ask “Please explain” or “What needs to change?” HI rechecks the same room
+and the latest result. It needs readings no more than 15 minutes old and
+within ten minutes of each other. A new verified report can count even
+when the number stays the same. A cached number cannot establish that a
+new measurement arrived. See [how HI checks timing](ventilation-guidance.md#automatic-timing-for-each-room).
+Missing evidence alone cannot establish a fault or tell you to open a window.
 
 Individual rooms can have useful comparisons even when HI cannot give advice
 for the whole house. During a confirmed away hold, HI can still compare
@@ -312,14 +490,50 @@ token, background request or MCP connection cannot stand in for that session.
 A person with administrator rights can ask as themselves. Never put an
 administrator login on a shared client to grant other people access.
 
-The tools are `hi_explain_ventilation_guidance`, `hi_explain_control`,
-`hi_explain_stability`, `hi_get_humidification`, `hi_get_output_monitoring`
-and `hi_explain_dashboard`. Discover names on each new chat. Pass an empty
-object. HI resolves the current user’s short English question from the turn.
-The dashboard tool can also route a current question. Unsupported or ambiguous
-wording may need clarification. Requests cannot supply source IDs, a selected
-user, a replacement question or telemetry. An explanation grants no authority
-over configuration, equipment or other tools.
+### Requesting evidence
+
+Discover the six tools on each new chat. For a live question, choose a
+`topic` on the corresponding tool. A general summary uses
+`hi_explain_control` with `{"topic":"overview"}`. On a subsequent room
+question use `hi_explain_ventilation_guidance` with
+`{"topic":"windows","scope":"room"}`. For a reason in that room, call it
+again with `{"topic":"previous","scope":"previous","purpose":"reason"}`.
+
+| Tool | Available topics |
+| --- | --- |
+| `hi_explain_control` | `overview`, `control`, `alerts` |
+| `hi_explain_ventilation_guidance` | `windows`, `temperature_effect` |
+| `hi_explain_stability` | `stability` |
+| `hi_get_humidification` | `humidification` |
+| `hi_get_output_monitoring` | `outputs` |
+| `hi_explain_dashboard` | `humidity`, `drift`, `mould`, `condensation`, `environment`, `room_risks`, `equipment`, `fan_reports` |
+
+- **Purpose** defaults to `current`. Use `reason` or `detail` for explanation.
+  Use `comparison` for published score movement, drift, airing or indoor temperature effects.
+  This cannot request a time range.
+- **Scope** can be `house`, `room` or `previous`. Include `house` when
+  interpreting a new indirect household question. Use `room` when a
+  resident names a room. HI reads the name from the actual turn and
+  checks the current sharing selection. Room humidity comes from
+  `windows` as a position against target. `humidity` gives a house percentage.
+- **Follow-ups** can use `topic` set to `previous` on the original tool.
+  Preserve the original subject and scope unless the resident changes
+  them. Repeating the same structured follow-up in one turn checks
+  current access and evidence again. It does not extend the time limit
+  on the original reference. Ask for clarification when several subjects fit.
+- **Multiple subjects** need one call per independent topic in the same
+  turn. Retain every result’s restrictions. Give priority warnings first.
+  Keep a protected answer intact even when another result can be rephrased.
+
+The original `{}` calls remain available. Use them for definitions and
+gestures, focused controls and alerts, counts and choices between rooms.
+The dashboard tool can still route a current question. HI checks the
+actual signed-in turn, including recognised conflicts and room or time
+limits. The model interprets unfamiliar wording. HI cannot verify every
+interpretation. If the intended scope is uncertain, ask before requesting
+facts. Never substitute a wider read for an unknown room. Requests cannot
+supply source IDs, a selected user, room text, a replacement question or
+telemetry. No explanation can operate equipment or change settings.
 
 A temporary gap can preserve the topic alone for a general question.
 For a stale, missing, misaligned or untimed reading, the requested room
@@ -410,11 +624,57 @@ helper into its output path. Test the actual client with personalisation
 enabled, an active alert, a denial and an ordinary question. Compare both
 the final text and spoken answer with the current tool result.
 
+### Rechecking a buffered overview
+
+A signed-in client that buffers the whole reply can check an overview
+or a current Reason or individual fan answer just before displaying or speaking it. Call the original issuing tool's
+synchronous `recheck_overview(hass, llm_context, result.data)` inside the
+same active turn, with the original API context and the exact result object.
+Use the underlying HI tool if Home Assistant has wrapped its name.
+Each tool recognises only its 16 most recent non-denied results. A copy,
+an altered result or a result outside that limit receives a denial.
+The check reads current authorised evidence without a new model call or
+a change of conversation topic. It adds no tool, service or grant.
+
+- For an overview, current Reason field, individual fan comparison or their follow-ups,
+  use the returned `answer` in full, including any new
+  priority, limitation or caution. Discard the earlier draft. A denial
+  or unavailable result must also replace any earlier claim.
+- A Reason check reads only the authorised control decision. It does
+  not fetch the extra house readings an overview can include. A definition
+  of the field stays with dashboard help. For other identified results,
+  the hook returns `None` and their usual delivery rules still apply.
+- For fan comparisons, call `requires_fan_report(text, previous=False)` on
+  the same API to guard a skipped read. Set `previous=True` only after a
+  checked fan comparison in the same conversation. If the client cannot
+  verify a requested read, withhold the draft. Only the delivery recheck
+  can mark a single authorised fan request with `fan_report_only`. This
+  does not confirm a separate request or action.
+- For a skipped call, the registered `humidity_intelligence_assist` API
+  exposes `requires_overview(text, previous=False)`. It can flag a
+  missing overview or live Reason read even within a mixed question. Set `previous=True`
+  only after a verified overview or Reason answer in the preceding turn for the
+  same user, agent and conversation within two minutes. This identifies a
+  follow-up without reading any household data or granting access.
+- If the required read, issuing tool or check is missing, withhold the
+  unverified answer. Keep any unverified part of a mixed request separate.
+  Never repeat an action to verify a reply.
+
+A client that has already streamed the draft cannot retract those words.
+The last check covers the instant of handoff. Later changes need a new read.
+
 ## Environmental and panel questions
 
 Ask “How are the four top badges?”, “Is the study at risk of mould?” or “Is Zone 1 active?” using the existing dashboard question. Meaning and navigation help still work without telemetry. Current answers require a valid publication. A risk is an estimate, a skipped zone check leaves demand unknown, and a visual alert request cannot confirm delivery of a notification.
 
-**Check sharing before upgrading.** Existing grants can now disclose house humidity in percent, the difference from the seven-day average in percentage points and assessed risks. An approved room name can also identify the room in a risk answer. This applies to shared listeners and, where configured, the agent’s model provider. Review each channel and room selection separately. See [grant review and upgrade guidance](releases/v2.3.0.md#upgrade-and-verification).
+**Check sharing before upgrading.** Since [v2.3.0](releases/v2.3.0.md#upgrade-and-verification),
+existing grants can disclose house humidity in percent, the difference from
+the seven-day average in percentage points and assessed risks. An approved
+room name can identify the room in a risk answer. Shared listeners and,
+where configured, the agent’s model provider can receive this information.
+A missing name can be shared again when the same room and name return.
+Review each channel and room selection separately before following the
+[v2.3.1 upgrade steps](releases/v2.3.1.md#upgrade-and-verification).
 
 ## Asking for current conditions
 

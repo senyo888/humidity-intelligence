@@ -6,6 +6,46 @@ All notable changes to Humidity Intelligence will be documented in this file.
 
 This project follows a practical changelog format for Home Assistant and HACS users. Add new entries under a fresh `Unreleased` section before publishing a future release.
 
+## v2.3.1 — Stable
+
+### Talking with HI
+
+- Ask signed-in Assist to explain the Reason field or compare fan reports with HI’s last request. Fan reports cannot confirm physical airflow.
+- Prevent duplicate house humidity samples in the seven-day mean and keep danger sensors updating regardless of startup order.
+- Resume a saved CO emergency after restart. Clearance requires fresh qualifying changes from every source and a new two-minute hold. [CO protection and limits](docs/releases/v2.3.1.md#co-protection)
+
+- Accept the final `2.3.1` version in the controller package builder and the admin-only `v205_release_check`. Both packages still require `helpers/evidence_request.py`.
+- Retain RC.1 control behaviour and revision 77 on Mobile and Tablet. Keep revision 77 layouts from the published RC.1. Replace complete layouts through revision 76, including v2.3.0 revision 74.
+- [Changes since v2.3.0, upgrade and rollback](docs/releases/v2.3.1.md) cover signed-in Assist, CO protection, reported fan modes, the seven-day humidity mean and danger sensors.
+
+## v2.3.1-rc.1 — Talking with HI (prerelease, 2027-01-01)
+
+[Release and downloads](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.3.1-rc.1)
+
+- Prevent repeated house humidity reports from skewing the seven-day mean when HI recalculates drift or checks the controls.
+- Fix a startup race that could leave the humidity, mould and condensation danger sensors showing old readings.
+- Accept RC.1 in the controller package builder and the admin-only `v205_release_check`. Both package formats still require `helpers/evidence_request.py`.
+- Retry a continuing fixed-speed request on the next normal evaluation if a fan reports Off after running at a different speed. Repeated Off reports do not reset the retry limit.
+- Recheck current evidence and permissions when signed-in Assist repeats a structured follow-up in the same turn. An ambiguous subject still needs clarification.
+- Resume a saved CO emergency after reload or restart. Require new qualifying changes from every configured source and a full two-minute hold. No settings migration is required.
+- Request fixed speed even when a fan in Auto retains the target percentage. Mobile and Tablet revision 77 show Auto in Outputs. Refresh mappings and replace complete layouts through revision 76, including v2.3.0 revision 74. [Upgrade and rollback](docs/releases/v2.3.1-rc.1.md)
+
+## v2.3.1-beta.1 — Talking with HI (unpublished)
+
+- Let compatible Assist and MCP clients request the evidence behind an answer using the existing read-only tools. Older calls remain available.
+- In signed-in Assist, distinguish a check-in or a question about the current Reason field from dashboard help. After an overview or a current Reason answer, [“Please explain”](docs/assist-answers.md#asking-for-an-explanation) rechecks the decision and explains it in context.
+- In signed-in Assist, [compare each fan’s report](docs/assist-answers.md#fan-reports) with HI’s last selected target. A difference can prompt one recheck without operating equipment.
+- Identify the reading that prevents an airing comparison when HI can verify it. Keep independently qualified room advice scoped to the shared room, with precautions and coverage limits.
+- Answer HI alert questions from the last completed decision. Missing alert evidence stays unknown.
+- Filter interleaved retries in the optional Zigbee2MQTT listener. Update the [separate listener](docs/ventilation-guidance.md#optional-verified-reports-for-zigbee2mqtt) to use this fix.
+- Require a recent change from every CO source throughout the two-minute clearance hold. Repeated low values cannot extend the four-minute limit. A steady low can leave protection active indefinitely.
+- Recheck returning ventilation outputs during CO protection. Bound repeated ordinary requests and reconcile shared AQ outputs when a provider returns or a run window ends.
+- During humidity danger, allow one extra check per fan while its speed target stays the same. The fan must first report the target, then a lower speed above zero for at least five seconds. Ordinary control limits still apply.
+- Separate assumed and restored states from reported operation. An assumed-only humidifier cannot confirm Off for a new turn-on request.
+- Check only dashboard resources already loaded by Home Assistant. Setup, Options and diagnostic checks no longer trigger migration of legacy Lovelace resources.
+- Added ventilation and humidifier categories for discovery. Home Assistant uses the standard icon for logo requests. Cards retain the original high-resolution artwork.
+- The release check and controller package builder recognise this beta. Refresh mappings and replace Mobile and Tablet cards with revision 76. [Compatibility and rollback](docs/releases/v2.3.1-beta.1.md)
+
 ## v2.3.0 — Stable (2026-12-20)
 
 [Release and downloads](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.3.0) · [Join the HI MCP discussion](https://github.com/senyo888/humidity-intelligence/discussions/181)

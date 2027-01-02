@@ -1,5 +1,29 @@
 # Rendered UI revision
 
+**v2.3.1 (Stable).** Mobile and Tablet retain revision 77.
+Keep the complete revision 77 layouts when upgrading from RC.1. For
+v2.3.0 at revision 74 or any layout through 76, refresh the mappings and
+replace each affected layout in full. The standalone card, stamp schema 1
+and generator contract 1 are unchanged. [Upgrade and rollback](releases/v2.3.1.md).
+
+**v2.3.1-rc.1 (published 1 January 2027).** Mobile and Tablet advanced to revision 77.
+Native Outputs shows `AUTO` only when the fan reports On with the Auto
+preset, even if it also reports a percentage. A fan reporting Off shows
+`OFF`. Restored and assumed states keep their `UNKNOWN (RESTORED)` and
+`UNKNOWN (ASSUMED)` labels.
+
+Stamp schema 1, generator contract 1 and the standalone card are unchanged.
+For any layout through revision 76, refresh the mappings and replace the
+full saved layout. [Upgrade and rollback](releases/v2.3.1-rc.1.md).
+
+**v2.3.1-beta.1 (unpublished).** Mobile and Tablet advance from revision 74
+to 76. Revision 75 added labels for assumed and restored values in Native
+Outputs. Revision 76 uses the same high-resolution artwork from the new
+icon path. Refresh the mappings and replace complete saved layouts through
+revision 75.
+Stamp schema 1, generator contract 1 and the standalone card are unchanged.
+[Upgrade and rollback](releases/v2.3.1-beta.1.md).
+
 **v2.3.0 (Stable).** Mobile and Tablet advance from RC.2 revision 71 to revision 74.
 The cards retain verified CO emphasis, reflect the selected AQ response and
 place score warnings once above the details. The generator rechecks alert
@@ -163,6 +187,10 @@ retains its size and revision meaning.
 | UI update | The backend explicitly identifies this revision as superseded by its compatible target. Export and replace the card. |
 | UI differs | The revisions differ without an established upgrade relationship, including a card retained after backend rollback. Use the matching backend export. |
 | UI unverified | Revision evidence is missing, unsupported, disconnected or cannot be associated with this card. No current-status claim is made. |
+
+If cards disappear after reconnecting, try the
+[dashboard recovery steps](support.md#missing-cards-after-reconnecting)
+before replacing any saved YAML.
 
 ## Updating a card
 

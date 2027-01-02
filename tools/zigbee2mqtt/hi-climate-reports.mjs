@@ -3,6 +3,8 @@ import {createHash} from 'node:crypto';
 import {performance} from 'node:perf_hooks';
 
 const DEVICES = new Set([]);
+const RETRY_MS = 30_000;
+const MAX_RECENT = 256; // One full 8-bit transaction cycle per device and measurement.
 const roles = new Map([
     ['msTemperatureMeasurement', 'temperature'],
     ['msRelativeHumidity', 'humidity'],
@@ -13,7 +15,7 @@ export default class ClimateReports {
         this.mqtt = mqtt;
         this.eventBus = eventBus;
         this.sequence = 0;
-        this.lastTransaction = new Map();
+        this.recent = new Map();
     }
 
     start() {
@@ -28,10 +30,18 @@ export default class ClimateReports {
             const transaction = meta?.zclTransactionSequenceNumber;
             if (Number.isInteger(transaction)) {
                 const now = performance.now();
-                const previous = this.lastTransaction.get(topic);
-                // A short retry window allows for the device's 8-bit counter wrapping.
-                if (previous?.id === transaction && previous.raw === raw && now - previous.seen < 30000) return;
-                this.lastTransaction.set(topic, {id: transaction, raw, seen: now});
+                // A retry can arrive after another transaction. A duplicate never
+                // extends the retry interval or renews the measurement in HA.
+                const reports = this.recent.get(topic) ?? new Map();
+                for (const [key, seen] of reports) {
+                    if (now - seen < RETRY_MS) break;
+                    reports.delete(key);
+                }
+                const key = transaction + '/' + raw;
+                if (reports.has(key)) return;
+                if (reports.size >= MAX_RECENT) reports.delete(reports.keys().next().value);
+                reports.set(key, now);
+                this.recent.set(topic, reports);
             }
             await this.mqtt.publish(topic, JSON.stringify({
                 value: raw / 100, received_ms: Date.now(), sequence: ++this.sequence,
@@ -41,6 +51,6 @@ export default class ClimateReports {
 
     stop() {
         this.eventBus.removeListeners(this);
-        this.lastTransaction.clear();
+        this.recent.clear();
     }
 }

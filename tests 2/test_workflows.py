@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import json
 import pathlib
 import re
+import shlex
 import shutil
 import os
 import stat
+import struct
 import subprocess
 import tempfile
 import textwrap
@@ -85,7 +88,7 @@ class WorkflowConfigurationTests(unittest.TestCase):
                 textwrap.dedent(
                     f"""\
                     #!/usr/bin/env bash
-                    printf '%s\n' "$@" > {marker}
+                    printf '%s\n' "$@" > {shlex.quote(str(marker))}
                     exit 0
                     """
                 ),
@@ -128,6 +131,14 @@ class WorkflowConfigurationTests(unittest.TestCase):
         )
         self.assertNotIn("python -m compileall -q .", workflow)
 
+    def test_validate_runs_full_pages_and_presentation_suites(self) -> None:
+        workflow = (ROOT / ".github/workflows/validate.yml").read_text(encoding="utf-8")
+        lines = {line.strip() for line in workflow.splitlines()}
+        # Match a complete command so a single test selector cannot narrow coverage.
+        self.assertIn('run: python "tests 2/test_pages_site.py"', lines)
+        self.assertIn("python scripts/check_release_presentation.py", lines)
+        self.assertIn('run: python -m pytest -q "tests 2/test_release_presentation.py"', lines)
+
     def test_validate_executes_generated_card_renderers(self) -> None:
         workflow = (ROOT / ".github" / "workflows" / "validate.yml").read_text(
             encoding="utf-8"
@@ -154,18 +165,21 @@ class WorkflowConfigurationTests(unittest.TestCase):
         integration = ROOT / "custom_components" / "humidity_intelligence"
         repository_brand = ROOT / "brand"
 
-        self.assertTrue((integration / "brand" / "icon.png").is_file())
-        self.assertTrue((integration / "brand" / "logo.png").is_file())
-        self.assertFalse((integration / "icon.png").exists())
-        self.assertFalse((integration / "logo.png").exists())
-        self.assertEqual(
-            (repository_brand / "icon.png").read_bytes(),
-            (integration / "brand" / "icon.png").read_bytes(),
-        )
-        self.assertEqual(
-            (repository_brand / "logo.png").read_bytes(),
-            (integration / "brand" / "logo.png").read_bytes(),
-        )
+        sizes = {"icon.png": 256, "icon@2x.png": 512}
+        self.assertEqual(set(sizes), {p.name for p in (integration / "brand").iterdir() if p.suffix == ".png"})
+        for name, size in sizes.items():
+            with self.subTest(image=name):
+                data = (integration / "brand" / name).read_bytes()
+                self.assertEqual(data, (repository_brand / name).read_bytes())
+                self.assertEqual(data[:8], b"\x89PNG\r\n\x1a\n")
+                self.assertEqual(data[12:16], b"IHDR")
+                self.assertEqual(struct.unpack(">II", data[16:24]), (size, size))
+        for name in (*sizes, "logo.png"):
+            self.assertFalse((integration / name).exists())
+        manifest = json.loads((integration / "manifest.json").read_bytes())
+        self.assertCountEqual(manifest["categories"], [
+            "climate.fans_ventilation", "climate.air_purifiers_humidifiers",
+        ])
         tracked_component_files = subprocess.check_output(
             [
                 "git",
@@ -180,20 +194,20 @@ class WorkflowConfigurationTests(unittest.TestCase):
         # not invalidate this branding contract, and untracked copies cannot pass.
         tracked = {path.decode("utf-8") for path in tracked_component_files if path}
         component_prefix = "custom_components/humidity_intelligence/"
-        expected_brand = {component_prefix + "brand/" + name for name in ("icon.png", "logo.png")}
+        expected_brand = {component_prefix + "brand/" + name for name in sizes}
         self.assertEqual(
             expected_brand,
             {path for path in tracked if path.startswith(component_prefix + "brand/")},
         )
         self.assertTrue(
-            tracked.isdisjoint({component_prefix + name for name in ("icon.png", "logo.png")})
+            tracked.isdisjoint({component_prefix + name for name in (*sizes, "logo.png")})
         )
 
         for workflow_name in ("hassfest.yaml", "release.yml", "validate.yml"):
             workflow = (
                 ROOT / ".github" / "workflows" / workflow_name
             ).read_text(encoding="utf-8")
-            self.assertIn('("brand/icon.png", "brand/logo.png")', workflow)
+            self.assertIn('("brand/icon.png", "brand/icon@2x.png")', workflow)
             self.assertIn('("icon.png", "logo.png")', workflow)
             self.assertIn("Missing local integration brand asset", workflow)
             self.assertIn("Repository and integration brand assets differ", workflow)

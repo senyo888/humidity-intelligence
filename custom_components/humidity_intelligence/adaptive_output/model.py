@@ -53,6 +53,17 @@ def _state(states, entity):
     return value if isinstance(value, str) and len(value) <= MAX_TEXT else None
 
 
+def unverified_basis(raw):
+    """Reject optimistic and saved values for outputs and their linked readings."""
+    if isinstance(raw, dict):
+        markers = [row for row in (raw.get('attributes'), raw.get('observation')) if isinstance(row, dict)]
+        if any(row.get('restored') for row in markers):
+            return 'restored'
+        if any(row.get('assumed_state') for row in markers):
+            return 'assumed'
+    return None
+
+
 def _facet(state, label, tone='neutral', icon='information'):
     return dict(state=state, label=label, tone=tone, icon=icon)
 
@@ -135,22 +146,32 @@ def normalize(configured, states, mappings):
         value = _state(states, entity)
         supported = entity.split('.')[0] in SUPPORTED
         record['supported'] = supported
+        raw = states.get(entity)
+        attrs = raw.get('attributes') if isinstance(raw, dict) else None
+        attrs = attrs if isinstance(attrs, dict) else {}
+        basis = unverified_basis(raw) or ('reported' if value in ('on', 'off') else 'unknown')
+        record['observation_basis'] = basis
         record['observed_state'] = _text(value, 'No usable state')
         availability = 'missing' if entity not in states else 'unavailable' if value == 'unavailable' else 'unknown' if value in (None, 'unknown', '') else 'available'
+        if basis in ('assumed', 'restored') and availability == 'available':
+            record['observed_state'] = _text(f'{basis.capitalize()} · {value}')
+            availability = 'unknown'
         record['availability'] = _facet(availability, dict(missing='Missing output', unavailable='Unavailable', unknown='State unknown', available='Available')[availability], 'warning' if availability != 'available' else 'neutral')
         operation = ('on' if value == 'on' else 'off' if value == 'off' else 'unknown') if supported and availability == 'available' else 'unknown'
-        raw = states.get(entity)
-        attrs = raw.get('attributes', {}) if isinstance(raw, dict) else {}
-        percent = attrs.get('percentage') if isinstance(attrs, dict) else None
+        auto_fan = (operation == 'on' and entity.startswith('fan.')
+                    and str(attrs.get('preset_mode', '')).casefold() == 'auto')
+        percent = attrs.get('percentage') if operation == 'on' and not auto_fan else None
         record['percentage'] = percent if supported and entity.startswith('fan.') and type(percent) in (int, float) and isfinite(percent) and 0 <= percent <= 100 else None
         record['device_icon'] = DEVICE_ICONS.get(entity.split('.')[0], 'devices')
         record['operation'] = _facet(operation, {'on':'On', 'off':'Off', 'unknown':'Operation unknown'}[operation], 'active' if operation == 'on' else 'neutral', record['device_icon'] if operation == 'on' else 'power')
-        if operation == 'on' and record['percentage'] is not None:
+        if auto_fan:
+            record['operation']['label'] = 'On · Auto'
+        elif operation == 'on' and record['percentage'] is not None:
             record['operation']['label'] = f'On · {record["percentage"]:g}%'
         # A humidifier may be on while idle. Only the platform's explicit action
         # attribute describes activity; absence never becomes inferred operation.
         if entity.startswith('humidifier.'):
-            action = attrs.get('action') if isinstance(attrs, dict) else None
+            action = attrs.get('action')
             action = action if isinstance(action, str) and action in ('idle', 'humidifying', 'drying', 'off') and availability == 'available' else 'unknown'
             record['platform_action'] = _facet(action, {
                 'idle': 'Reported action · Idle', 'humidifying': 'Reported action · Humidifying',
@@ -167,7 +188,14 @@ def normalize(configured, states, mappings):
             add(record, 'unsupported', 'Control support unconfirmed', 'Configured domain has no confirmed control support.', 'Review the output domain and supported integration contract.', 2)
         if availability == 'unavailable':
             add(record, 'unavailable', 'Unavailable', 'Output state reports unavailable.', 'Check the device connection and its integration.', 3, icon='wifi-off')
-        if availability == 'unknown' or (supported and availability == 'available' and operation == 'unknown'):
+        if availability == 'unknown' and basis in ('assumed', 'restored'):
+            label = f'{basis.capitalize()} state'
+            record['availability']['label'] = label
+            add(record, 'state_unknown', label,
+                'Home Assistant assumes the state. Current operation is unknown.' if basis == 'assumed'
+                else 'Home Assistant restored a saved state. Current operation is unknown.',
+                'Check for a current state report from the provider.', 6)
+        elif availability == 'unknown' or (supported and availability == 'available' and operation == 'unknown'):
             add(record, 'state_unknown', 'State unknown', 'Output operation cannot be confirmed from its reported state.', 'Inspect the entity state and integration diagnostics.', 6)
         record['mapping_count'] = record['reporting_count'] = 0
 
@@ -208,6 +236,12 @@ def normalize(configured, states, mappings):
             add(None, 'orphaned_mapping', 'Saved monitoring link needs review', 'Mapping refers to an output absent from this configured inventory.', 'Review or remove the saved mapping; it has not been reassigned.', 6, source)
             continue
         record['mapping_count'] += 1
+        unverified = unverified_basis(states.get(source))
+        if unverified:
+            add(record, 'monitoring_unknown', 'Monitoring result unknown',
+                f'The linked reading is {unverified}. HI needs a current report to evaluate this rule.',
+                'Check the source for an updated reading.', 6, source)
+            continue
         value = _state(states, source)
         valid = mapping.get('meaning_unresolved') is not True and isinstance(semantic, str) and semantic in SEMANTICS and source.split('.')[0] in ('sensor', 'binary_sensor')
         result = _rule(mapping, value) if valid and value not in (None, '', 'unknown', 'unavailable') else None

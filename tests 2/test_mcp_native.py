@@ -326,6 +326,7 @@ class NativeAnswers(NativeFixture):
                                  context=core.Context(user_id=user.id if user else None))
             host = await llm.async_get_api(self.hass, api.DOMAIN, ctx)
             self.assertEqual([t.name for t in host.tools], [DASHBOARD])
+            self.assertTrue((await self.call(DASHBOARD, instance=host, topic="humidity")).error)
             static = await self.call(DASHBOARD, instance=host, question="Explain Outputs")
             self.assertEqual(static.data["status"], "explained")
             for k in ("stability", "logo", "humidifier", "outputs", "control"):
@@ -361,6 +362,29 @@ class NativeAnswers(NativeFixture):
         self.assertEqual(row["subject"], "pollution")
         self.assertEqual(row["basis"], "card_definition")
         self.assertNotIn("evidence", row)
+
+    async def test_topic_requests_are_stateless_and_keep_their_discovered_authority(self):
+        instance = await self.instance()
+        old = await self.call(CONTROL, instance=instance)
+        new = await self.call(CONTROL, instance=instance, topic="overview")
+        self.assertIn("unmatched_alert", old.data)
+        self.assertTrue(new.data["evidence"]["unmatched_alert"])
+        self.assertEqual(new.data["delivery"], "preserve")
+        for name, args in (
+            (CONTROL, {"topic": "overview", "room": "Study"}),
+            (CONTROL, {"topic": "previous"}),
+            (CONTROL, {"topic": "overview", "purpose": "comparison"}),
+            (SCORE, {"topic": "stability", "history": "yesterday"}),
+            (OUTPUT, {"topic": "humidification"}),
+            (GUIDANCE, {"topic": "windows", "room": "not a room"}),
+            (DASHBOARD, {"topic": "humidity", "question": "What does the logo mean?"}),
+            (DASHBOARD, {"topic": "drift", "room": "Study"}),
+            (DASHBOARD, {"topic": "condensation", "selected": "logo"}),
+        ):
+            self.assertTrue((await self.call(name, instance=instance, **args)).error)
+        await self.hass.auth.async_update_user(self.reader, group_ids=[])
+        self.assertTrue((await self.call(CONTROL, instance=instance, topic="overview")).error)
+        self.assertNotIn("evidence", (await self.call(DASHBOARD, instance=instance, topic="humidity")).data)
 
     async def test_explanation_requires_explicit_context_on_mcp(self):
         client = await self.instance()

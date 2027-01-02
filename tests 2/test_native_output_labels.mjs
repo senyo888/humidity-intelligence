@@ -49,6 +49,18 @@ for (const {path, ids, render} of labels) {
     }
     assert.match(output('on', {friendly_name: '&lt;em&gt;literal&lt;/em&gt;'}), /&amp;lt;em&amp;gt;/);
   });
+  test(path + ': Auto takes precedence over a retained percentage only for reported On', () => {
+    for (const preset_mode of ['Auto', 'AUTO', 'auto']) {
+      for (const percentage of [100, 66, undefined]) {
+        const attrs = {preset_mode, percentage};
+        assert.match(output('on', attrs), /Ventilation: AUTO/);
+        assert.doesNotMatch(output('on', attrs), /%/);
+        assert.match(output('off', attrs), /Ventilation: OFF/);
+        assert.match(output('on', {...attrs, restored: true}), /UNKNOWN \(RESTORED\)/);
+        assert.match(output('on', {...attrs, assumed_state: true}), /UNKNOWN \(ASSUMED\)/);
+      }
+    }
+  });
   test(path + ': percentages require finite numbers and retain normal precedence', () => {
     for (const percentage of [0, 37.5, 100]) {
       assert.ok(output('on', {percentage, preset_mode: 'quiet'}).includes(`Ventilation: ${percentage}%`));
@@ -74,6 +86,17 @@ for (const {path, ids, render} of labels) {
     });
     assert.ok(rendered.includes('Fan &amp; Filter: 0%'));
     assert.ok(rendered.endsWith(' • CO EMERGENCY • FAN ISO • HUM ISO'));
+  });
+  test(path + ': saved and optimistic values never present a current fan speed or switch state', () => {
+    for (const [marker, label] of [['restored', 'RESTORED'], ['assumed_state', 'ASSUMED']]) {
+      for (const state of ['on', 'off']) {
+        const result = output(state, {[marker]: true, percentage: 100, preset_mode: 'boost'});
+        assert.ok(result.includes(`Ventilation: UNKNOWN (${label})`));
+        assert.doesNotMatch(result, /100%|BOOST|Ventilation: (ON|OFF)/);
+      }
+      assert.ok(output('unavailable', {[marker]: true}).includes('Ventilation: UNAVAILABLE'));
+      assert.ok(output('on', {[marker]: false, percentage: 33}).includes('Ventilation: 33%'));
+    }
   });
   test(path + ': CO follows either the published emergency or a verified switch', () => {
     const mode = {state: 'normal'};

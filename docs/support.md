@@ -6,7 +6,7 @@ Use Home Assistant's native diagnostics download when reporting a Humidity Intel
 
 [Join the HI MCP discussion](https://github.com/senyo888/humidity-intelligence/discussions/181) to share what worked, where a conversation went wrong or what you would like to ask. Use fictional details and omit private data. For a reproducible defect, [open an issue](https://github.com/senyo888/humidity-intelligence/issues/new/choose).
 
-[Stable v2.3.0](releases/v2.3.0.md) requires Home Assistant 2026.12.2 or newer. Identify the route before troubleshooting.
+[HI v2.3.1](releases/v2.3.1.md) requires Home Assistant 2026.12.2 or newer. Identify the route before troubleshooting.
 
 - **[Assist](assist-answers.md)** — Check the selected agent and its tool call. An answer based on sensor readings alone may miss HI’s actual decision.
 - **[MCP](mcp-answers.md)** — Refresh discovery with the same authenticated client. Seeing the tools here cannot confirm that Assist selected them.
@@ -38,11 +38,10 @@ Marketplace/HACS presence; old `/hacsfiles/` paths need no automatic replacement
 1. Open **Settings -> Devices & services**.
 2. Open **Humidity Intelligence**.
 3. Use the entry menu and select **Download diagnostics**.
-4. Attach the downloaded file to your GitHub issue.
-
-This helps maintainers understand your setup without asking lots of follow-up questions.
-
-Please review the bundle before attaching if you are concerned about privacy. The bundle is designed to redact sensitive values, but you remain in control of what you upload.
+4. Review the whole file. Automatic redaction can leave display names and
+   level labels in the download. Remove private details from a copy.
+5. Attach only the reviewed copy to your GitHub issue. If you’re unsure
+   what to remove, leave the file out and describe the problem instead.
 
 ## What It Contains
 
@@ -70,6 +69,16 @@ Please review the bundle before attaching if you are concerned about privacy. Th
 - unavailable or unknown configured entities
 - diagnostics warnings
 
+### Optional dashboard resources
+
+HI reads resource declarations that Home Assistant has already loaded.
+Until then, setup and Options show **Not inspectable** and diagnostics
+report `not_inspectable`. Open a dashboard and check again once Home
+Assistant has loaded its resources. HI leaves loading and migration to
+Home Assistant. Environmental control continues. A detected URL confirms
+a resource declaration only. Check the browser to see whether the script
+ran or loaded more than once. See [Missing cards after reconnecting](#missing-cards-after-reconnecting).
+
 ## What Is Redacted
 
 The diagnostics platform uses Home Assistant `async_redact_data` plus HI's own URL and token sanitising.
@@ -89,6 +98,28 @@ Native diagnostics prefer structure, counts, and statuses over raw entity IDs, r
 names, Area names, Label names, entity maps, and state dumps. Selected mapping and
 local-name evidence is generally reduced, but user-configured display and level labels may remain.
 Review the complete file before uploading it to a public issue.
+
+## Missing cards after reconnecting
+
+If a connection drops while the dashboard is loading, built-in cards may
+still appear while custom cards show configuration errors. Leave Home
+Assistant Core running.
+
+1. Once the connection is back, **open the same dashboard URL in a new
+   browser tab** or save any edits and reload the whole page. Switching
+   views can leave the failed cards in place.
+2. Check that the missing cards display their content again. **UI current**
+   compares revisions only. If the cards return, keep the saved layout.
+3. If errors persist, check **Settings → Dashboards → ⋮ → Resources**.
+   If you manage resources in YAML, check the configured list there.
+   Open the browser’s Network panel, reload the page and check whether the
+   browser requested the affected script and finished downloading it.
+   A transfer can stop even after an HTTP 200 response.
+
+If several HI cards fail together, check `button-card` and `card-mod` first.
+If only **Adaptive Outputs** fails, check its
+[JavaScript module and Native Outputs fallback](output-observation.md#generated-cards-and-resource-setup).
+Keep private URLs and credentials out of any error report.
 
 ## Diagnostics And Release Check
 
@@ -112,9 +143,10 @@ and does not independently prove which version is loaded. See
 [Candidate Registration Evidence](release-governance.md#candidate-registration-evidence)
 for the separate package, restart, and registration checks.
 
-The historical `v205_release_check` service name is unchanged. Its accepted manifest
-range and result wording cover v2.0.5-v2.0.12 plus v2.1.0-v2.1.2 beta/rc/stable and the
-exact versions v2.1.3-beta.1, v2.1.3-rc.1, v2.1.3, v2.2.0-beta.1, v2.2.0-beta.2, v2.2.0-beta.3, v2.2.0-beta.4, v2.2.0-beta.5, v2.2.0-beta.6, v2.2.0-rc.1, v2.2.0, v2.3.0-beta.1, v2.3.0-beta.2, v2.3.0-beta.3, v2.3.0-beta.4, v2.3.0-beta.5, v2.3.0-beta.6, v2.3.0-beta.7, v2.3.0-beta.8, v2.3.0-beta.9, v2.3.0-beta.10, v2.3.0-beta.11, v2.3.0-beta.12, v2.3.0-beta.13, v2.3.0-beta.14, v2.3.0-beta.15, v2.3.0-beta.16, v2.3.0-beta.17, v2.3.0-beta.18, v2.3.0-beta.19, v2.3.0-beta.20, v2.3.0-beta.21, v2.3.0-beta.22, v2.3.0-beta.23, v2.3.0-rc.1, v2.3.0-rc.2 and v2.3.0. The service remains
+The historical `v205_release_check` service name is unchanged. It accepts
+v2.0.5-v2.0.12 and v2.1.0-v2.1.2 (including beta and RC from v2.0.6),
+v2.1.3 (Beta 1, RC1, Stable), v2.2.0 (Betas 1–6, RC1, Stable), v2.3.0
+(Betas 1–23, RC1, RC2, Stable) and v2.3.1 (Beta 1, RC1, Stable). The service remains
 admin-only and runtime/device read-only, writes under
 `<config>/humidity_intelligence/exports/`, and cannot prove physical moisture output.
 Treat its entity-bearing report as local/private until reviewed or sanitized.
@@ -286,11 +318,10 @@ Native diagnostics are the preferred GitHub attachment. The existing
 `humidity_intelligence.dump_diagnostics` service remains useful for local Home
 Assistant validation and writes a fuller JSON export under
 `<config>/humidity_intelligence/exports/`. The service requires an authenticated
-admin user context; non-admin and contextless background calls are rejected. Users
-should attach the native Home Assistant diagnostics download unless asked otherwise.
-Review any full `dump_diagnostics` export before sharing it publicly because it
-intentionally contains more local troubleshooting context than the native issue
-bundle.
+admin user context; non-admin and contextless background calls are rejected. Ask for a
+[reviewed copy of the native download](#download-diagnostics) where possible.
+Keep the fuller `dump_diagnostics` export local unless a maintainer explicitly
+requests it. Review it and remove private details before sharing a copy.
 
 The v2.0.9 path change is non-destructive. Existing report and card files in the
 config root are not moved, copied, symlinked, dual-written, or deleted. The fixed

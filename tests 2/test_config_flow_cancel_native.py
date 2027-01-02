@@ -15,7 +15,7 @@ import time
 from types import MappingProxyType, ModuleType, SimpleNamespace
 import unittest
 import weakref
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from homeassistant import core as ha_core
 from homeassistant.core import HomeAssistant
@@ -198,7 +198,8 @@ class NativeCancelTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(legacy=legacy):
                 station = {role: record.id for role, record in sensors.items()}
                 old = {**station, 'use_ha_report_times': legacy, 'system_effort_views': []}
-                entry = ConfigEntry(domain='humidity_intelligence', version=1, minor_version=1,
+                entry = ConfigEntry(domain='humidity_intelligence', version=1,
+                    minor_version=config_flow.HumidityIntelligenceConfigFlow.MINOR_VERSION,
                     title='Example HI', source='user', unique_id=None, discovery_keys=MappingProxyType({}),
                     subentries_data=[], data={'telemetry': [self.sensor]}, options={'ventilation_guidance': old})
                 manager = self.hass.config_entries
@@ -221,7 +222,8 @@ class NativeCancelTests(unittest.IsolatedAsyncioTestCase):
 
         sensors = self.outdoor_pair()
         station = {role: record.entity_id for role, record in sensors.items()}
-        entry = ConfigEntry(domain='humidity_intelligence', version=1, minor_version=1,
+        entry = ConfigEntry(domain='humidity_intelligence', version=1,
+            minor_version=config_flow.HumidityIntelligenceConfigFlow.MINOR_VERSION,
             title='Example HI', source='user', unique_id=None, discovery_keys=MappingProxyType({}),
             subentries_data=[], data={'telemetry': [self.sensor]}, options={'custom_target_low': 48})
         manager = self.hass.config_entries
@@ -737,7 +739,8 @@ class NativeCancelTests(unittest.IsolatedAsyncioTestCase):
         """Use HA's own dispatch and validation for every top-level options route."""
         from homeassistant import config_entries
 
-        entry = ConfigEntry(domain='humidity_intelligence', version=1, minor_version=1,
+        entry = ConfigEntry(domain='humidity_intelligence', version=1,
+            minor_version=config_flow.HumidityIntelligenceConfigFlow.MINOR_VERSION,
             title='Example HI', source='user', unique_id=None, discovery_keys=MappingProxyType({}),
             subentries_data=[], data={'telemetry': [self.sensor]}, options={})
         manager = self.hass.config_entries
@@ -829,7 +832,8 @@ class NativeCancelTests(unittest.IsolatedAsyncioTestCase):
                 "humidity_high": "7", "mould_risk": 8, "legacy": "keep",
             }, "legacy_key": 8,
         }
-        entry = ConfigEntry(domain="humidity_intelligence", version=1, minor_version=1,
+        entry = ConfigEntry(domain="humidity_intelligence", version=1,
+            minor_version=config_flow.HumidityIntelligenceConfigFlow.MINOR_VERSION,
             title="Example HI", source="user", unique_id=None, discovery_keys=MappingProxyType({}),
             subentries_data=[], data={"telemetry": [self.sensor], "zones": {"zone1": {"enabled": True}}},
             options={"zones": {"zone2": copy.deepcopy(original)}, "level_labels": {"level1": "Lower"}})
@@ -1201,6 +1205,45 @@ class NativeCancelTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(error["errors"]["base"], "humidity_range_invalid")
         self.assertEqual(flow._options, saved)
 
+    async def test_dependency_forms_leave_legacy_lovelace_migration_to_core(self):
+        from homeassistant.components.lovelace import LovelaceData
+        from homeassistant.components.lovelace.const import LOVELACE_DATA
+        from homeassistant.components.lovelace.resources import ResourceStorageCollection
+
+        legacy = {"views": [], "resources": [{"type": "module", "url": "/local/card-mod.js"}]}
+        dashboard = SimpleNamespace(async_load=AsyncMock(return_value=copy.deepcopy(legacy)),
+                                    async_save=AsyncMock())
+        resources = ResourceStorageCollection(self.hass, dashboard)
+        self.hass.data[LOVELACE_DATA] = LovelaceData(
+            resource_mode="storage", dashboards={}, resources=resources, yaml_dashboards={}
+        )
+        with (
+            patch.object(resources, "async_load", wraps=resources.async_load) as load,
+            patch.object(type(resources.store), "async_load", AsyncMock(return_value=None)) as read,
+            patch.object(type(resources.store), "async_save", AsyncMock()) as save,
+        ):
+            setup = await self.flow().async_step_alerts_done()
+            options = await self.flow(True).async_step_options_dependencies()
+            load.assert_not_called()
+            read.assert_not_called()
+            save.assert_not_called()
+            dashboard.async_load.assert_not_called()
+            dashboard.async_save.assert_not_called()
+            self.assertFalse(resources.loaded)
+            self.assertEqual(dashboard.async_load.return_value, legacy)
+            for form in (setup, options):
+                self.assertIn("Not inspectable", form["description_placeholders"]["dependencies"])
+
+            # Core's own first load migrates these declarations. HI can now read them.
+            await resources.async_get_info()
+            options = await self.flow(True).async_step_options_dependencies()
+            self.assertIn("card-mod: Installed", options["description_placeholders"]["dependencies"])
+            load.assert_awaited_once()
+            read.assert_awaited_once()
+            save.assert_awaited_once()
+            dashboard.async_load.assert_awaited_once()
+            dashboard.async_save.assert_awaited_once_with({"views": []})
+
     async def test_setup_and_later_options_present_the_same_uninspectable_addons(self):
         from homeassistant import data_entry_flow
 
@@ -1310,7 +1353,8 @@ class NativeCancelTests(unittest.IsolatedAsyncioTestCase):
         lane = {'enabled': False, 'triggers': ['iaq_bad', 'legacy'], 'outputs': [],
                 'run_duration': 30, 'output_level': 'auto',
                 'thresholds': {'pm25_high': '41', 'legacy': 19}}
-        entry = ConfigEntry(domain='humidity_intelligence', version=1, minor_version=1,
+        entry = ConfigEntry(domain='humidity_intelligence', version=1,
+            minor_version=config_flow.HumidityIntelligenceConfigFlow.MINOR_VERSION,
             title='Example HI', source='user', unique_id=None, discovery_keys=MappingProxyType({}),
             subentries_data=[], data={'telemetry': telemetry, 'aq': {'level1': sibling, 'level2': lane}},
             options={})

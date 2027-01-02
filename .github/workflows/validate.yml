@@ -150,7 +150,7 @@ jobs:
 
           if not manifest.is_file():
               raise SystemExit(f"Missing integration manifest: {manifest}")
-          for rel_path in ("brand/icon.png", "brand/logo.png"):
+          for rel_path in ("brand/icon.png", "brand/icon@2x.png"):
               brand_path = integration / rel_path
               if not brand_path.is_file():
                   raise SystemExit(f"Missing local integration brand asset: {brand_path}")
@@ -215,8 +215,8 @@ jobs:
           python "tests 2/test_doc_banners.py"
           python scripts/check_release_presentation.py
 
-      - name: Check public Stable upgrade instructions
-        run: python "tests 2/test_pages_site.py" PagesSiteTests.test_stable_card_upgrade_covers_the_last_superseded_revision
+      - name: Validate public website and Stable upgrade guidance
+        run: python "tests 2/test_pages_site.py"
 
       - name: Validate workflow configuration
         run: python -m unittest "tests 2/test_workflows.py"
@@ -245,9 +245,14 @@ jobs:
           python scripts/sync_ui_revision.py --check
           python "tests 2/test_badge_summary_export.py"
 
+      - name: Install test dependencies
+        run: python -m pip install "pytest==9.1.1" "PyYAML==6.0.3"
+
+      - name: Test release presentation safeguards
+        run: python -m pytest -q "tests 2/test_release_presentation.py"
+
       - name: Validate generated UI revision metadata
         run: |
-          python -m pip install "pytest==9.1.1" "PyYAML==6.0.3"
           python -m pytest -q "tests 2/test_ui_revision_contract.py" "tests 2/test_optional_card_bindings.py" "tests 2/test_single_level_ui.py" "tests 2/test_ha202611_alignment.py" "tests 2/test_flash_cancellation.py" "tests 2/test_lifecycle_unload.py" "tests 2/test_update_observation.py" "tests 2/test_slope_sanity.py"
 
       - name: Validate YAML if PyYAML is available

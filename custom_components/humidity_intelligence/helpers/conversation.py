@@ -19,22 +19,56 @@ _ROOM = re.compile(
     r"(?:(?:front|back|rear|main|master|guest|spare|family|downstairs|upstairs|"
     r"ground floor|first floor|second floor|north|east|south|west|small|large|home) ){0,2}"
     r"(?:living room|dining room|family room|sitting room|drawing room|utility room|"
-    r"bedroom|bathroom|kitchen|kitchen diner|diner|office|study|hall|hallway|landing|"
+    r"bedroom|bathroom|kitchen|diner|office|study|hall|hallway|landing|"
     r"playroom|nursery|lounge|conservatory|garden room|garage|loft|attic|basement|"
     r"cellar|workshop|studio|gym|cloakroom|toilet|wc|en suite|ensuite|laundry|"
     r"porch|utility|shower room|snug|room)(?: [1-9][0-9]?)?"
 )
+_PART = re.compile(rf"\b{_ROOM.pattern}\b")
+_SPOKEN_PART = rf"{_PART.pattern}(?: (?:one|two|three|four|five|six|seven|eight|nine|ten)\b)?"
+ROOM_MENTION = re.compile(rf"{_SPOKEN_PART}(?: (?:(?:and|slash|plus) )?{_SPOKEN_PART})*")
+_JOIN = re.compile(r" *(?:[/&+\-]|and) *| ")
 
 
 def room_label(row):
-    """Only a canonical room category can leave the host, even after opt-in."""
+    """Build a label from complete room categories, never arbitrary sensor text."""
     name = row.get("display_name")
-    if not isinstance(name, str) or not name.isascii():
+    if not isinstance(name, str) or not name.isascii() or len(name) > 96:
         return None
     name = " ".join(name.lower().split())
-    if not _ROOM.fullmatch(name):
+    parts = []
+    end = 0
+    for part in _PART.finditer(name):
+        # Spoken punctuation often becomes just a space. Consume every
+        # character, including directional qualifiers and room numbers.
+        if not (_JOIN.fullmatch(name[end:part.start()]) if parts else part.start() == 0):
+            return None
+        parts.append("WC" if part[0] == "wc" else part[0].title())
+        end = part.end()
+    if not parts or end != len(name) or len(set(parts)) != len(parts):
         return None
-    return name.title() if name != "wc" else "WC"
+    if len(parts) > 1 and "Room" in parts:
+        return None
+    label = "/".join(parts)
+    return label if len(label) <= 48 else None
+
+
+def room_matches(name, labels):
+    """Check the complete roster before applying sharing. Hidden names still block collisions."""
+    if not name:
+        return []
+    names = [label for label in labels if label]
+    if name in names:
+        return [label for label in names if label == name]
+    # An explicit combination cannot fall back to one of its members.
+    return [label for label in names if name in label.split("/")]
+
+
+def room_connectors(text):
+    """Keep a conjunction inside one possible label out of topic splitting."""
+    return ROOM_MENTION.sub(
+        lambda m: re.sub(r" (?:and|slash|plus) ", " ", m[0]), text
+    )
 
 
 def room_choices(rows, channel):
@@ -76,6 +110,10 @@ def room_comparison(row, past, precautions):
         item["temperature_target_needed"] = True
     if row.get("reading_source"):
         item["partial_area"] = True
+    basis = row.get("timing_basis")
+    if ((basis == "ha_report" and row.get("report_timing") == "aligned")
+            or (basis == "value_change" and row.get("change_timing") == "aligned")):
+        item["timing_basis"] = basis
     if "saturation_note" in row:
         item["check_condensation"] = True
     if status == "conditional":
@@ -241,6 +279,13 @@ def delivery(reply):
         return "preserve"
     if collecting_progress(reply.status, reply.reason, facts):
         return "explain"
+    if facts.get("focus") == "temperature_effect":
+        # A single fully shared estimate may be explained with its notice.
+        # A summary must not lose an anonymous room or mix up opposing effects.
+        effects = facts["effects"]
+        if len(effects) != 1 or any(code.endswith("_crossing") or len(group["rooms"]) != group["count"]
+                                    for code, group in effects.items()):
+            return "preserve"
     readings = facts.get("badges", {"reading": facts})
     if any(row.get("risk") in {"watch", "risk", "danger"} or row.get("band") == "high_risk"
            or row.get("incomplete") for row in readings.values()):
@@ -318,7 +363,9 @@ def words(text):
         return "what about now"
     return (
         text.removesuffix(" at the moment")
+        .removesuffix(" at the minute")
         .removesuffix(" right now")
+        .removesuffix(" just now")
         .removesuffix(" now")
         .removesuffix(" please")
     )
@@ -361,7 +408,7 @@ def _repair(token, vocabulary):
 
 
 def question_words(text):
-    query = words(text)
+    query = room_connectors(re.sub(r"\bh i\b", "hi", words(text)))
     # A store, a scope or a chore need not be a score.
     return " ".join(
         _repair(w, _VOCABULARY) if w != "charge" and (len(w) >= 6 or "stabil" in query) else w
@@ -374,9 +421,8 @@ def spoken_room(name):
     name = re.sub(r"^(?:the|our|my|in the|in my) ", "", name)
     name = re.sub(r"^(living|dining|sitting|utility)room\b", r"\1 room", name)
     numbers = "zero one two three four five six seven eight nine ten".split()
-    label, _, number = name.rpartition(" ")
-    if label and number in numbers:
-        name = f"{label} {numbers.index(number)}"
+    name = " ".join(str(numbers.index(word)) if word in numbers else word for word in name.split())
+    name = re.sub(r"\b(?:slash|plus)\b", "/", name)
     if not name.isascii() or name.endswith("s"):
         return None
     direct = room_label({"display_name": name})
@@ -394,7 +440,7 @@ _ROOM_REQUEST = re.compile(
     r"|(?:why )?(?:should (?:i|we)|do (?:i|we) need to|is it worth) "
     r"(?:air|ventilate|airing|ventilating) (?:out )?(.+)"
     r"|(?:why )?(?:should|could|can|shall|do) (?:i|we) (?:need to )?(?:open|crack) "
-    r"(?:(?:the|a|my|our|some) )?windows? (?:in|for) (.+)"
+    r"(?:(?:the|a|my|our|some|any|all) )?windows? (?:in|for) (.+)"
     r"|(?:why )?(?:should|could|can|shall|do) (?:i|we) (?:need to )?(?:open|crack) (.+) windows?"
     r"|(?:would|could) (?:opening (?:the |a )?windows?|airing|fresh air) (?:help (?:in|with)|in) (.+?)(?: help)?"
     r"|(?:does|would|could) (.+?) (?:need|benefit from|use) (?:some )?(?:airing|ventilation|fresh air|a window open)"
@@ -432,6 +478,10 @@ def room_question(text, *, contextual=False):
         name = next(v for v in match.groups() if v)
         if match.lastgroup == "topic" and re.search(r"\b(?:which|what|should|open|close|why|the|a|we|i)\b", name):
             return None
+        # A determiner of "windows" is not a place. Keep the entire qualifier
+        # for "any study windows" and "any windows in <place>".
+        if name in {"any", "some", "all", "my", "our"} and query.endswith((f"{name} windows", f"{name} window")):
+            return None
         if name.removeprefix("the ") in {"the", "a", "house", "home", "flat", "a bit", "out"}:
             return None
         resolved = spoken_room(name)
@@ -463,7 +513,9 @@ def airing_list(text):
         r"(?:(?:which|what) rooms? (?:should (?:i|we) (?:air|ventilate)|"
         r"(?:would|could|might) benefit (?:from airing|from fresh air)|need(?:s)? (?:airing|fresh air))"
         r"|where (?:should|could|can) (?:i|we) (?:open (?:a |the )?windows?|air|let (?:some )?fresh air in)"
-        r"|where (?:would|could) airing help)", question_words(text)
+        r"|where (?:would|could) airing help"
+        r"|(?:(?:should|could|can|shall) (?:i|we) (?:open|crack)|"
+        r"does (?:hi|humidity intelligence) (?:advise|recommend) opening) any windows?)", question_words(text)
     ))
 
 
@@ -578,6 +630,7 @@ def asks_for_explanation(text):
 
 
 def follow_up(text):
+    text = re.sub(r"^(?:and|so|then)\b[,\s]+", "", text.strip(), flags=re.I)
     if words(text) in {
         "what about the latest change",
         "how much on the last update",
@@ -623,7 +676,14 @@ def follow_up(text):
         "what would help",
     }:
         return "conditions"
-    if asks_for_explanation(text) or query in {
+    if asks_for_explanation(text) or re.fullmatch(
+        r"(?:what|which (?:reading|result)) (?:led to|explains?|caused|prompted|would change) "
+        r"(?:that|this|your)(?: conclusion| decision| advice| result| recommendation)?"
+        r"|(?:(?:can|could|would) (?:i have|you (?:give me|go into)) )?"
+        r"(?:a (?:bit|little) )?more details?(?: on (?:this|that|it))?"
+        r"|what (?:is|s) missing"
+        r"|why (?:can t|cannot) (?:hi|you) (?:advise|give advice)", query
+    ) or query in {
         "why",
         "why is that",
         "why not",

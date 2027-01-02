@@ -1,6 +1,10 @@
 # Humidity Intelligence website
 
-The HI logo and product name lead the homepage. Keep the v2.3.0 HI MCP artwork and signed-in Assist example directly below the hero. The [community invitation](https://github.com/senyo888/humidity-intelligence/discussions/181) stays visible without expanding setup instructions. Verify the [published release](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.3.0), package, installation link, badge and card revisions together.
+The HI logo and product name lead the homepage. Place **About Humidity Intelligence** and **How steady has your home been?** immediately after the header, in that order. Link each section to its guide. Explain everyday control before introducing releases.
+
+Keep the v2.3 HI MCP artwork, signed-in Assist example and Stable guide version together. Link to the latest published Stable release. The [community invitation](https://github.com/senyo888/humidity-intelligence/discussions/181) stays visible without expanding setup instructions. Verify the [published release](https://github.com/senyo888/humidity-intelligence/releases/latest), package, installation link, badge and card revisions together.
+
+Link the [v2.3.1 fan example](guides/hi-mcp/index.html#fan-reports) from HI MCP. At publication, check the release badge, download link, upgrade and rollback links and both card revisions against the new tag. Retain the previous banner URL.
 
 The Ventilation Guidance section preserves the v2.2 artwork and [dashboard examples](../assets/ui/v2.2/README.md). The [Stability Score guide](guides/stability-score/index.html) retains the v2.1 artwork, optional animation and historical dashboard capture.
 

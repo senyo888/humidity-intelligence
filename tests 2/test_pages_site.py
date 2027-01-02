@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 from html.parser import HTMLParser
+import importlib.util
 import json
 import pathlib
 import re
+import runpy
 import shlex
 import subprocess
 import tempfile
@@ -16,6 +18,18 @@ import xml.etree.ElementTree as ET
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SITE = ROOT / "site"
+spec = importlib.util.spec_from_file_location("presentation", ROOT / "scripts/check_release_presentation.py")
+presentation = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(presentation)
+
+
+def stable_guide() -> str:
+    version = presentation.stable_guide_version((ROOT / "CHANGELOG.md").read_text(encoding="utf-8"))
+    if not version:
+        raise AssertionError("Missing Stable guide version")
+    return version
+
+
 PAGES_URL = "https://senyo888.github.io/humidity-intelligence/"
 INSPECTOR_URL = f"{PAGES_URL}inspector/"
 INSPECTOR_SOURCE = SITE / "inspector"
@@ -123,7 +137,7 @@ class PagesSiteTests(unittest.TestCase):
             self.assertEqual(parser.meta[f"{channel}:title"], parser.title)
             self.assertEqual(parser.meta[f"{channel}:description"], parser.meta["description"])
 
-    def test_release_copy_preserves_established_product_hero(self) -> None:
+    def test_homepage_introduces_the_integration_and_score_before_releases(self) -> None:
         html, _parser = parse_index()
         hero = html.split('<section class="hero"', 1)[1].split("</section>", 1)[0]
         stability = html.split('id="stability"', 1)[1].split("</section>", 1)[0]
@@ -141,9 +155,13 @@ class PagesSiteTests(unittest.TestCase):
         self.assertLess(html.index('id="ventilation"'), archive_art)
         self.assertLess(html.index('<section class="hero"'), release_art)
         self.assertLess(release_art, html.index('id="ventilation"'))
-        self.assertLess(html.index('id="ventilation"'), html.index('id="about"'))
-        self.assertLess(html.index('id="about"'), html.index('id="harmonization"'))
-        self.assertLess(html.index('id="harmonization"'), html.index('id="stability"'))
+        sections = re.findall(r"<section\b[^>]*>", html)
+        self.assertIn('class="hero"', sections[0])
+        self.assertIn('id="about"', sections[1])
+        self.assertIn('id="stability"', sections[2])
+        self.assertLess(html.index('id="inside"'), release_art)
+        self.assertLess(html.index('id="stability"'), html.index('id="harmonization"'))
+        self.assertLess(html.index('id="hi-mcp"'), html.index('class="release-status"'))
 
     def test_pages_site_has_search_discovery_structured_data(self) -> None:
         _html, parser = parse_index()
@@ -209,10 +227,8 @@ class PagesSiteTests(unittest.TestCase):
         self.assertIn("assets/release_banner/v2.3_hi-mcp.png", parser.images)
         self.assertEqual(parser.images.count("assets/release_banner/v2.3_hi-mcp.png"), 1)
         self.assertIn("Home Assistant 2026.11 Harmonization", html)
-        self.assertIn("v2.3.0 · Current Stable", html)
-        self.assertIn("V2.3.0 · Stable", normalized_html)
-        self.assertIn("Published 20 December 2026", normalized_html)
-        self.assertIn("Stable version</span><span class=\"badge-value\">v2.3.0", html)
+        self.assertIn(f"{stable_guide()} ·", normalized_html)
+        self.assertIn('class="release-badge badge-release" href="https://github.com/senyo888/humidity-intelligence/releases/latest"', html)
         self.assertIn("redirect/marketplace_repository/", html)
         self.assertIn("releases/tag/v2.1.2", html)
         self.assertIn("releases/tag/v2.1.1", html)
@@ -235,17 +251,16 @@ class PagesSiteTests(unittest.TestCase):
         self.assertIn(f"]({discussion})", readme.split("## Contents", 1)[0])
         notes = readme.split("## Release Notes", 1)[1]
         current, previous = notes.split("<summary>Previous Releases</summary>", 1)
-        self.assertIn("### v2.3.0 ", current)
+        self.assertIn(f"### {stable_guide()} ", current)
+        self.assertNotIn("### v2.3.0 ", current)
+        self.assertIn("### v2.3.0 ", previous)
         self.assertNotIn("### v2.2.0 ", current)
         self.assertIn("### v2.2.0 ", previous)
 
     def test_stable_card_upgrade_covers_the_last_superseded_revision(self) -> None:
         # The public upgrade path applies to saved cards, including final RC exports.
         # Check each front door separately so historical release text cannot satisfy it.
-        changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
-        published = re.search(r"^## (v\d+\.\d+\.\d+) — (?:Published )?Stable \(\d{4}-\d{2}-\d{2}\)", changelog, re.M)
-        self.assertIsNotNone(published, "Expected a dated Stable release in the changelog")
-        version = published[1]
+        version = stable_guide()
         guide = (ROOT / "docs" / "releases" / f"{version}.md").read_text(encoding="utf-8")
         self.assertIn("\n## Rollback\n", guide)
         updating = guide.split("## Upgrade and verification", 1)[1].split("\n## ", 1)[0].lower()
@@ -258,6 +273,22 @@ class PagesSiteTests(unittest.TestCase):
         site_upgrade = html.split("Updating your home</p>", 1)[1].split("</div>", 1)[0]
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
         readme_upgrade = readme.split("## TL;DR", 1)[1].split("---", 1)[0]
+        highlights, installation = readme.split("## Current Release Highlights", 1)[1].split("## Installation", 1)
+        self.assertIn(f"docs/releases/{version}.md", highlights)
+        installation = installation.split("### ", 1)[0].lower()
+        self.assertIn(f"revision {current[1]}", installation)
+        self.assertIn(f"revision {cutoff[1]} or earlier", installation)
+        component = ROOT / "custom_components/humidity_intelligence"
+        manifest = json.loads((component / "manifest.json").read_text(encoding="utf-8"))
+        if version == f"v{manifest['version']}":
+            parse_metadata = runpy.run_path(str(ROOT / "scripts/check_ui_revision_governance.py"))["parse_metadata"]
+            metadata = parse_metadata((component / "ui/revision.py").read_text(encoding="utf-8"))
+            for layout in ("v2_mobile", "v2_tablet"):
+                with self.subTest(layout=layout):
+                    self.assertEqual(int(current[1]), metadata["UI_LAYOUT_REVISIONS"][layout])
+                    older = sorted(metadata["UI_LAYOUT_SUPERSEDES"][layout])
+                    self.assertEqual(len(older), int(cutoff[1]))
+                    self.assertEqual(older, list(range(1, len(older) + 1)))
         for name, content in (("homepage", site_upgrade), ("README", readme_upgrade)):
             with self.subTest(surface=name):
                 text = " ".join(re.sub(r"<[^>]+>|\*\*", "", content).lower().split())
@@ -528,6 +559,10 @@ class PagesSiteTests(unittest.TestCase):
             "github releases records the latest published stable", "publication record"
         ).replace("humidity intelligence latest published release", "publication link").replace(
             '<span class="badge-value">latest</span>', '<span class="badge-value">release</span>'
+        )
+        lower_site_text = lower_site_text.replace(
+            'href="https://github.com/senyo888/humidity-intelligence/releases/latest"',
+            'href="published-release"',
         )
         for claim in risky_claims:
             with self.subTest(claim=claim):

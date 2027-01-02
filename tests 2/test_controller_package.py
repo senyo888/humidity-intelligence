@@ -58,6 +58,9 @@ class ControllerPackageTests(unittest.TestCase):
         self.assertEqual(BUILDER.V23_CONTRACT_ID, BUILDER._contract_for_version("2.3.0-beta.9"))
         self.assertEqual(BUILDER.V23_CONTRACT_ID, BUILDER._contract_for_version("2.3.0-rc.2"))
         self.assertEqual(BUILDER.V23_CONTRACT_ID, BUILDER._contract_for_version("2.3.0"))
+        self.assertEqual(BUILDER.V23_CONTRACT_ID, BUILDER._contract_for_version("2.3.1-beta.1"))
+        self.assertEqual(BUILDER.V23_CONTRACT_ID, BUILDER._contract_for_version("2.3.1-rc.1"))
+        self.assertEqual(BUILDER.V23_CONTRACT_ID, BUILDER._contract_for_version("2.3.1"))
         self.assertEqual(BUILDER.V23_CONTRACT_ID, BUILDER._contract_for_version("2.3.0-rc.1"))
         self.assertEqual(BUILDER.V23_CONTRACT_ID, BUILDER._contract_for_version("2.3.0-beta.23"))
         self.assertEqual(BUILDER.V23_CONTRACT_ID, BUILDER._contract_for_version("2.3.0-beta.22"))
@@ -74,7 +77,10 @@ class ControllerPackageTests(unittest.TestCase):
         self.assertEqual(BUILDER.V23_CONTRACT_ID, BUILDER._contract_for_version("2.3.0-beta.11"))
         self.assertEqual(BUILDER.V23_CONTRACT_ID, BUILDER._contract_for_version("2.3.0-beta.10"))
         for version in (
-            "2.3.0-beta.01", "2.3.0-beta.02", "2.3.0-beta.03", "2.3.0-beta.04", "2.3.0-beta.05", "2.3.0-beta.06", "2.3.0-beta.07", "2.3.0-beta.08", "2.3.0-beta.09", "2.3.0-beta.010", "2.3.0-beta.24", "2.3.0-beta.023", "2.3.0-beta.022", "2.3.0-beta.021", "2.3.0-beta.020", "2.3.0-beta.019", "2.3.0-beta.018", "2.3.0-beta.017", "2.3.0-beta.016", "2.3.0-beta.015", "2.3.0-beta.014", "2.3.0-beta.013", "2.3.0-beta.012", "2.3.0-beta.011", "2.3.0-rc.01", "2.3.0-rc.3", "2.3.0-rc.02", "2.3.0-rc.2+build", "2.3.0-rc.1+build", "2.3.1", "2.3.0+build",
+            "2.3.1+build", "2.3.01", "2.3.1-stable", "2.3.2",
+            "2.3.1-beta.01", "2.3.1-beta.2", "2.3.1-beta.1+build",
+            "2.3.1-rc.01", "2.3.1-rc.2", "2.3.1-rc.1+build",
+            "2.3.0-beta.01", "2.3.0-beta.02", "2.3.0-beta.03", "2.3.0-beta.04", "2.3.0-beta.05", "2.3.0-beta.06", "2.3.0-beta.07", "2.3.0-beta.08", "2.3.0-beta.09", "2.3.0-beta.010", "2.3.0-beta.24", "2.3.0-beta.023", "2.3.0-beta.022", "2.3.0-beta.021", "2.3.0-beta.020", "2.3.0-beta.019", "2.3.0-beta.018", "2.3.0-beta.017", "2.3.0-beta.016", "2.3.0-beta.015", "2.3.0-beta.014", "2.3.0-beta.013", "2.3.0-beta.012", "2.3.0-beta.011", "2.3.0-rc.01", "2.3.0-rc.3", "2.3.0-rc.02", "2.3.0-rc.2+build", "2.3.0-rc.1+build", "2.3.0+build",
             "2.1.3-beta.01", "2.1.3-beta.1+build", "2.1.3-beta.2", "2.1.3-rc.2", "2.1.3-rc.01", "2.1.4",
             "2.2.0-beta.01", "2.2.0-beta.7", "2.2.0-rc.2", "2.2.0-rc.01", "2.2.1", "3.0.0", "2.1.0-beta.0", "2.1.0-alpha.1", "2.1.0-beta.01",
         ):
@@ -165,9 +171,17 @@ class ControllerPackageTests(unittest.TestCase):
                      "helpers/household_guidance.py"}
         beta3 = guidance_paths | answers | help_files | household
         assist = {"assist.py", "helpers/assist_agents.py"}
-        baseline = [row for row in tree if row[-1].removeprefix(source_prefix) not in beta3 | assist | BUILDER.V23_ROOM_FILES | {BUILDER.V23_CONVERSATION_FILE, BUILDER.V23_ENVIRONMENT_FILE}]
+        stable23 = beta3 | assist | BUILDER.V23_ROOM_FILES | {
+            BUILDER.V23_CONVERSATION_FILE, BUILDER.V23_ENVIRONMENT_FILE,
+        }
+        baseline = [row for row in tree if row[-1].removeprefix(source_prefix) not in
+                    stable23 | {"helpers/evidence_request.py"}]
         read_blob = BUILDER._read_blob
         for version, paths, error in (
+            ("2.3.1", stable23, "Required V2.3 file is missing: helpers/evidence_request.py"),
+            ("2.3.1-beta.1", stable23, "Required V2.3 file is missing: helpers/evidence_request.py"),
+            ("2.3.1-rc.1", stable23, "Required V2.3 file is missing: helpers/evidence_request.py"),
+            ("2.3.0", stable23 | {"helpers/evidence_request.py"}, "Structured requests require"),
             ("2.2.0-beta.1", BUILDER.V22_GUIDANCE_FILES - {"outdoor/model.py"}, "Required guidance file is missing"),
             ("2.2.0-beta.2", BUILDER.V22_GUIDANCE_FILES, "Required guidance file is missing"),
             ("2.2.0-beta.2", BUILDER.V22_BETA2_GUIDANCE_FILES, "Required guidance file is missing: outdoor/reports.py"),
@@ -248,6 +262,16 @@ class ControllerPackageTests(unittest.TestCase):
                   unittest.mock.patch.object(BUILDER, "_read_blob", side_effect=blob)):
                 with self.assertRaisesRegex(BUILDER.PackageBuildError, error):
                     BUILDER.build_package(ROOT, "HEAD", pathlib.Path(temp) / "package")
+
+    def test_controller_requires_the_high_resolution_card_image(self) -> None:
+        image = BUILDER.SOURCE_PREFIX + "/brand/icon@2x.png"
+        tree = [row for row in BUILDER._parse_tree(ROOT, "HEAD") if row[-1] != image]
+        with (tempfile.TemporaryDirectory() as temp,
+              unittest.mock.patch.object(BUILDER, "_parse_tree", return_value=tree)):
+            output = pathlib.Path(temp) / "package"
+            with self.assertRaisesRegex(BUILDER.PackageBuildError, "brand/icon@2x.png"):
+                BUILDER.build_package(ROOT, "HEAD", output)
+            self.assertFalse((output / "artifact-manifest.json").exists())
 
     def test_builder_refuses_an_existing_output_path(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

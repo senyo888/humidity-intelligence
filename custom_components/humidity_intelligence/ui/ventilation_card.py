@@ -20,7 +20,7 @@ def render_header(feed_id: str, binding: str, context_id: str | None = None, *, 
     header = (_UI / "ventilation_header.js").read_text(encoding="utf-8")
     history = (_UI / "ventilation_history.js").read_text(encoding="utf-8")
     markup = (_UI / "ventilation_dialog.html").read_text(encoding="utf-8")
-    image = base64.b64encode((_UI.parent / "brand" / "logo.png").read_bytes()).decode("ascii")
+    image = base64.b64encode((_UI.parent / "brand" / "icon@2x.png").read_bytes()).decode("ascii")
     view = ((_UI / "ventilation_mini.js").read_text(encoding="utf-8") if mini
             else "return customElements.get(tag).view(hass, verified ? feed : null, entity, context);")
     return (header.replace("__HI_IDLE__", idle).replace("__HI_CONTEXT__", json.dumps(context_id)).replace("__HI_HISTORY__", history).replace("__HI_VIEW__", view)

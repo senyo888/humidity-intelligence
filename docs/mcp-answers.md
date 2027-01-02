@@ -1,6 +1,6 @@
 # Read-only HI answers
 
-HI v2.3.0 provides five direct live answers and a
+HI provides five direct live answers and a
 dashboard guide with current badge and control answers on Home Assistant Core 2026.12.2 or newer. To use these six
 answers on a shared device without a personal account, see the separate
 [local household interface](household-answers.md). Its permissions and output
@@ -15,6 +15,66 @@ can offer all six tools to selected conversation agents.
 It has its own opt-in, identity checks and argument contract.
 
 **[Join the HI MCP discussion](https://github.com/senyo888/humidity-intelligence/discussions/181)** · Share a question and the answer you hoped for. Please leave out personal details.
+
+## Asking for specific facts
+
+In **HI v2.3.1**, authenticated MCP clients can choose a live
+`topic` on the [corresponding tool](assist-answers.md#requesting-evidence).
+The client interprets the question, keeps its scope and makes one fresh
+call for each fact requested. An indoor humidity reading can remain useful
+when window advice is unavailable.
+
+| Request | Tool | Arguments |
+| --- | --- | --- |
+| An HI check-in | `hi_explain_control` | `{"topic":"overview"}` |
+| Recorded HI alerts | `hi_explain_control` | `{"topic":"alerts"}` |
+| House humidity | `hi_explain_dashboard` | `{"topic":"humidity"}` |
+| Whether airing could help in the study | `hi_explain_ventilation_guidance` | `{"topic":"windows","room":"Study"}` |
+| A reason for that advice | `hi_explain_ventilation_guidance` | `{"topic":"windows","room":"Study","purpose":"reason"}` |
+| Whether warming or cooling could improve relative humidity | `hi_explain_ventilation_guidance` | `{"topic":"temperature_effect"}` |
+| A published score comparison | `hi_explain_stability` | `{"topic":"stability","purpose":"comparison"}` |
+
+An overview checks the last decision and can include independently
+permitted house conditions during routine monitoring or a simple automatic
+hold. It cannot establish whole-system health. The displayed Stability
+Score remains exclusive to signed-in Assist among these clients.
+The `alerts` topic uses the completed decision. An unknown moisture alert
+assessment differs from a check that recorded none. Neither confirms alarm
+clearance or whether a notification arrived.
+
+Use `purpose` set to `current` (default), `detail`, `reason` or
+`comparison`. Comparison is available for windows, temperature effects, drift and score
+movement. Include the full shared `room` name on each scoped request
+for `windows`, `temperature_effect`, `mould`, `condensation` or `room_risks`. Room humidity
+uses the window comparison against target. The house percentage is a
+separate read. No `previous` or `scope` argument is available over MCP.
+Resolve follow-ups in the client and ask which subject the resident means
+if uncertain. Never repeat a denied request elsewhere or widen a room to
+the house. The server cannot see the original chat to verify client intent.
+
+For a shared combined area, pass its complete name, for example
+`{"topic":"temperature_effect","room":"Studio/Office"}`. A unique component
+can also resolve to the approved area. Keep the complete returned label on
+follow-ups and preserve any limits on coverage. If the server asks for
+clarification, request the full name from the resident.
+
+Temperature effects are estimates from qualified indoor readings within
+the comfort range. They can be available when an outdoor comparison is
+missing. Keep the limits on coverage, the unchanged-moisture assumption
+and any possible overshoot. Never turn an estimate into a thermostat
+setting or a recommendation to open windows.
+
+Topic requests return `subject`, `status`, `reason`, `answer`,
+`delivery` and any available `evidence`. Keep `preserve` answers verbatim.
+For `explain`, use only current evidence and include `required` exactly
+once when present. Lead with warnings and preserve each independent
+limitation. Never present current evidence as a historical interval.
+Check for tool errors before using a result.
+
+For card help, counts and focused alerts or zones, use the original
+dashboard question and optional display hints. Keep this form separate
+from topic requests. The definition-only conversation guide accepts only
+the original dashboard form.
 
 ## Fan reports and current questions
 
@@ -31,8 +91,8 @@ with no mapped output as unassessed.
 
 ## Keeping a follow-up in context
 
-When someone says “Please explain your reason”, the client should repeat the
-relevant read with the same question and room in the same conversation. For
+When someone says “Please explain your reason”, repeat the same topic and room.
+For the original dashboard form, repeat the full question and room in the same conversation. For
 instance, after a question about airing the study, send “Would airing the
 study help?” again with the logo selected. Use the new result, including any
 warning or gap. If the previous subject is unclear, ask what they mean.
@@ -121,15 +181,21 @@ its own source permissions. A definition-only conversation cannot supply a
 live answer. Ask “What does the logo mean?” for general help.
 
 
-The additional `hi_explain_dashboard` tool explains revisions 68 through 74 of V2 Mobile
+The additional `hi_explain_dashboard` tool explains revisions 68 through 77 of V2 Mobile
 and Tablet, plus the standalone Ventilation Guidance card. It accepts English
 questions and can also explain a selected item without question text.
-Supply the saved card revision when known. In revisions 70 through 74 an amber Warning
+Supply the saved card revision when known. In revisions 70 through 77 an amber Warning
 can sit beside the selected response. On 68 and 69 an active warning could
 turn the primary status red. Check the reason for the decision in either case.
-On revisions 73 and 74, AQ level chips only appear while AQ is selected and no CO
+On revisions 73 through 77, AQ level chips only appear while AQ is selected and no CO
 emergency takes priority. Native Outputs shows a published CO emergency
 even when the CO switch is unavailable.
+
+Since revision 75, Native Outputs labels restored and assumed states
+as `UNKNOWN (RESTORED)` and `UNKNOWN (ASSUMED)` respectively. From revision 77,
+`AUTO` appears only when the fan reports On with the Auto preset, even if
+it also reports a percentage. A fan reporting Off shows `OFF`.
+
 A room in a quoted Warning label supplies no live evidence. “Why is the
 warning next to AQ there now?” uses the existing access checks for Current Air
 Control. A definition alone cannot verify the room or a current alert.
@@ -154,6 +220,18 @@ can be included. Unnamed rooms still count. Ask the guide with
 comparison of one approved room. Ask for clarification when a group is
 ambiguous. Never infer identity from counts across calls. A conflicting
 red logo withholds routine advice and its evidence.
+
+When the house comparison is incomplete, a named request can still return
+that room’s qualified comparison with its precautions and a coverage notice.
+An unavailable comparison can carry an optional `reading_gap` in the
+published result or in a topic response’s `evidence`. It gives a `cause`,
+`timing_basis` and `side` of `indoor`, `outdoor` or `comparison`. A known
+`channel` can be `temperature`, `humidity` or `both`. A joint comparison
+has no single channel to blame. The optional `issue` distinguishes missing
+timing or location evidence from misalignment, delayed bridge reports,
+future timestamps or different exposures. Keep the returned wording and
+scope. HI alone checks [measurement timing](ventilation-guidance.md#automatic-timing-for-each-room).
+Never infer a cause from an old answer, the value alone or a display label.
 
 ### Connect an assistant or a dashboard
 
@@ -244,15 +322,24 @@ can still offer live answers after both switches and local sharing are off.
 Before a downgrade, remove **HI signed-in answers** from each agent, then clear
 its grant in HI and save. Keep unrelated APIs selected.
 
-For a package rollback, disable the relevant options first, restore the matched package,
-options and saved cards, then check control and observer status, score
-collection, dialog dismissal and scrolling. A restart begins a fresh
-in-memory collection.
+For a package rollback, disable the relevant options first. Check the grants,
+sharing settings and room names in the backup. Restoring sharing can expose
+HI again on a server that offers all APIs. Restore the matched package,
+options and saved cards, then restart Home Assistant. Check control and
+observer status, score collection, dialog dismissal and scrolling. A restart
+begins a fresh in-memory collection.
+
+Restore only the intended grants and explicit API selections. Refresh
+discovery and check that unrelated tools work. Approve each intended
+household connection again on versions that support sharing. Restoring
+settings alone cannot renew that approval.
 
 ## What the five live questions return
 
-All five calls take an empty object. They have no entity selector, question
-text, service, history range, command or configuration arguments.
+All five direct tools retain their original response fields when called with
+`{}`. For a conversational projection, use the [topic form](#asking-for-specific-facts).
+Neither form accepts an entity selector, question text, service, history
+range, command or configuration argument.
 
 | Tool | Required HI sensors | Answer and limits |
 | --- | --- | --- |
@@ -261,6 +348,12 @@ text, service, history range, command or configuration arguments.
 | `hi_get_humidification` | Air Control Reason, Diagnostics and each contributing output | Demand by lane and observations by distinct output. Command attempts require matching evaluation evidence. An observation does not establish a later physical response. |
 | `hi_get_output_monitoring` | Output Status | Published coverage, reporting and affected counts, condition categories, pending checks and setup gaps. Coverage cannot establish physical freshness or component failure. |
 | `hi_explain_ventilation_guidance` | Ventilation Guidance | Whole-house position, pauses, priority or gaps and applicable room differences. Check the individual rooms before acting. A conditional result requires checking outdoor air quality and rain exposure. |
+
+On an incomplete window comparison with `why` set to `alignment`, the
+original direct read can include `alignment_issue`. The values `timing`,
+`bridge`, `future` and `exposure` identify the first recorded timing,
+bridge receipt, future timestamp or location problem. An absent code leaves
+the exact issue unknown. Never infer it from free-form sensor text.
 
 On incomplete window guidance, `outdoor_coverage_unconfirmed: true` records
 that the outdoor readings have not been confirmed for the whole house. Keep
@@ -304,7 +397,14 @@ sources, revoked access and unload separately from any dashboard tests.
 
 Ask “How are the four top badges?”, “Is the study at risk of mould?” or “Is Zone 1 active?” using the existing dashboard question. Meaning and navigation help still work without telemetry. Current answers require a valid publication. A risk is an estimate, a skipped zone check leaves demand unknown, and a visual alert request cannot confirm delivery of a notification.
 
-**Check sharing before upgrading.** Existing grants can now disclose house humidity in percent, the difference from the seven-day average in percentage points and assessed risks. An approved room name can also identify the room in a risk answer. This applies to shared listeners and, where configured, the agent’s model provider. Review each channel and room selection separately. See [grant review and upgrade guidance](releases/v2.3.0.md#upgrade-and-verification).
+**Check sharing before upgrading.** Since [v2.3.0](releases/v2.3.0.md#upgrade-and-verification),
+existing grants can disclose house humidity in percent, the difference from
+the seven-day average in percentage points and assessed risks. An approved
+room name can identify the room in a risk answer. Shared listeners and,
+where configured, the agent’s model provider can receive this information.
+A missing name can be shared again when the same room and name return.
+Review each channel and room selection separately before following the
+[v2.3.1 upgrade steps](releases/v2.3.1.md#upgrade-and-verification).
 
 ## Asking for current conditions
 

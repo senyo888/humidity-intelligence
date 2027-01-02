@@ -357,6 +357,9 @@ def _install_homeassistant_stubs(*, include_unit_ratio: bool = True) -> None:
     sys.modules["homeassistant.exceptions"] = exceptions
     sys.modules["homeassistant.helpers"] = helpers
     sys.modules["homeassistant.helpers.config_validation"] = config_validation
+    storage = types.ModuleType("homeassistant.helpers.storage")
+    storage.Store = object
+    sys.modules["homeassistant.helpers.storage"] = storage
     sys.modules["homeassistant.helpers.event"] = event
     sys.modules["homeassistant.helpers.issue_registry"] = issue_registry
     sys.modules["homeassistant.helpers.device_registry"] = device_registry
@@ -437,7 +440,7 @@ def _load_sensor_platform_module():
     sys.modules[f"{PKG}.helpers.drift_repairs"] = drift_repairs_mod
 
     core_mod = types.ModuleType(f"{PKG}.sensors.core")
-    core_mod.build_entities = lambda *_args, **_kwargs: ([], [], [])
+    core_mod.entry_entities = lambda *_args, **_kwargs: ([], [], [])
     sys.modules[f"{PKG}.sensors.core"] = core_mod
 
     slope_mod = types.ModuleType(f"{PKG}.sensors.slope")
@@ -500,6 +503,7 @@ def _load_integration_init_module():
     sys.modules[f"{PKG}.ui"].register = register_mod
 
     automations_mod = sys.modules[f"{PKG}.automations"]
+    automations_mod.async_remove_protection = async_noop
     automations_mod.async_setup_entry = async_noop
     automations_mod.async_unload_entry = async_noop
 
@@ -565,6 +569,8 @@ class _FakeState:
     def __init__(self, state, attrs=None):
         self.state = str(state)
         self.attributes = attrs or {}
+        if self.attributes.get("unit_of_measurement") in ("ppm", "ppb"):
+            self.last_changed = datetime.now(timezone.utc)
 
 
 class _FakeStates:
@@ -748,17 +754,14 @@ class _NoStringResource(dict):
 
 
 class _FakeLovelaceResources:
-    def __init__(self, items, *, loaded=False, load_error=None):
+    def __init__(self, items, *, loaded):
         self._items = list(items)
         self.loaded = loaded
-        self.load_error = load_error
         self.load_calls = 0
         self.items_calls = 0
 
     async def async_load(self):
         self.load_calls += 1
-        if self.load_error is not None:
-            raise self.load_error
 
     def async_items(self):
         self.items_calls += 1
@@ -3921,7 +3924,14 @@ def test_readme_keeps_current_stable_visible_with_older_releases_collapsed():
     release_notes = readme_source.split("## Release Notes", 1)[1]
     visible_notes, previous_releases = release_notes.split("<details>", 1)
 
-    assert "### v2.2.0 — Ventilation Guidance (Current Stable)" in visible_notes
+    version = json.loads((INTEGRATION_ROOT / "manifest.json").read_text())["version"]
+    assert f"### v{version} " in visible_notes
+    assert "### v2.3.0 " not in visible_notes
+    assert "### v2.3.0 — HI MCP" in previous_releases
+    assert "v2.3.0-rc.2" not in visible_notes
+    assert "docs/releases/v2.3.0-rc.2.md" in previous_releases
+    assert "### v2.2.0 " not in visible_notes
+    assert "### v2.2.0 — Ventilation Guidance (Previous Stable)" in previous_releases
     assert "### v2.2.0-rc.1" not in visible_notes
     assert "### v2.2.0-rc.1 (Earlier unpublished candidate)" in previous_releases
     assert "### v2.2.0-beta.6" not in visible_notes
@@ -3977,7 +3987,6 @@ def test_readme_keeps_current_stable_visible_with_older_releases_collapsed():
         b"\x89PNG\r\n\x1a\n"
     )
     assert "<summary>Previous Releases</summary>" in previous_releases
-    assert "Current Stable is expanded" in visible_notes
     assert (
         "https://my.home-assistant.io/redirect/hacs_repository/"
         "?owner=senyo888&repository=humidity-intelligence&category=integration"
@@ -3991,9 +4000,12 @@ def test_v21_publication_preserves_stable_and_candidate_history():
     notes = readme.split("## Release Notes", 1)[1].split("<details>", 1)[0]
     changelog = (ROOT / "CHANGELOG.md").read_text()
     governance = (ROOT / "docs/release-governance.md").read_text()
-    assert "Published 6 December 2026" in notes
+    previous = readme.split("<summary>Previous Releases</summary>", 1)[1]
+    assert "Published 20 December 2026" in previous
+    assert "releases/tag/v2.3.0" in previous
+    assert "Published 6 December 2026" in previous
     assert "Published 24 November 2026" in readme
-    assert "releases/tag/v2.2.0" in notes
+    assert "releases/tag/v2.2.0" in previous
     assert "published 8 November 2026" in readme
     assert "releases/tag/v2.1.2" in readme
     assert "published 24 October 2026" in readme
@@ -4001,7 +4013,6 @@ def test_v21_publication_preserves_stable_and_candidate_history():
     assert "published 12 October 2026" in readme
     assert "releases/tag/v2.1.0" in readme
     assert "publication pending" not in notes
-    assert "### v2.2.0 — Ventilation Guidance (Current Stable)" in notes
     assert "### v2.1.1" not in notes
     assert "### v2.1.0" not in notes
     assert "## v2.1.2 — Stable (2026-11-08)" in changelog
@@ -4009,7 +4020,6 @@ def test_v21_publication_preserves_stable_and_candidate_history():
     assert "6da820967173d3d29910c909a3a2a688965aa3ac" in changelog
     assert "## v2.1.0-rc.1 — Earlier unpublished release candidate" in changelog
     assert "v2.1.0-beta.1" in changelog
-    previous = readme.split("<summary>Previous Releases</summary>", 1)[1]
     assert "### v2.1.0-beta.10 (" in previous
     beta1 = previous.split("### v2.1.0-beta.1 (", 1)[1].split("### ", 1)[0]
     assert "303" in beta1 and "432" in beta1
@@ -4024,11 +4034,12 @@ def test_v21_publication_preserves_stable_and_candidate_history():
     assert "No configuration/entity migration" in governance
     assert "## v2.0.12 Release Checklist" in governance
     assert "export" in notes.lower()
-    highlights = readme.split("## Current Release Highlights", 1)[1].split("## Installation", 1)[0]
-    assert "`refresh_ui`" in highlights and "`view_cards`" in highlights and "`dump_cards`" in highlights
-    assert "revision 66" in highlights and "superseding 1–65" in highlights
+    installation = readme.split("## Installation", 1)[1].split("### ", 1)[0]
+    assert "`humidity_intelligence.refresh_ui`" in installation
+    assert "`view_cards`" in installation and "`dump_cards`" in installation
+    assert "revision 66" in previous and "revision 65 or earlier" in previous
     assert "**revision 27**" in previous and "**revision 26 or earlier**" in previous
-    assert "Final RC1 cards remain compatible" in notes
+    assert "final RC1 cards remained compatible" in previous
     assert "**revision 16**" in previous
     stable_history = previous.split("### v2.1.1 (Previous Stable)", 1)[1].split("### ", 1)[0]
     assert "Revision **13**" in stable_history and "compatible with beta.4/RC.1" in stable_history
@@ -4428,13 +4439,13 @@ def test_frontend_dependency_status_detects_lovelace_async_items_urls():
             _NoStringResource({"url": "/hacsfiles/lovelace-card-mod/card-mod.js"}),
             _NoStringResource({"url": "/hacsfiles/lovelace-card-mod/mod-card.js"}),
         ],
-        loaded=False,
+        loaded=True,
     )
     hass.data["lovelace"] = SimpleNamespace(resources=resources)
 
     status = asyncio.run(services_mod._async_frontend_dependency_status(hass))
 
-    assert resources.load_calls == 1
+    assert resources.load_calls == 0
     assert resources.loaded is True
     assert resources.items_calls == 1
     assert status == {
@@ -4568,14 +4579,24 @@ def test_frontend_dependency_status_missing_lovelace_is_not_inspectable():
     for dependency in ("apexcharts-card", "button-card", "card-mod", "mod-card"):
         assert dependency not in status
 
-    resources = _FakeLovelaceResources([], loaded=False, load_error=RuntimeError("storage offline"))
-    hass.data["lovelace"] = SimpleNamespace(resources=resources)
-    failed_load_status = asyncio.run(services_mod._async_frontend_dependency_status(hass))
 
-    assert failed_load_status["status"] == "not_inspectable"
-    assert "could not be loaded" in failed_load_status["reason"]
-    for dependency in ("apexcharts-card", "button-card", "card-mod", "mod-card"):
-        assert dependency not in failed_load_status
+def test_frontend_dependency_inspection_requires_explicit_readiness():
+    frontend = _load_frontend_dependencies_module()
+    hass = SimpleNamespace(data={})
+    for marker in (False, None, 1, "true"):
+        resources = _FakeLovelaceResources([{"url": "/local/card-mod.js"}], loaded=marker)
+        hass.data["lovelace"] = SimpleNamespace(resources=resources)
+        result = asyncio.run(frontend.async_frontend_dependency_status(hass))
+        assert result["status"] == "not_inspectable"
+        assert "card-mod" not in result
+        assert resources.loaded is marker
+        assert resources.load_calls == resources.items_calls == 0
+
+    del resources.loaded
+    result = asyncio.run(frontend.async_frontend_dependency_status(hass))
+    assert result["status"] == "not_inspectable"
+    assert not hasattr(resources, "loaded")
+    assert resources.load_calls == resources.items_calls == 0
 
 
 def test_diagnostics_summary_can_surface_shared_frontend_dependency_status_without_live_bloat():
@@ -5891,7 +5912,7 @@ def test_v205_release_check_service_is_documented_and_registered():
     assert "wiki/Services-Reference" in readme_source
     assert "wiki/Release-Validation-for-Users" in readme_source
     assert "humidity_intelligence_v205_release_check.json" in services_yaml
-    assert manifest["version"] == "2.3.0"
+    assert manifest["version"] == "2.3.1"
 
 
 def test_owned_ui_path_discovery_and_legacy_cleanup_guidance_is_explicit():
@@ -7180,6 +7201,9 @@ def test_release_check_rejects_unsupported_or_malformed_v21_versions():
     assert services._release_check_manifest_status("2.3.0-beta.5")[0] == "pass"
     assert services._release_check_manifest_status("2.3.0-rc.2")[0] == "pass"
     assert services._release_check_manifest_status("2.3.0")[0] == "pass"
+    assert services._release_check_manifest_status("2.3.1-beta.1")[0] == "pass"
+    assert services._release_check_manifest_status("2.3.1-rc.1")[0] == "pass"
+    assert services._release_check_manifest_status("2.3.1")[0] == "pass"
     assert services._release_check_manifest_status("2.3.0-rc.1")[0] == "pass"
     assert services._release_check_manifest_status("2.3.0-beta.23")[0] == "pass"
     assert services._release_check_manifest_status("2.3.0-beta.22")[0] == "pass"
@@ -7204,7 +7228,10 @@ def test_release_check_rejects_unsupported_or_malformed_v21_versions():
     assert services._release_check_manifest_status("2.3.0-beta.2")[0] == "pass"
     for version in ("2.1.3-beta.2", "2.1.3-rc.2", "2.1.3-rc.01", "2.1.4",
                     "2.2.0-beta.7", "2.2.0-rc.2", "2.2.0-rc.01", "2.2.1", "2.1.2-beta.0",
-                    "2.3.1", "2.3.0+build", "2.3.0-rc.01", "2.3.0-rc.3", "2.3.0-rc.02", "2.3.0-rc.2+build", "2.3.0-rc.1+build", "2.3.0-beta.24", "2.3.0-beta.023", "2.3.0-beta.022", "2.3.0-beta.021", "2.3.0-beta.020", "2.3.0-beta.019", "2.3.0-beta.018", "2.3.0-beta.017", "2.3.0-beta.016", "2.3.0-beta.015", "2.3.0-beta.014", "2.3.0-beta.013", "2.3.0-beta.012", "2.3.0-beta.011", "2.3.0-beta.010", "2.3.0-beta.09", "2.3.0-beta.08", "2.3.0-beta.07", "2.3.0-beta.06", "2.3.0-beta.05", "2.3.0-beta.04", "2.3.0-beta.03", "2.3.0-beta.01", "2.3.0-beta.02",
+                    "2.3.1-beta.01", "2.3.1-beta.2", "2.3.1-beta.1+build",
+                    "2.3.1-rc.01", "2.3.1-rc.2", "2.3.1-rc.1+build",
+                    "2.3.1+build", "2.3.01", "2.3.1-stable", "2.3.2",
+                    "2.3.0+build", "2.3.0-rc.01", "2.3.0-rc.3", "2.3.0-rc.02", "2.3.0-rc.2+build", "2.3.0-rc.1+build", "2.3.0-beta.24", "2.3.0-beta.023", "2.3.0-beta.022", "2.3.0-beta.021", "2.3.0-beta.020", "2.3.0-beta.019", "2.3.0-beta.018", "2.3.0-beta.017", "2.3.0-beta.016", "2.3.0-beta.015", "2.3.0-beta.014", "2.3.0-beta.013", "2.3.0-beta.012", "2.3.0-beta.011", "2.3.0-beta.010", "2.3.0-beta.09", "2.3.0-beta.08", "2.3.0-beta.07", "2.3.0-beta.06", "2.3.0-beta.05", "2.3.0-beta.04", "2.3.0-beta.03", "2.3.0-beta.01", "2.3.0-beta.02",
                     "2.1.0-beta.01", "2.1.0-alpha.1", "2.1.0-beta.1extra"):
         status, _ = services._release_check_manifest_status(version)
         assert status == "fail", version

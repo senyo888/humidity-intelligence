@@ -81,6 +81,10 @@ def aq_source_summary(hass: Any, config: dict[str, Any]) -> dict[str, Any]:
             counts["missing"] += 1
             continue
         _value, reason = parse_aq_value(kind, state.state, state.attributes.get("unit_of_measurement"))
+        # A saved or optimistic value can trigger protection, but cannot
+        # establish that every configured CO source is reporting.
+        if kind == "co" and not reason and (state.attributes.get("restored") or state.attributes.get("assumed_state")):
+            reason = "missing"
         counts[reason or "available"] += 1
     return {"complete": bool(result) and all(row["configured"] == row["available"] for row in result.values()),
             "by_type": result}

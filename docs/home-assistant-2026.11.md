@@ -1,7 +1,7 @@
 # Home Assistant 2026.11 compatibility
 
-This guide records the historical v2.1.2 compatibility baseline. For the
-unreleased source, use Core **2026.12.2** or newer and the current validation
+This guide records the historical v2.1.2 compatibility baseline. For
+HI v2.3.1, use Core **2026.12.2** or newer and the current validation
 workflow. See [optional MCP answers](mcp-answers.md).
 
 The v2.1.2 compatibility update preserved beta.1 Marketplace support, canonical
@@ -34,7 +34,7 @@ code loaded by Home Assistant. Provider choice does not establish frontend-card
 availability. Setup inspects optional card resources independently; both the new
 `/local/community/` and retained `/hacsfiles/` routes are recognized.
 
-Both V2 layouts now use **revision 16**, superseding revisions 1–15. Stamp schema
+In v2.1.2, both V2 layouts advanced to **revision 16**, superseding revisions 1–15. Stamp schema
 and generator contract remain 1. The final v2.1.2 source corrects optional entity
 references in generated JavaScript: unconfigured sources remain absent even when
 unrelated legacy entities have matching names. Configured missing/unavailable
@@ -77,20 +77,54 @@ to ppm or ppb in its integration or template; do not guess or relabel a differen
 measurement. The warning clears when the units are supported. Missing or invalid
 readings still remain unavailable, and the warning never changes control outputs.
 
+<a id="co-clearance-in-the-v231-beta1-candidate"></a>
+
+### CO clearance in v2.3.1
+
 Any valid configured CO source at or above the existing start threshold can still
 activate the highest-priority emergency, including when another source is invalid.
-An active emergency clears only when **every configured CO source** has valid,
-normalized readings strictly below the existing clear threshold for a fresh,
-continuous two-minute hold. Missing/invalid evidence or a reading at the clear
-threshold resets the hold and cancels its waiting deadline. A recovered reading
-starts a new hold; it does not inherit time from before the interruption.
+A high value can trigger protection even if it is old, assumed or restored.
+HI distinguishes these cases from a confirmed recent high in the explanation.
 
-The hold uses monotonic elapsed time. CO state-change interruptions are recorded
-even while controller evaluations coalesce. The deadline releases its waiting-task
-ownership before requesting evaluation, so resetting the hold cannot cancel that evaluation.
-Stop separately owns and drains an active evaluation before successful unload.
-This corrects clearance behavior; thresholds, hold duration, lane priority, Manual
-exception, output ownership and humidifier independence remain intact.
+An active emergency clears only when **every configured CO source** has a valid
+reading strictly below the clear threshold for two continuous minutes. For each
+source, both the reported number and the concentration converted to ppm
+must change, and the Home Assistant change time must advance. A unit
+change alone cannot qualify. The first valid reading after startup, reload or a
+reading gap sets a baseline. An identical value, a change in formatting and a
+repeated report with updated attributes cannot renew that evidence.
+
+**Each change counts for less than four minutes.** This allows time for different
+sources to change and for the two-minute hold. The limit applies to the change
+seen in Home Assistant. It cannot establish when a device sampled the air.
+A sensor that keeps reporting the same low value, even zero, can therefore
+keep the emergency active indefinitely. A source can count as available in
+Diagnostics while its reading no longer qualifies for clearance.
+
+A missing, invalid, assumed or restored reading, an invalid timestamp, expiry
+or a value at or above the clear threshold resets the hold. If expiry and
+clearance fall together, expiry wins. HI checks for gaps even during a busy
+evaluation and starts a full two minutes once all sources qualify again.
+Thresholds, lane priority, Manual exception, output ownership and humidifier
+independence remain unchanged.
+
+### CO protection after restart
+
+From v2.3.1-rc.1, HI saves an active emergency for the affected configuration
+entry. After a restart or reload, HI resumes that response from its saved
+record. Each source must establish a new baseline and then change. The
+two-minute hold starts over. Time offline never counts towards clearance.
+Turning the dashboard switch on or off does not establish or dismiss an
+emergency. Removing the entry removes its saved record.
+
+HI stores no readings in this record. If a write fails, the running system
+retains protection in memory across an entry reload. HI logs storage errors.
+Check storage before restarting. A missing, damaged or unwritten record
+cannot prove earlier protection after process loss. This also applies on
+the first upgrade from a version without this record. A high reading can
+still trigger protection. Avoid an upgrade during an active response.
+
+### Diagnostics and slope handling in v2.1.2
 
 Native Diagnostics, compact live Diagnostics and the support export include bounded
 `aq_inputs` counts by measurement type: configured, available, unsupported unit,
@@ -144,15 +178,20 @@ tasks to stop, discarding queued follow-ups before entry data is removed.
 
 ## Validation and rollback
 
-Run stub tests separately from native HA tests. The native compatibility suite is:
+See the [validation workflow](../.github/workflows/validate.yml)
+and the [v2.3.1 upgrade and rollback guide](releases/v2.3.1.md).
+
+### Historical v2.1.2 checks and rollback
+
+Run stub tests separately from native HA tests. The historical suite uses this command.
 
 ```sh
 python 'tests 2/test_ha202611_native.py'
 ```
 
-Run it in separate environments pinned to HA 2026.5.1 and 2026.11.0; retain
-2026.10/HACS coverage. It uses disposable local registries and schemas, not a live
-installation. Cover unit equivalence, unsupported units, precise thresholds,
+The v2.1.2 matrix calls for HA 2026.5.1 and 2026.11.0 in separate environments
+alongside 2026.10/HACS coverage. The suite uses disposable local registries
+and schemas. Cover unit equivalence, unsupported units, precise thresholds,
 partial/full CO outages, continuous holds, timer cancellation, provider ambiguity,
 schema serialization, hidden settings and saved slope identities. Validate both
 generated layouts and old/new backend-card combinations. Lab evidence is optional.

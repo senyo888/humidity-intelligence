@@ -1,6 +1,6 @@
 # Ask HI at home
 
-In HI v2.3.0, anyone at an approved shared
+In HI v2.3.0 and later, anyone at an approved shared
 device can ask what HI recorded without signing in. The device needs a
 compatible local adapter. An ordinary phone uses its own verified resident
 session. HI never operates equipment in response to an explanation request.
@@ -39,6 +39,11 @@ evaluated comparison for a shared room when available. A client must
 honour holds and cautions. Missing access to a room cannot be filled
 from another device’s answer.
 
+An approved combined name such as **Studio/Office** describes one area.
+A question about the office can select it if that part uniquely identifies
+the area. Use the complete name to resolve ambiguity. Keep the full name
+and any partial coverage warning in the answer.
+
 ## Asking for a current result
 
 “Should we open the windows?” and “Would opening the windows help?” ask for
@@ -68,7 +73,7 @@ reply can leave the routine control decision for that second question.
 Use the new response in full, even if it changes after a reading, alert or
 permission changes.
 
-Before updating to v2.3.0, review existing shared devices and room
+Before upgrading, review existing shared devices and room
 grants. A visitor at an approved device could hear several shared rooms at
 once. The approved control answer can also reveal that HI selected filtration
 even when no room names are shared. Disable sharing if that is unsuitable.
@@ -207,6 +212,9 @@ for clarification when a reference depends on a previous result.
 An `outdoor_unconfirmed` result means HI lacks confirmation that the outdoor
 readings represent the house. A missing, invalid, misaligned or stale reading
 can be the primary limitation while that confirmation is also missing.
+HI can identify an affected reading and, when shared, the room. An approved
+room with its own qualified comparison can still receive advice with a
+whole-house coverage notice. Keep the notice and every airing precaution.
 Never infer approval from room availability.
 A dashboard follow-up uses the same projection as the matching live question.
 For a new question without display hints, “windows”, “humidification” and
@@ -240,7 +248,14 @@ log questions, credentials or answers or retain cross-session history.
 
 Ask “How are the four top badges?”, “Is the study at risk of mould?” or “Is Zone 1 active?” using the existing dashboard question. Meaning and navigation help still work without telemetry. Current answers require a valid publication. A risk is an estimate, a skipped zone check leaves demand unknown, and a visual alert request cannot confirm delivery of a notification.
 
-**Check sharing before upgrading.** Existing grants can now disclose house humidity in percent, the difference from the seven-day average in percentage points and assessed risks. An approved room name can also identify the room in a risk answer. This applies to shared listeners and, where configured, the agent’s model provider. Review each channel and room selection separately. See [grant review and upgrade guidance](releases/v2.3.0.md#upgrade-and-verification).
+**Check sharing before upgrading.** Since [v2.3.0](releases/v2.3.0.md#upgrade-and-verification),
+existing grants can disclose house humidity in percent, the difference from
+the seven-day average in percentage points and assessed risks. An approved
+room name can identify the room in a risk answer. Shared listeners and,
+where configured, the agent’s model provider can receive this information.
+A missing name can be shared again when the same room and name return.
+Review each channel and room selection separately before following the
+[v2.3.1 upgrade steps](releases/v2.3.1.md#upgrade-and-verification).
 
 ## Asking for current conditions
 
