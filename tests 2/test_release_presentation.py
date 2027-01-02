@@ -380,6 +380,100 @@ def test_raw_html_does_not_compete_with_real_notes(example):
     assert module.check_pr_notes(example + "\n" + notes, notes) == []
 
 
+@pytest.mark.parametrize("opening", [
+    "<div>",
+    "   <DIV class='info'>",
+    "<table><tr><td>",
+    "Intro\n<section>",
+    "Intro\n<source>",
+    "<span title='example'>",
+    "</aside>",
+])
+@pytest.mark.parametrize("nl", ["\n", "\r\n"])
+def test_enclosing_html_releases_real_notes_at_blank_line(opening, nl):
+    notes = "## Maintainer notes\nKeep.\n".replace("\n", nl)
+    example = (opening + "\n<pre>\n\n").replace("\n", nl)
+    previous = example + notes
+    assert module.check_pr_notes(previous, notes) == []
+    assert module.notes_block(previous) == "Keep." + nl
+    assert module.check_pr_notes(notes.replace("Keep.", "Changed."), previous)
+
+
+@pytest.mark.parametrize("example", [
+    "<div>\n<pre>\n</pre></div>",
+    "<section>\n<!--",
+    "<table>\n~~~md",
+    "- <div>\n  <pre>",
+])
+def test_html_contents_cannot_supply_a_notes_heading(example):
+    body = f"{example}\n  ## Maintainer notes\n  Example only.\n"
+    assert module.check_pr_notes(body)
+    real = "## Maintainer notes\nKeep.\n"
+    assert module.check_pr_notes(body + "  \n" + real, real) == []
+
+
+@pytest.mark.parametrize("opening", ["<pre>", "<pre class='code'>", "<script>", "<style>", "<textarea>"])
+def test_standalone_raw_block_still_hides_headings_across_blank_lines(opening):
+    assert module.check_pr_notes(f"{opening}\n<div>\n\n## Maintainer notes\nExample.\n")
+
+
+@pytest.mark.parametrize("opening", ["<span>", "<code title='example'>", "<custom-panel>"])
+def test_complete_inline_tag_does_not_interrupt_a_paragraph(opening):
+    assert module.check_pr_notes(f"Text\n{opening}\n<pre>\n\n## Maintainer notes\nExample.\n")
+
+
+def test_blank_line_releases_real_marketplace_steps(marketplace_guide):
+    start = marketplace_guide.index("Check [Stable]")
+    stop = marketplace_guide.index("<!-- ha-marketplace")
+    steps = marketplace_guide[start:stop]
+    before = marketplace_guide[:start] + "<div>\n<pre>\n"
+    rest = marketplace_guide[stop:]
+    assert module._check_stable_readme(before + steps + rest, "3.0.0") == [
+        "Identify v3.0.0 as the Marketplace install choice when available.",
+        "Link Marketplace readers to the latest published Stable release.",
+    ]
+    assert module._check_stable_readme(before + "\n" + steps + rest, "3.0.0") == []
+
+
+@pytest.mark.parametrize("prefix", ["", "<div>", "<div>\n"])
+def test_disclosure_boundary_survives_a_blank_line(marketplace_guide, prefix):
+    history = prefix + "<details><summary>Archive</summary>\n\n### v3.0.0"
+    guide = marketplace_guide.replace("### v3.0.0", history)
+    assert module._check_stable_readme(guide, "3.0.0") == [
+        "Expand the v3.0.0 summary in Marketplace Release Notes."
+    ]
+
+
+@pytest.mark.parametrize("opening,closing", [
+    ("<?processing", "?>"),
+    ("<!DOCTYPE", ">"),
+    ("<![CDATA[", "]]>"),
+])
+def test_explicit_html_terminators_survive_a_blank_line(opening, closing):
+    example = f"{opening}\n\n## Maintainer notes\nExample.\n{closing}\n"
+    notes = "## Maintainer notes\nKeep.\n"
+    assert module.check_pr_notes(example)
+    assert module.check_pr_notes(example + notes, notes) == []
+
+
+@pytest.mark.parametrize("example", [
+    "<div><!-- <details> --></div>",
+    "<div>\n<!--\n<details>\n-->\n</div>",
+    '<section title="<details>">Example</section>',
+])
+def test_only_real_disclosures_hide_the_marketplace_summary(marketplace_guide, example):
+    guide = marketplace_guide.replace("### v3.0.0", example + "\n\n### v3.0.0")
+    assert module._check_stable_readme(guide, "3.0.0") == []
+
+
+def test_multiline_disclosure_still_hides_the_marketplace_summary(marketplace_guide):
+    history = '<div>\r\n<details\r\n  class="archive">\r\n\r\n### v3.0.0'
+    guide = marketplace_guide.replace("### v3.0.0", history)
+    assert module._check_stable_readme(guide, "3.0.0") == [
+        "Expand the v3.0.0 summary in Marketplace Release Notes."
+    ]
+
+
 def test_example_heading_cannot_shorten_maintainer_notes():
     body = "## Maintainer notes\nKeep.\n<pre>\n## Checks\n</pre>\nStill owned.\n## Checks\nOK\n"
     assert module.check_pr_notes(body.replace("Still owned.", "Changed."), body)

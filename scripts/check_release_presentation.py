@@ -22,6 +22,56 @@ _RAW_START = re.compile(r" {0,3}<" + _RAW_TAGS + r"(?=[ >]|$)", re.I)
 _RAW_END = re.compile(r"</" + _RAW_TAGS + ">", re.I)
 _COMMENT_END = re.compile("-->")
 
+# GFM HTML blocks (section 4.6). The first opener determines the end condition.
+# A block tag can interrupt prose. An otherwise complete tag needs a block boundary.
+_BLOCK_TAGS = frozenset(
+    "address article aside base basefont blockquote body caption center col colgroup dd "
+    "details dialog dir div dl dt fieldset figcaption figure footer form frame frameset "
+    "h1 h2 h3 h4 h5 h6 head header hr html iframe legend li link main menu menuitem nav "
+    "noframes ol optgroup option p param section source summary table tbody td tfoot th thead "
+    "title tr track ul".split()
+)
+_TAG_START = re.compile(r" {0,3}</?([A-Za-z][A-Za-z0-9-]*)(?= |/?>|$)")
+_COMPLETE_TAG = re.compile(
+    r" {0,3}(?:</[A-Za-z][A-Za-z0-9-]* *|<[A-Za-z][A-Za-z0-9-]*"
+    r"""(?: +[a-zA-Z_:][a-zA-Z0-9_.:-]*(?: *= *(?:'[^']*'|"[^"]*"|[^ "'=<>`]+))?)* */?)> *"""
+)
+_BLANK_LINE = re.compile(r"^ *\r?\n?\Z")
+
+
+class _ReleaseHistory(HTMLParser):
+    """Recognise a real disclosure across lines, ignoring comments and attributes."""
+
+    found = False
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "details":
+            self.found = True
+
+    def starts_here(self, line: str) -> bool:
+        if self.found:
+            return False
+        self.feed(line)
+        return self.found
+
+
+def _html_block_end(block: str, paragraph: bool) -> re.Pattern[str] | None:
+    """Choose the terminator once. Ignore nested markup until this block ends."""
+    if _RAW_START.match(block):
+        return _RAW_END
+    if re.match(r" {0,3}<!--", block):
+        return _COMMENT_END
+    if re.match(r" {0,3}<\?", block):
+        return re.compile(r"\?>")
+    if re.match(r" {0,3}<![A-Z]", block):
+        return re.compile(">")
+    if re.match(r" {0,3}<!\[CDATA\[", block, re.I):
+        return re.compile(r"\]\]>")
+    tag = _TAG_START.match(block)
+    if tag and (tag[1].lower() in _BLOCK_TAGS or (not paragraph and _COMPLETE_TAG.fullmatch(block))):
+        return _BLANK_LINE
+    return None
+
 
 def _list_indent(line: str, paragraph: bool) -> int:
     """Return the indentation required for continuation of a new list item."""
@@ -43,6 +93,7 @@ def _visible_lines(body: str, *, top_level_only: bool = False) -> Iterator[tuple
     """Scan the document once, keeping source bounds for verbatim PR notes."""
     fence = ""
     html_end: re.Pattern[str] | None = None
+    history = None
     paragraph = False
     indents = [0]
     empty_item = False
@@ -70,6 +121,8 @@ def _visible_lines(body: str, *, top_level_only: bool = False) -> Iterator[tuple
         if html_end:
             if html_end.search(text):
                 html_end = None
+            elif history and history.starts_here(text):
+                yield start, offset, "<details>\n"
             continue
 
         block = text.rstrip("\r\n")
@@ -97,12 +150,13 @@ def _visible_lines(body: str, *, top_level_only: bool = False) -> Iterator[tuple
             fence = opening[1]
             paragraph = False
             continue
-        # Ignore comment and fence delimiters inside raw examples, and vice versa.
-        if _RAW_START.match(block):
-            html_end = _RAW_END
-        elif re.match(r" {0,3}<!--", block):
-            html_end = _COMMENT_END
+        html_end = _html_block_end(block, paragraph)
         if html_end:
+            # Retain the boundary of collapsed release history without
+            # counting any text inside the HTML block as Markdown.
+            history = _ReleaseHistory() if not top_level_only and html_end is _BLANK_LINE else None
+            if history and history.starts_here(text):
+                yield start, offset, "<details>\n"
             if html_end.search(block):
                 html_end = None
             paragraph = False
