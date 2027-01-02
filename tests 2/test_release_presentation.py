@@ -320,6 +320,72 @@ def test_installation_in_a_list_needs_visible_steps(marketplace_guide, fence, se
     assert module._check_stable_readme(guide + indent(instructions, "  ") + rest, "3.0.0") == []
 
 
+@pytest.mark.parametrize("opening,padding,closing", [
+    ("- - ~~~md", "    ", "~~~"),
+    ("1. * ```", "     ", "```"),
+    ("- 2) + ~~~~", "       ", "~~~~"),
+    ("  *  - ```", "       ", "```"),
+    ("<pre>", "", "</pre>"),
+    ('  <PRE class="sample"><code>', "", "</code></Pre>"),
+    ("<pre\n  lang='md'>", "", "</pre>"),
+    ("<textarea>", "", "</textarea>"),
+    ("<script>", "", "</script>"),
+    ("<style>", "", "</style>"),
+    ("- - <pre>", "    ", "</pre>"),
+])
+def test_marketplace_requires_visible_steps_outside_examples(
+    marketplace_guide, opening, padding, closing,
+):
+    start = marketplace_guide.index("Check [Stable]")
+    stop = marketplace_guide.index("<!-- ha-marketplace")
+    steps = marketplace_guide[start:stop]
+    sample = f"{opening}\n{indent(steps, padding)}{padding}{closing}\n"
+    guide = marketplace_guide[:start] + sample + marketplace_guide[stop:]
+    assert module._check_stable_readme(guide, "3.0.0") == [
+        "Identify v3.0.0 as the Marketplace install choice when available.",
+        "Link Marketplace readers to the latest published Stable release.",
+    ]
+    assert module._check_stable_readme(guide.replace(sample, sample + steps), "3.0.0") == []
+
+
+@pytest.mark.parametrize("opening", ["- - <pre>", "- - ~~~md", "Intro\n- 2. ```"])
+def test_outer_list_can_resume_installation_after_inner_example(marketplace_guide, opening):
+    steps = marketplace_guide.index("Check [Stable]")
+    stop = marketplace_guide.index("<!-- ha-marketplace")
+    sample = opening + "\n      ## Different section\n"
+    real = indent(marketplace_guide[steps:stop], "  ")
+    guide = marketplace_guide[:steps] + sample + real + marketplace_guide[stop:]
+    assert module._check_stable_readme(guide, "3.0.0") == []
+
+
+@pytest.mark.parametrize("opening", ["- - <pre>", "Intro\n- 2. ~~~md", "- - ```"])
+def test_leaving_inner_example_preserves_outer_list_and_real_notes(opening):
+    body = opening + "\n  ## Maintainer notes\n  Example only.\n"
+    assert module.check_pr_notes(body)
+    notes = "## Maintainer notes\r\n\r\nKeep this.\r\n"
+    assert module.check_pr_notes(body + notes, notes) == []
+    assert module.check_pr_notes(notes.replace("Keep", "Change"), body + notes)
+
+
+@pytest.mark.parametrize("example", [
+    "<pre>\n## Maintainer notes\nExample only.\n</pre>",
+    "<pre>\n<!--\n~~~\n\n## Maintainer notes\n</pre>",
+    "```html\n<pre>\n```",
+    "<!--\n<pre>\n-->",
+    "<pre>sample</pre>",
+    "<prefix>\n",
+])
+def test_raw_html_does_not_compete_with_real_notes(example):
+    notes = "## Maintainer notes\nKeep this.\n"
+    assert module.check_pr_notes(example + "\n" + notes, notes) == []
+
+
+def test_example_heading_cannot_shorten_maintainer_notes():
+    body = "## Maintainer notes\nKeep.\n<pre>\n## Checks\n</pre>\nStill owned.\n## Checks\nOK\n"
+    assert module.check_pr_notes(body.replace("Still owned.", "Changed."), body)
+    assert module.check_pr_notes(body.replace("OK", "Passed"), body) == []
+
+
 @pytest.mark.parametrize("marker", ["- ", "*", "+    ", "1.", "2) "])
 def test_empty_item_owns_its_indented_fence_but_not_dedented_notes(marker):
     padding = " " * (len(marker.rstrip()) + 1)
