@@ -15,6 +15,23 @@ ROOT = Path(__file__).resolve().parents[1]
 REPO_PATH = "/senyo888/humidity-intelligence"
 NOTES = "## Maintainer notes"
 RESERVED = "<!-- Reserved for the maintainer's manual notes. -->"
+_THEMATIC_BREAK = re.compile(r" {0,3}([*_-])(?: *\1){2,} *")
+
+
+def _list_indent(line: str, paragraph: bool) -> int:
+    """Return the indentation required for continuation of a new list item."""
+    marker = re.match(r" {0,3}(?:[-+*]|([0-9]{1,9})[.)])(?= |$)", line)
+    if not marker:
+        return 0
+    rest = line[marker.end():]
+    content = rest.lstrip(" ")
+    # Empty items and ordered lists not starting at 1 cannot interrupt prose.
+    if paragraph and (not content or (marker[1] is not None and int(marker[1]) != 1)):
+        return 0
+    # Empty items use a single space of padding. Five or more spaces start
+    # indented code, with only the first space belonging to the marker.
+    padding = len(rest) - len(content)
+    return marker.end() + (padding if content and padding <= 4 else 1)
 
 
 def _visible_lines(body: str, *, top_level_only: bool = False) -> Iterator[tuple[int, int, str]]:
@@ -22,11 +39,16 @@ def _visible_lines(body: str, *, top_level_only: bool = False) -> Iterator[tuple
     fence = ""
     comment = paragraph = False
     indents = [0]
+    empty_item = False
     offset = 0
     for line in body.splitlines(keepends=True):
         start = offset
         offset += len(line)
         text = line.expandtabs(4)
+        # A blank line immediately after an empty marker ends that item.
+        if empty_item and not text.strip():
+            indents.pop()
+        empty_item = False
         # A block inside a list item ends when a nonblank line leaves the item.
         while text.strip() and not text.startswith(" " * indents[-1]):
             fence = ""
@@ -45,11 +67,23 @@ def _visible_lines(body: str, *, top_level_only: bool = False) -> Iterator[tuple
         if not paragraph and text.startswith("    "):
             continue  # Indented code, relative to the enclosing list item.
 
-        # Only an ordered list starting at 1 can interrupt a paragraph.
-        marker = re.match(r" {0,3}(?:[-+*]|([0-9]{1,9})[.)]) {1,4}(?=\S)", text)
-        if marker and (not paragraph or marker[1] is None or int(marker[1]) == 1):
-            indents.append(indents[-1] + marker.end())
-            text = text[marker.end():]
+        block = text.rstrip("\r\n")
+        # A thematic break takes precedence over a list, even with spaces.
+        if _THEMATIC_BREAK.fullmatch(block):
+            paragraph = False
+            continue
+        # A setext underline ends a paragraph only when it has a title.
+        if paragraph and re.fullmatch(r" {0,3}(?:=+|-+) *", block):
+            paragraph = False
+            continue
+        if width := _list_indent(block, paragraph):
+            indents.append(indents[-1] + width)
+            text = text[width:]
+            empty_item = not text.strip()
+            # A list item can itself start with a break, e.g. "- ***".
+            if empty_item or text.startswith("    ") or _THEMATIC_BREAK.fullmatch(block[width:]):
+                paragraph = False
+                continue
 
         opening = re.match(r" {0,3}(`{3,}|~{3,})(.*)", text)
         if opening and not (opening[1][0] == "`" and "`" in opening[2]):
@@ -61,9 +95,7 @@ def _visible_lines(body: str, *, top_level_only: bool = False) -> Iterator[tuple
             comment = "-->" not in text
             paragraph = False
             continue
-        paragraph = bool(text.strip()) and not re.match(
-            r" {0,3}(?:#{1,6}(?:\s|$)|>|(?:=+|-+|\*{3,}|_{3,})\s*$)", text
-        )
+        paragraph = bool(text.strip()) and not re.match(r" {0,3}(?:#{1,6}(?:\s|$)|>)", text)
         if not top_level_only or len(indents) == 1:
             yield start, offset, text
 

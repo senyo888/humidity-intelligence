@@ -320,6 +320,64 @@ def test_installation_in_a_list_needs_visible_steps(marketplace_guide, fence, se
     assert module._check_stable_readme(guide + indent(instructions, "  ") + rest, "3.0.0") == []
 
 
+@pytest.mark.parametrize("marker", ["- ", "*", "+    ", "1.", "2) "])
+def test_empty_item_owns_its_indented_fence_but_not_dedented_notes(marker):
+    padding = " " * (len(marker.rstrip()) + 1)
+    notes = "## Maintainer notes\r\n\r\nKeep this note.\r\n"
+    body = f"{marker}\r\n{padding}```markdown\r\n{notes}"
+    assert module.check_pr_notes(body, notes) == []
+    assert module.check_pr_notes(notes.replace("Keep", "Change"), body)
+
+
+@pytest.mark.parametrize("prefix", ["Example\n* ", "Example\n1.", "-\n", "1. \n"])
+def test_empty_marker_cannot_claim_a_document_fence(prefix):
+    # An empty item cannot interrupt a paragraph or start with a blank line.
+    body = f"{prefix}\n   ~~~md\n## Maintainer notes\nExample only.\n"
+    assert module.check_pr_notes(body)
+
+
+@pytest.mark.parametrize("underline", ["==", "--"])
+def test_only_an_underline_after_prose_allows_a_new_empty_item(underline):
+    # At the start of a document this line is prose, so the fence is top level.
+    notes = "## Maintainer notes\n\nKeep this note.\n"
+    body = f"{underline}\n*\n  ~~~md\n{notes}"
+    assert module.check_pr_notes(body)
+    assert module.check_pr_notes("Title\n" + body, notes) == []
+
+
+def test_marketplace_sees_release_notes_after_empty_list_item(marketplace_guide):
+    guide = marketplace_guide.replace("## Release Notes", "- \n  ~~~md\n## Release Notes")
+    assert module._check_stable_readme(guide, "3.0.0") == []
+
+
+@pytest.mark.parametrize("rule", ["***", "* * *", "___"])
+def test_indented_links_after_a_list_item_break_are_only_code(marketplace_guide, rule):
+    start = marketplace_guide.index("[Upgrade]")
+    stop = marketplace_guide.index("## Installation")
+    links = marketplace_guide[start:stop]
+    prefix = marketplace_guide[:start] + f"- {rule}\n"
+    guide = prefix + indent(links, "      ") + marketplace_guide[stop:]
+    assert module._check_stable_readme(guide, "3.0.0") == [
+        "Link the README to v3.0.0 for upgrade-and-verification.",
+        "Link the README to v3.0.0 for rollback.",
+    ]
+    visible = prefix + indent(links, "  ") + marketplace_guide[stop:]
+    assert module._check_stable_readme(visible, "3.0.0") == []
+
+
+@pytest.mark.parametrize("rule", ["- - -", "* * *", "  -  --  ", "_ _ _"])
+def test_notes_after_a_thematic_break_remain_protected(rule):
+    notes = "## Maintainer notes\n\nKeep this note.\n"
+    body = f"Introduction\n{rule}\n  {notes}"
+    assert module.check_pr_notes(body, notes) == []
+    assert module.check_pr_notes(notes.replace("Keep", "Change"), body)
+
+
+@pytest.mark.parametrize("item", ["- ", "- - text", "* * -", "- Topic\n  * * *"])
+def test_heading_inside_a_list_cannot_become_top_level_notes(item):
+    assert module.check_pr_notes(f"{item}\n  ## Maintainer notes\n\nExample only.\n")
+
+
 @pytest.mark.parametrize("marker", ["2.", "3)", "0."])
 def test_ordered_marker_in_a_paragraph_cannot_end_a_fenced_example(marker):
     note = "## Maintainer notes\n\nKeep this note.\n"
