@@ -1,6 +1,6 @@
 # Ask HI at home
 
-In HI v2.3.0, anyone at an approved shared
+In HI v2.3.0 and later, anyone at an approved shared
 device can ask what HI recorded without signing in. The device needs a
 compatible local adapter. An ordinary phone uses its own verified resident
 session. HI never operates equipment in response to an explanation request.
@@ -73,7 +73,7 @@ reply can leave the routine control decision for that second question.
 Use the new response in full, even if it changes after a reading, alert or
 permission changes.
 
-Before updating to v2.3.0, review existing shared devices and room
+Before upgrading, review existing shared devices and room
 grants. A visitor at an approved device could hear several shared rooms at
 once. The approved control answer can also reveal that HI selected filtration
 even when no room names are shared. Disable sharing if that is unsuitable.

@@ -1,6 +1,6 @@
 # Release ZIP packaging
 
-**[Stable v2.3.0 — HI MCP](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.3.0)** requires Home Assistant 2026.12.2 or newer. Use the attached `humidity_intelligence.zip` for a manual update. See [upgrade and verification](releases/v2.3.0.md#upgrade-and-verification) and [rollback](releases/v2.3.0.md#rollback).
+**[v2.3.1 — Talking with HI](releases/v2.3.1.md)** requires Home Assistant 2026.12.2 or newer. For a manual update, use `humidity_intelligence.zip` attached to the intended [GitHub release](https://github.com/senyo888/humidity-intelligence/releases). See [upgrade and verification](releases/v2.3.1.md#upgrade-and-verification) and [rollback](releases/v2.3.1.md#rollback).
 
 [V2.1.2](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.1.2) was released on 8 November 2026. It retained the named `humidity_intelligence.zip`
 delivery introduced in beta.1. The attached asset was downloaded and verified
@@ -9,7 +9,8 @@ Package-manager discovery and installation remain separate checks.
 
 ## v2.3.1 installation
 
-[Stable v2.3.1](releases/v2.3.1.md) is in preparation. For the published
+Wait for any active CO response to end. Choose **v2.3.1** in Marketplace
+when offered. For the published
 [RC.1 prerelease](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.3.1-rc.1),
 select the version explicitly in Marketplace or enable beta visibility.
 Use Home Assistant 2026.12.2 or newer. On these versions, Marketplace

@@ -6,7 +6,7 @@ Use Home Assistant's native diagnostics download when reporting a Humidity Intel
 
 [Join the HI MCP discussion](https://github.com/senyo888/humidity-intelligence/discussions/181) to share what worked, where a conversation went wrong or what you would like to ask. Use fictional details and omit private data. For a reproducible defect, [open an issue](https://github.com/senyo888/humidity-intelligence/issues/new/choose).
 
-[Stable v2.3.0](releases/v2.3.0.md) requires Home Assistant 2026.12.2 or newer. Identify the route before troubleshooting.
+[HI v2.3.1](releases/v2.3.1.md) requires Home Assistant 2026.12.2 or newer. Identify the route before troubleshooting.
 
 - **[Assist](assist-answers.md)** — Check the selected agent and its tool call. An answer based on sensor readings alone may miss HI’s actual decision.
 - **[MCP](mcp-answers.md)** — Refresh discovery with the same authenticated client. Seeing the tools here cannot confirm that Assist selected them.

@@ -3925,9 +3925,9 @@ def test_readme_keeps_current_stable_visible_with_older_releases_collapsed():
     visible_notes, previous_releases = release_notes.split("<details>", 1)
 
     version = json.loads((INTEGRATION_ROOT / "manifest.json").read_text())["version"]
-    if "-" in version:
-        assert f"### v{version} " in visible_notes
-    assert "### v2.3.0 — HI MCP (Current Stable)" in visible_notes
+    assert f"### v{version} " in visible_notes
+    assert "### v2.3.0 " not in visible_notes
+    assert "### v2.3.0 — HI MCP" in previous_releases
     assert "v2.3.0-rc.2" not in visible_notes
     assert "docs/releases/v2.3.0-rc.2.md" in previous_releases
     assert "### v2.2.0 " not in visible_notes
@@ -3987,7 +3987,6 @@ def test_readme_keeps_current_stable_visible_with_older_releases_collapsed():
         b"\x89PNG\r\n\x1a\n"
     )
     assert "<summary>Previous Releases</summary>" in previous_releases
-    assert "Current Stable is expanded" in visible_notes
     assert (
         "https://my.home-assistant.io/redirect/hacs_repository/"
         "?owner=senyo888&repository=humidity-intelligence&category=integration"
@@ -4002,8 +4001,8 @@ def test_v21_publication_preserves_stable_and_candidate_history():
     changelog = (ROOT / "CHANGELOG.md").read_text()
     governance = (ROOT / "docs/release-governance.md").read_text()
     previous = readme.split("<summary>Previous Releases</summary>", 1)[1]
-    assert "Published 20 December 2026" in notes
-    assert "releases/tag/v2.3.0" in notes
+    assert "Published 20 December 2026" in previous
+    assert "releases/tag/v2.3.0" in previous
     assert "Published 6 December 2026" in previous
     assert "Published 24 November 2026" in readme
     assert "releases/tag/v2.2.0" in previous
@@ -4014,7 +4013,6 @@ def test_v21_publication_preserves_stable_and_candidate_history():
     assert "published 12 October 2026" in readme
     assert "releases/tag/v2.1.0" in readme
     assert "publication pending" not in notes
-    assert "### v2.3.0 — HI MCP (Current Stable)" in notes
     assert "### v2.1.1" not in notes
     assert "### v2.1.0" not in notes
     assert "## v2.1.2 — Stable (2026-11-08)" in changelog
@@ -4036,12 +4034,9 @@ def test_v21_publication_preserves_stable_and_candidate_history():
     assert "No configuration/entity migration" in governance
     assert "## v2.0.12 Release Checklist" in governance
     assert "export" in notes.lower()
-    highlights = readme.split("## Current Release Highlights", 1)[1].split("## Installation", 1)[0]
-    assert "docs/releases/v2.3.0.md" in highlights
     installation = readme.split("## Installation", 1)[1].split("### ", 1)[0]
     assert "`humidity_intelligence.refresh_ui`" in installation
     assert "`view_cards`" in installation and "`dump_cards`" in installation
-    assert "revision 73" in installation and "revision 74" in installation
     assert "revision 66" in previous and "revision 65 or earlier" in previous
     assert "**revision 27**" in previous and "**revision 26 or earlier**" in previous
     assert "final RC1 cards remained compatible" in previous

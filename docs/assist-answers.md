@@ -16,7 +16,7 @@ HI offers six read-only tools to a compatible Home Assistant conversation agent.
 
 ## From a check-in to a follow-up
 
-In the **2.3.1 candidates**, a compatible agent can choose which HI facts to check
+In **HI v2.3.1**, a compatible agent can choose which HI facts to check
 as you talk. Try this sequence in one signed-in conversation.
 
 | You ask | What HI checks |

@@ -146,6 +146,18 @@ def _is_release_link(href: str) -> bool:
     return path == releases or path.startswith(releases + "/")
 
 
+def stable_guide_version(changelog: str) -> str | None:
+    """The Stable guide can precede publication. Ignore candidate entries."""
+    for title, _, _ in _section_headings(changelog):
+        match = re.fullmatch(
+            r"(v\d+\.\d+\.\d+) — (?:Stable|(?:Published )?Stable \(\d{4}-\d{2}-\d{2}\))",
+            title,
+        )
+        if match:
+            return match[1]
+    return None
+
+
 def _check_homepage(site: str, changelog: str) -> list[str]:
     page = _Homepage()
     page.feed(site)
@@ -198,23 +210,51 @@ def _check_homepage(site: str, changelog: str) -> list[str]:
     ):
         errors.append("Keep the signed-in Assist example visible beside the community invitation.")
 
-    # The integration manifest may describe an unpublished candidate.
-    stable = re.search(
-        r"^## (v\d+\.\d+\.\d+) — (?:Published )?Stable \(\d{4}-\d{2}-\d{2}\)",
-        changelog, re.M,
-    )
+    stable = stable_guide_version(changelog)
     statuses = [n for n in page.root.iter() if "release-status" in n.get("class", "").split()]
     if not stable:
-        errors.append("Cannot identify the published Stable release in CHANGELOG.md.")
+        errors.append("Cannot identify the Stable guide version in CHANGELOG.md.")
     elif len(statuses) != 1 or statuses[0] not in feature.iter():
         errors.append("Show the Stable release details once in HI MCP outside setup instructions.")
     else:
         status = statuses[0]
         label = " ".join(status.itertext())
-        if not re.search(rf"\b{re.escape(stable[1])}\b\s*·\s*Stable\b", label, re.I):
-            errors.append(f"Show {stable[1]} as the published Stable version in HI MCP.")
-        if not _has_link(status, f"{repo}/releases/tag/{stable[1]}"):
-            errors.append(f"Link the visible Stable details to the {stable[1]} release.")
+        if not re.match(rf"{re.escape(stable)}\s*·", label.strip(), re.I):
+            errors.append(f"Show the {stable} guide version in HI MCP.")
+        if not _has_link(status, f"{repo}/releases/latest"):
+            errors.append("Link the visible Stable download to the published release.")
+        guide = f"{repo}/blob/main/docs/releases/{stable}.md"
+        for section in ("upgrade-and-verification", "rollback"):
+            if not _has_link(sections[5], f"{guide}#{section}"):
+                errors.append(f"Link the {stable} guide for {section}.")
+    return errors
+
+
+def _check_stable_readme(readme: str, version: str) -> list[str]:
+    """Check the instructions left after Marketplace removes its exclusions."""
+    start, end = ("<!-- ha-marketplace:exclude-" + part + " -->" for part in ("start", "end"))
+    visible = re.sub(re.escape(start) + r".*?" + re.escape(end), "", readme, flags=re.S)
+    if start in visible or end in visible:
+        return ["Check the README Marketplace exclusion markers."]
+    visible = re.sub(r"<!--.*?-->", "", visible, flags=re.S)
+    errors = []
+    sections = _section_headings(visible)
+    content = {}
+    for i, (name, _, offset) in enumerate(sections):
+        stop = sections[i + 1][1] if i + 1 < len(sections) else len(visible)
+        content[name] = visible[offset:stop]
+    notes = re.split(r"<details\b", content.get("Release Notes", ""), maxsplit=1, flags=re.I)[0]
+    if not re.search(rf"^### v{re.escape(version)} ", notes, re.M):
+        errors.append(f"Expand the v{version} summary in Marketplace Release Notes.")
+    installation = content.get("Installation", "")
+    option = installation.partition("### Option A - Marketplace")[2].partition("\n### ")[0]
+    if not re.search(rf"\bselect\s+\*\*v{re.escape(version)}\*\*", option, re.I):
+        errors.append(f"Identify v{version} as the Marketplace install choice when available.")
+    if f"](https://github.com{REPO_PATH}/releases/latest)" not in option:
+        errors.append("Link Marketplace readers to the latest published Stable release.")
+    for section in ("upgrade-and-verification", "rollback"):
+        if f"](docs/releases/v{version}.md#{section})" not in content.get("TL;DR", ""):
+            errors.append(f"Link the README to v{version} for {section}.")
     return errors
 
 
@@ -266,6 +306,9 @@ def check_sources(root: Path, wiki_root: Path | None = None) -> list[str]:
         errors.append("PR template lost the reserved Maintainer notes contract.")
     version = json.loads((root / "custom_components/humidity_intelligence/manifest.json").read_text(encoding="utf-8"))["version"]
     if "-" not in version:
+        if stable_guide_version(changelog) != f"v{version}":
+            errors.append(f"Match the Stable changelog entry to manifest v{version}.")
+        errors.extend(_check_stable_readme(readme, version))
         release = root / "docs/releases" / f"v{version}.md"
         if not release.is_file() or "## A note from Senyo" not in release.read_text(encoding="utf-8"):
             errors.append("Stable release notes must retain the maintainer's personal notes section.")

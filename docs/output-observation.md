@@ -47,7 +47,7 @@ resolution, Manual ownership, and Stability calculations remain unchanged.
 An observed `on` state means Home Assistant reports On. It does not prove command
 completion, physical airflow, moisture production, or device health.
 
-In the 2.3.1 candidates, output records and humidifier diagnostics distinguish
+In HI v2.3.1, output records and humidifier diagnostics distinguish
 `reported`, `assumed`, `restored` and `unknown` in `observation_basis`.
 An assumed or saved value cannot confirm On, Off, speed or humidifying.
 Linked diagnostic readings with those markers cannot establish a fault or

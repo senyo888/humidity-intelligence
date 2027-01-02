@@ -1,6 +1,6 @@
 # Rendered UI revision
 
-**v2.3.1 (in preparation).** Mobile and Tablet retain revision 77.
+**v2.3.1 (Stable).** Mobile and Tablet retain revision 77.
 Keep the complete revision 77 layouts when upgrading from RC.1. For
 v2.3.0 at revision 74 or any layout through 76, refresh the mappings and
 replace each affected layout in full. The standalone card, stamp schema 1

@@ -1,7 +1,7 @@
 # Home Assistant 2026.11 compatibility
 
-This guide records the historical v2.1.2 compatibility baseline. For the
-unreleased source, use Core **2026.12.2** or newer and the current validation
+This guide records the historical v2.1.2 compatibility baseline. For
+HI v2.3.1, use Core **2026.12.2** or newer and the current validation
 workflow. See [optional MCP answers](mcp-answers.md).
 
 The v2.1.2 compatibility update preserved beta.1 Marketplace support, canonical

@@ -6,9 +6,13 @@ All notable changes to Humidity Intelligence will be documented in this file.
 
 This project follows a practical changelog format for Home Assistant and HACS users. Add new entries under a fresh `Unreleased` section before publishing a future release.
 
-## Unreleased
+## v2.3.1 — Stable
 
-### v2.3.1 — Talking with HI (Stable in preparation)
+### Talking with HI
+
+- Ask signed-in Assist to explain the Reason field or compare fan reports with HI’s last request. Fan reports cannot confirm physical airflow.
+- Prevent duplicate house humidity samples in the seven-day mean and keep danger sensors updating regardless of startup order.
+- Resume a saved CO emergency after restart. Clearance requires fresh qualifying changes from every source and a new two-minute hold. [CO protection and limits](docs/releases/v2.3.1.md#co-protection)
 
 - Accept the final `2.3.1` version in the controller package builder and the admin-only `v205_release_check`. Both packages still require `helpers/evidence_request.py`.
 - Retain RC.1 control behaviour and revision 77 on Mobile and Tablet. Keep revision 77 layouts from the published RC.1. Replace complete layouts through revision 76, including v2.3.0 revision 74.

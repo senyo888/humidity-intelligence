@@ -69,7 +69,7 @@
           <section aria-labelledby="fan-reports">
             <h2 id="fan-reports">Did HI ask the fan to run?</h2>
             <img class="release-cover" src="../../assets/release_banner/v2.3.1_hi-mcp.png" width="1774" height="887" loading="lazy" alt="Humidity Intelligence v2.3.1 · HI MCP · Conversational continuity">
-            <p>HI v2.3.1 Stable is in preparation. You can try this example in the <a href="https://github.com/senyo888/humidity-intelligence/releases/tag/v2.3.1-rc.1">release candidate</a>. You need read access to every enabled zone and air quality fan. Each fan must also be exposed to Assist.</p>
+            <p>This example works with HI v2.3.1 and the <a href="https://github.com/senyo888/humidity-intelligence/releases/tag/v2.3.1-rc.1">RC.1 prerelease</a>. You need read access to every enabled zone and air quality fan. Each fan must also be exposed to Assist.</p>
             <figure class="hi-conversation">
               <figcaption>Signed-in Assist · Example conversation with one fan, shortened</figcaption>
               <p><strong>You</strong> What does the Reason field say now?</p>
@@ -85,7 +85,7 @@
           </section>
           <section aria-labelledby="connections">
             <h2 id="connections">Choose how to ask</h2>
-            <p>HI v2.3.0 offers three independent connections. All three are off by default. You can use signed-in Assist without setting up an MCP server.</p>
+            <p>HI offers three independent connections. All three are off by default. You can use signed-in Assist without setting up an MCP server.</p>
             <p><strong>Signed-in Assist.</strong> Select a compatible conversation agent under <strong>Signed-in Assist answers</strong> in HI, then add <strong>HI signed-in answers</strong> to that agent. Follow the <a href="https://github.com/senyo888/humidity-intelligence/blob/main/docs/assist-answers.md#connect-a-conversation-agent">Assist setup guide</a> to verify the connection.</p>
             <p><strong>MCP client.</strong> A compatible app can request explanations through Home Assistant’s authenticated MCP server. HI’s tools remain read-only even if other tools on the server can perform actions. Review the <a href="https://github.com/senyo888/humidity-intelligence/blob/main/docs/mcp-answers.md#add-hi-to-the-native-mcp-server">MCP server settings and permissions</a> before enabling access.</p>
             <p><strong>Shared device.</strong> Anyone at an approved device can ask without a personal login. This requires a separate trusted local adapter and renewed approval after a restart. See the <a href="https://github.com/senyo888/humidity-intelligence/blob/main/docs/household-answers.md">shared device guide</a>.</p>

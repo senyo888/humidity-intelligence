@@ -66,11 +66,12 @@ def test_stable_and_community_links_must_be_visible(target, wrapper):
 
 
 @pytest.mark.parametrize("pattern,replacement", [
-    (r"[Vv]\d+\.\d+\.\d+ · Stable", "Unpublished candidate"),
-    (r"releases/tag/v\d+\.\d+\.\d+", "releases/tag/next"),
+    (r"<strong>[Vv]\d+\.\d+\.\d+ ·", "<strong>v0.0.0 ·"),
+    ("releases/latest", "releases/tag/v2.3.0"),
+    (r"docs/releases/v\d+\.\d+\.\d+\.md#rollback", "docs/releases/v0.0.0.md#rollback"),
     ("discussions/181", "discussions/18"),
     ('class="release-status"', 'class="release-status" hidden'),
-    (r"<strong>[Vv](?=\d+\.\d+\.\d+ · Stable)", "<strong hidden>v"),
+    (r"<strong>[Vv](?=\d+\.\d+\.\d+ ·)", "<strong hidden>v"),
 ])
 def test_rejects_incorrect_or_hidden_release_information(pattern, replacement):
     html = (ROOT / "site/index.html").read_text(encoding="utf-8")
@@ -177,13 +178,54 @@ def test_other_links_are_not_hi_releases(href):
     assert _check_page(html.replace("</h1>", "</h1>" + link, 1)) == []
 
 
-def test_published_version_follows_the_changelog():
+def test_version_guide_is_independent_of_the_public_download():
+    assert module.stable_guide_version("## v3.0.0 — Stable") == "v3.0.0"
+    assert module.stable_guide_version("## v3.0.0 — Published Stable") is None
+    assert module.stable_guide_version(
+        "## v3.0.0-rc.1 — Stable\n## v2.9.0 — Stable (2027-01-01)"
+    ) == "v2.9.0"
+
+
+def test_guide_version_follows_the_changelog():
     html = (ROOT / "site/index.html").read_text(encoding="utf-8")
     updated = re.sub(r"[Vv]\d+\.\d+\.\d+", "v9.8.7", html)
     dated = "## v9.8.7 — Published Stable (2030-01-01)"
     assert module._check_homepage(updated, dated) == []
     assert module._check_homepage(html, dated)
     assert module._check_homepage(updated, "## Unreleased")
+
+
+def test_marketplace_reads_the_stable_guide_outside_exclusions():
+    guide = """## TL;DR
+[Upgrade](docs/releases/v3.0.0.md#upgrade-and-verification)
+[Rollback](docs/releases/v3.0.0.md#rollback)
+
+## Installation
+### Option A - Marketplace (Recommended)
+Check [Stable](https://github.com/senyo888/humidity-intelligence/releases/latest).
+Select **v3.0.0** when available.
+<!-- ha-marketplace:exclude-start -->
+GitHub shortcut
+<!-- ha-marketplace:exclude-end -->
+
+## Release Notes
+### v3.0.0 — Stable
+<details><summary>Previous Releases</summary>
+### v2.9.0 — Stable
+</details>
+"""
+    assert module._check_stable_readme(guide, "3.0.0") == []
+    for old, new in (
+        ("Select **v3.0.0**", "Select **v2.9.0**"),
+        ("Select **v3.0.0**", "Select **v3.0.0-rc.1**"),
+        ("releases/latest", "releases/tag/v2.9.0"),
+        ("v3.0.0.md#rollback", "v2.9.0.md#rollback"),
+        ("### v3.0.0", "<details class='history'>\n### v3.0.0"),
+        ("### v3.0.0 — Stable", "<!-- ha-marketplace:exclude-start -->\n### v3.0.0 — Stable\n<!-- ha-marketplace:exclude-end -->"),
+        ("<!-- ha-marketplace:exclude-end -->", ""),
+    ):
+        assert module._check_stable_readme(guide.replace(old, new), "3.0.0"), new
+    assert module._check_stable_readme(guide, "3.0.1")
 
 
 def test_reserved_notes_survive_agent_summary_changes():
