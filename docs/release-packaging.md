@@ -1,11 +1,26 @@
 # Release ZIP packaging
 
-**[Stable v2.3.0 — HI MCP](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.3.0)** requires Home Assistant 2026.12.2 or newer. Use the attached `humidity_intelligence.zip` for a manual update. See [upgrade and verification](releases/v2.3.0.md#upgrade-and-verification) and [rollback](releases/v2.3.0.md#rollback).
+**[v2.3.1 — Talking with HI](releases/v2.3.1.md)** requires Home Assistant 2026.12.2 or newer. For a manual update, use `humidity_intelligence.zip` attached to the intended [GitHub release](https://github.com/senyo888/humidity-intelligence/releases). See [upgrade and verification](releases/v2.3.1.md#upgrade-and-verification) and [rollback](releases/v2.3.1.md#rollback).
 
 [V2.1.2](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.1.2) was released on 8 November 2026. It retained the named `humidity_intelligence.zip`
 delivery introduced in beta.1. The attached asset was downloaded and verified
 against the exact tag before publication, then verified again from its public URL.
 Package-manager discovery and installation remain separate checks.
+
+## v2.3.1 installation
+
+Wait for any active CO response to end. Choose **v2.3.1** in Marketplace
+when offered. For the published
+[RC.1 prerelease](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.3.1-rc.1),
+select the version explicitly in Marketplace or enable beta visibility.
+Use Home Assistant 2026.12.2 or newer. On these versions, Marketplace
+takes over installations previously managed by HACS. The standalone
+HACS integration cannot install this version.
+
+For a manual return to v2.3.0, use the attached release ZIP. When checking
+source, use the full tag reference `refs/tags/v2.3.0`. The branch with the
+same name contains different files. Follow the [rollback guidance](releases/v2.3.1.md)
+before changing versions.
 
 ## Why the delivery changes
 
@@ -86,9 +101,10 @@ means the release is not ready. Do not publish first and add the asset later.
 Do not overwrite a published asset or move an existing tag; corrections use a new
 version. The controller-package workflow remains a separate validation lane.
 
-Validate a fresh Marketplace install, an upgrade, selected-version behavior and
-the supported legacy HACS route with the actual artifact. Check that the final
-manifest is directly inside the HI component directory. A source-derived harness
+Validate a fresh Marketplace install, an upgrade, version selection and
+rollback with the actual artifact. Include an installation previously managed
+by HACS. Check standalone HACS only for older releases compatible with it.
+Check that the final manifest is directly inside the HI component directory. A source-derived harness
 or ZIP extraction check is not evidence of a completed Home Assistant install.
 Download/corrupt-asset failures must remain visible and preserve an existing
 installation; retain the previous complete package for rollback.

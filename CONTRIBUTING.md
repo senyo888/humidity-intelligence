@@ -100,7 +100,7 @@ Update `README.md`, docs, services documentation, or UI Gallery README files whe
 
 ## Bug reports, ideas, and review process
 
-Use the GitHub issue forms for bugs, feature requests, community ideas/proposals, configuration help, and UI Gallery submissions. For bug/configuration reports, attach the native Home Assistant diagnostics file for Humidity Intelligence when possible. If diagnostics cannot be downloaded, include the Humidity Intelligence version, Home Assistant version, install method, logs, expected behavior, actual behavior, checks already tried, and steps to reproduce.
+Use the GitHub issue forms for bugs, feature requests, community ideas/proposals, configuration help, and UI Gallery submissions. For bugs or configuration help, [review the native Home Assistant diagnostics](docs/support.md#download-diagnostics) and remove private details, including local labels, before attaching a copy. If you cannot download or safely share the file, include the Humidity Intelligence version, Home Assistant version, install method, redacted logs, expected behavior, actual behavior, checks already tried, and steps to reproduce.
 
 Use the Community Ideas & Proposals form for wider ideas, dashboard suggestions, compatibility requests, documentation improvements, and automation/control suggestions that need maintainer review before implementation. These issues are intake signals only: reactions and comments may inform visibility, while implementation, release scope, runtime behavior changes, and Home Assistant changes stay with maintainer review. A community idea becomes a formal HI proposal when maintainers decide it is worth taking forward.
 

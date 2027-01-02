@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from collections.abc import Iterator
 from html.parser import HTMLParser
 import json
 from pathlib import Path
@@ -14,29 +15,229 @@ ROOT = Path(__file__).resolve().parents[1]
 REPO_PATH = "/senyo888/humidity-intelligence"
 NOTES = "## Maintainer notes"
 RESERVED = "<!-- Reserved for the maintainer's manual notes. -->"
+_THEMATIC_BREAK = re.compile(r" {0,3}([*_-])(?: *\1){2,} *")
+# CommonMark type 1 HTML blocks can interrupt prose and span blank lines.
+_RAW_TAGS = r"(?:pre|script|style|textarea)"
+_RAW_START = re.compile(r" {0,3}<" + _RAW_TAGS + r"(?=[ >]|$)", re.I)
+_RAW_END = re.compile(r"</" + _RAW_TAGS + ">", re.I)
+_COMMENT_END = re.compile("-->")
+
+# GFM HTML blocks (section 4.6). The first opener determines the end condition.
+# A block tag can interrupt prose. An otherwise complete tag needs a block boundary.
+_BLOCK_TAGS = frozenset(
+    "address article aside base basefont blockquote body caption center col colgroup dd "
+    "details dialog dir div dl dt fieldset figcaption figure footer form frame frameset "
+    "h1 h2 h3 h4 h5 h6 head header hr html iframe legend li link main menu menuitem nav "
+    "noframes ol optgroup option p param section source summary table tbody td tfoot th thead "
+    "title tr track ul".split()
+)
+_TAG_START = re.compile(r" {0,3}</?([A-Za-z][A-Za-z0-9-]*)(?= |/?>|$)")
+_COMPLETE_TAG = re.compile(
+    r" {0,3}(?:</[A-Za-z][A-Za-z0-9-]* *|<[A-Za-z][A-Za-z0-9-]*"
+    r"""(?: +[a-zA-Z_:][a-zA-Z0-9_.:-]*(?: *= *(?:'[^']*'|"[^"]*"|[^ "'=<>`]+))?)* */?)> *"""
+)
+_BLANK_LINE = re.compile(r"^ *\r?\n?\Z")
+
+
+# In Markdown prose, only raw HTML reaches the browser unescaped. Skip
+# backslash escapes and code spans before looking for comments or tags.
+_INLINE_HTML = re.compile(
+    r"\\.|(?<!`)(?P<ticks>`+)(?!`).*?(?<!`)(?P=ticks)(?!`)"
+    rf"|(?P<html><!--.*?-->|{_COMPLETE_TAG.pattern})",
+)
+
+
+class _ReleaseHistory(HTMLParser):
+    """Recognise a real disclosure across lines, ignoring comments and attributes."""
+
+    def __init__(self):
+        super().__init__()
+        self.lines: list[str] = []
+        self.pending_tag = ""
+        self.in_comment = False
+        self.found = False
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "details":
+            self.found = True
+
+    def finish_prose(self, lines: list[str]) -> bool:
+        # A soft break separates attributes like a space. Scan a paragraph
+        # together so quoted values, comments and code spans can wrap.
+        for match in _INLINE_HTML.finditer(" ".join(lines)):
+            if match["html"]:
+                self.lines.append(match["html"])
+        lines.clear()
+        return self.finish_block()
+
+    def finish_block(self) -> bool:
+        # Only adjacent HTML blocks can continue a tag. A comment may
+        # also span intervening blank lines and Markdown.
+        prefix = "<!--\n" if self.in_comment else self.pending_tag
+        if not self.lines:
+            self.pending_tag = ""
+            return False
+        # HTMLParser can defer short feeds. Parse each complete block at once.
+        self.reset()
+        self.found = False
+        self.feed(prefix + "".join(self.lines))
+        # A comment block ends at -->. The tag after it may continue on
+        # the next line, including a quoted attribute containing <details>.
+        pending = "" if self.cdata_elem else self.rawdata
+        self.in_comment = pending.startswith("<!--")
+        # An attribute still open at a blank line can swallow the heading.
+        if self.pending_tag and not self.lines[-1].strip() and pending.startswith(prefix):
+            self.found = True
+        self.pending_tag = pending if self.lines[-1].strip() and re.match(r"<[A-Za-z]", pending) else ""
+        self.lines.clear()
+        self.close()
+        return self.found or bool(re.match(r"<details(?=[\s/]|$)", self.pending_tag, re.I))
+
+
+def _html_block_end(block: str, paragraph: bool) -> re.Pattern[str] | None:
+    """Choose the terminator once. Ignore nested markup until this block ends."""
+    if _RAW_START.match(block):
+        return _RAW_END
+    if re.match(r" {0,3}<!--", block):
+        return _COMMENT_END
+    if re.match(r" {0,3}<\?", block):
+        return re.compile(r"\?>")
+    if re.match(r" {0,3}<![A-Z]", block):
+        return re.compile(">")
+    if re.match(r" {0,3}<!\[CDATA\[", block, re.I):
+        return re.compile(r"\]\]>")
+    tag = _TAG_START.match(block)
+    if tag and (tag[1].lower() in _BLOCK_TAGS or (not paragraph and _COMPLETE_TAG.fullmatch(block))):
+        return _BLANK_LINE
+    return None
+
+
+def _list_indent(line: str, paragraph: bool) -> int:
+    """Return the indentation required for continuation of a new list item."""
+    marker = re.match(r" {0,3}(?:[-+*]|([0-9]{1,9})[.)])(?= |$)", line)
+    if not marker:
+        return 0
+    rest = line[marker.end():]
+    content = rest.lstrip(" ")
+    # Empty items and ordered lists not starting at 1 cannot interrupt prose.
+    if paragraph and (not content or (marker[1] is not None and int(marker[1]) != 1)):
+        return 0
+    # Empty items use a single space of padding. Five or more spaces start
+    # indented code, with only the first space belonging to the marker.
+    padding = len(rest) - len(content)
+    return marker.end() + (padding if content and padding <= 4 else 1)
+
+
+def _visible_lines(body: str, *, top_level_only: bool = False) -> Iterator[tuple[int, int, str]]:
+    """Scan the document once, keeping source bounds for verbatim PR notes."""
+    fence = ""
+    html_end: re.Pattern[str] | None = None
+    history = None if top_level_only else _ReleaseHistory()
+    html_start = 0
+    hidden_prose: list[str] = []
+    paragraph = False
+    indents = [0]
+    empty_item = False
+    offset = 0
+    for line in body.splitlines(keepends=True):
+        start = offset
+        offset += len(line)
+        text = line.expandtabs(4)
+        # A blank line immediately after an empty marker ends that item.
+        if empty_item and not text.strip():
+            indents.pop()
+        empty_item = False
+        # A block inside a list item ends when a nonblank line leaves the item.
+        while text.strip() and not text.startswith(" " * indents[-1]):
+            fence = ""
+            html_end = None
+            paragraph = False
+            indents.pop()
+        text = text[indents[-1]:]
+        if html_end is None and history and history.finish_block():
+            yield html_start, start, "<details>\n"
+        if fence:
+            closing = r" {0,3}" + re.escape(fence[0]) + r"{" + str(len(fence)) + r",} *"
+            if re.fullmatch(closing, text.rstrip("\r\n")):
+                fence = ""
+            continue
+        if html_end:
+            if history and history.lines:
+                history.lines.append(text)
+            if html_end.search(text):
+                html_end = None
+            continue
+
+        block = text.rstrip("\r\n")
+        # A setext underline ends a paragraph only when it has a title.
+        if paragraph and re.fullmatch(r" {0,3}(?:=+|-+) *", block):
+            paragraph = False
+            continue
+        # Each marker opens its own item, even on the same line. Keep all
+        # depths so a partial dedent can end just the innermost example.
+        indent = indents[-1]
+        while not (rule := _THEMATIC_BREAK.fullmatch(block)):
+            width = _list_indent(block, paragraph)
+            if not width:
+                break
+            indents.append(indents[-1] + width)
+            paragraph = False
+            text = text[width:]
+            block = block[width:]
+            empty_item = not block.strip()
+        skip = empty_item or rule or (not paragraph and block.startswith("    "))
+        opening = re.match(r" {0,3}(`{3,}|~{3,})(.*)", text)
+        html_end = None if skip else _html_block_end(block, paragraph)
+        prose = bool(text.strip()) and not re.match(r" {0,3}(?:#{1,6}(?:\s|$)|>)", text)
+        if history and hidden_prose and (skip or opening or html_end or not prose or indents[-1] != indent):
+            # Inline HTML can end a comment carried from a previous block.
+            if history.finish_prose(hidden_prose):
+                yield html_start, start, "<details>\n"
+        if skip:
+            paragraph = False
+            continue
+        if opening and not (opening[1][0] == "`" and "`" in opening[2]):
+            fence = opening[1]
+            paragraph = False
+            continue
+        if html_end:
+            # A comment can outlive its Markdown block, or end on the
+            # same line as a real disclosure. Parse both kinds of block.
+            if history and (html_end in (_BLANK_LINE, _COMMENT_END) or history.in_comment):
+                html_start = start
+                history.lines.append(text)
+            if html_end.search(block):
+                html_end = None
+            paragraph = False
+            continue
+        paragraph = prose
+        if history and history.in_comment:
+            if text.strip():
+                if not hidden_prose:
+                    html_start = start
+                hidden_prose.append(block)
+            continue
+        if not top_level_only or len(indents) == 1:
+            yield start, offset, text
+    if history and history.finish_block():
+        yield html_start, offset, "<details>\n"
+
+
+def _section_title(line: str) -> str | None:
+    """Return a level-two ATX heading without its optional closing hashes."""
+    heading = re.fullmatch(r" {0,3}##(?:[ \t]+(.*))?", line.rstrip("\r\n"))
+    if heading:
+        return re.sub(r"[ \t]+#+[ \t]*$", "", heading[1] or "").strip()
+    return None
 
 
 def _section_headings(body: str) -> list[tuple[str, int, int]]:
-    """Locate level-two ATX headings outside fenced Markdown examples."""
-    headings = []
-    fence = ""
-    offset = 0
-    for line in body.splitlines(keepends=True):
-        text = line.rstrip("\r\n")
-        if fence:
-            if re.fullmatch(r" {0,3}" + re.escape(fence[0]) + r"{" + str(len(fence)) + r",}[ \t]*", text):
-                fence = ""
-        else:
-            opening = re.match(r" {0,3}(`{3,}|~{3,})(.*)$", text)
-            if opening and not (opening[1][0] == "`" and "`" in opening[2]):
-                fence = opening[1]
-            else:
-                heading = re.fullmatch(r" {0,3}##(?:[ \t]+(.*))?", text)
-                if heading:
-                    title = re.sub(r"[ \t]+#+[ \t]*$", "", heading[1] or "").strip()
-                    headings.append((title, offset, offset + len(line)))
-        offset += len(line)
-    return headings
+    # A list item's heading must not replace or truncate a reserved PR section.
+    return [
+        (title, start, end)
+        for start, end, line in _visible_lines(body, top_level_only=True)
+        if (title := _section_title(line)) is not None
+    ]
 
 
 def notes_block(body: str) -> str | None:
@@ -146,6 +347,18 @@ def _is_release_link(href: str) -> bool:
     return path == releases or path.startswith(releases + "/")
 
 
+def stable_guide_version(changelog: str) -> str | None:
+    """The Stable guide can precede publication. Ignore candidate entries."""
+    for title, _, _ in _section_headings(changelog):
+        match = re.fullmatch(
+            r"(v\d+\.\d+\.\d+) — (?:Stable|(?:Published )?Stable \(\d{4}-\d{2}-\d{2}\))",
+            title,
+        )
+        if match:
+            return match[1]
+    return None
+
+
 def _check_homepage(site: str, changelog: str) -> list[str]:
     page = _Homepage()
     page.feed(site)
@@ -198,23 +411,58 @@ def _check_homepage(site: str, changelog: str) -> list[str]:
     ):
         errors.append("Keep the signed-in Assist example visible beside the community invitation.")
 
-    # The integration manifest may describe an unpublished candidate.
-    stable = re.search(
-        r"^## (v\d+\.\d+\.\d+) — (?:Published )?Stable \(\d{4}-\d{2}-\d{2}\)",
-        changelog, re.M,
-    )
+    stable = stable_guide_version(changelog)
     statuses = [n for n in page.root.iter() if "release-status" in n.get("class", "").split()]
     if not stable:
-        errors.append("Cannot identify the published Stable release in CHANGELOG.md.")
+        errors.append("Cannot identify the Stable guide version in CHANGELOG.md.")
     elif len(statuses) != 1 or statuses[0] not in feature.iter():
         errors.append("Show the Stable release details once in HI MCP outside setup instructions.")
     else:
         status = statuses[0]
         label = " ".join(status.itertext())
-        if not re.search(rf"\b{re.escape(stable[1])}\b\s*·\s*Stable\b", label, re.I):
-            errors.append(f"Show {stable[1]} as the published Stable version in HI MCP.")
-        if not _has_link(status, f"{repo}/releases/tag/{stable[1]}"):
-            errors.append(f"Link the visible Stable details to the {stable[1]} release.")
+        if not re.match(rf"{re.escape(stable)}\s*·", label.strip(), re.I):
+            errors.append(f"Show the {stable} guide version in HI MCP.")
+        if not _has_link(status, f"{repo}/releases/latest"):
+            errors.append("Link the visible Stable download to the published release.")
+        guide = f"{repo}/blob/main/docs/releases/{stable}.md"
+        for section in ("upgrade-and-verification", "rollback"):
+            if not _has_link(sections[5], f"{guide}#{section}"):
+                errors.append(f"Link the {stable} guide for {section}.")
+    return errors
+
+
+def _check_stable_readme(readme: str, version: str) -> list[str]:
+    """Check the instructions left after Marketplace removes its exclusions."""
+    start, end = ("<!-- ha-marketplace:exclude-" + part + " -->" for part in ("start", "end"))
+    visible = re.sub(re.escape(start) + r".*?" + re.escape(end), "", readme, flags=re.S)
+    if start in visible or end in visible:
+        return ["Check the README Marketplace exclusion markers."]
+    # Retain list context across headings. Remove inline comments only after
+    # filtering examples, so delimiters inside code cannot mask real text.
+    prose = "".join(line for _, _, line in _visible_lines(visible))
+    prose = re.sub(r"<!--.*?-->", "", prose, flags=re.S)
+    sections: dict[str, list[str]] = {}
+    lines: list[str] = []
+    for line in prose.splitlines(keepends=True):
+        title = _section_title(line)
+        if title is not None:
+            lines = sections[title] = []
+        else:
+            lines.append(line)
+    content = {name: "".join(lines) for name, lines in sections.items()}
+    errors = []
+    notes = re.split(r"<details\b", content.get("Release Notes", ""), maxsplit=1, flags=re.I)[0]
+    if not re.search(rf"^### v{re.escape(version)} ", notes, re.M):
+        errors.append(f"Expand the v{version} summary in Marketplace Release Notes.")
+    installation = content.get("Installation", "")
+    option = installation.partition("### Option A - Marketplace")[2].partition("\n### ")[0]
+    if not re.search(rf"\bselect\s+\*\*v{re.escape(version)}\*\*", option, re.I):
+        errors.append(f"Identify v{version} as the Marketplace install choice when available.")
+    if f"](https://github.com{REPO_PATH}/releases/latest)" not in option:
+        errors.append("Link Marketplace readers to the latest published Stable release.")
+    for section in ("upgrade-and-verification", "rollback"):
+        if f"](docs/releases/v{version}.md#{section})" not in content.get("TL;DR", ""):
+            errors.append(f"Link the README to v{version} for {section}.")
     return errors
 
 
@@ -266,6 +514,9 @@ def check_sources(root: Path, wiki_root: Path | None = None) -> list[str]:
         errors.append("PR template lost the reserved Maintainer notes contract.")
     version = json.loads((root / "custom_components/humidity_intelligence/manifest.json").read_text(encoding="utf-8"))["version"]
     if "-" not in version:
+        if stable_guide_version(changelog) != f"v{version}":
+            errors.append(f"Match the Stable changelog entry to manifest v{version}.")
+        errors.extend(_check_stable_readme(readme, version))
         release = root / "docs/releases" / f"v{version}.md"
         if not release.is_file() or "## A note from Senyo" not in release.read_text(encoding="utf-8"):
             errors.append("Stable release notes must retain the maintainer's personal notes section.")

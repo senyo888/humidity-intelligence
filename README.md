@@ -9,7 +9,7 @@
 [![Latest Release](https://img.shields.io/github/v/release/senyo888/Humidity-Intelligence?display_name=tag&sort=semver)](https://github.com/senyo888/Humidity-Intelligence/releases)
 [![Project Site](https://img.shields.io/badge/Project%20Site-GitHub%20Pages-5aa8d6)](https://senyo888.github.io/humidity-intelligence/)
 [![Available in Marketplace](https://img.shields.io/badge/Available%20in-Marketplace-41BDF5?logo=home-assistant&logoColor=white)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=senyo888&repository=humidity-intelligence&category=integration)
-[![Manifest Version](https://img.shields.io/badge/dynamic/json?label=Manifest%20Version&query=%24.version&url=https%3A%2F%2Fraw.githubusercontent.com%2Fsenyo888%2FHumidity-Intelligence%2Fmain%2Fcustom_components%2Fhumidity_intelligence%2Fmanifest.json&color=blue)](https://github.com/senyo888/Humidity-Intelligence/blob/main/custom_components/humidity_intelligence/manifest.json)
+[![Manifest on main](https://img.shields.io/badge/dynamic/json?label=Manifest%20on%20main&query=%24.version&url=https%3A%2F%2Fraw.githubusercontent.com%2Fsenyo888%2FHumidity-Intelligence%2Fmain%2Fcustom_components%2Fhumidity_intelligence%2Fmanifest.json&color=blue)](https://github.com/senyo888/Humidity-Intelligence/blob/main/custom_components/humidity_intelligence/manifest.json)
 [![License](https://img.shields.io/github/license/senyo888/Humidity-Intelligence)](LICENSE)
 [![Sponsor](https://img.shields.io/badge/Sponsor-GitHub%20Sponsors-ea4aaa?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/senyo888)
 [![Star Humidity Intelligence](https://img.shields.io/badge/Star%20%2F%20Support-Humidity%20Intelligence-2ea44f?logo=github&logoColor=white)](https://github.com/senyo888/humidity-intelligence)
@@ -76,11 +76,11 @@ HI flags incomplete readings and counts rooms even when their names stay private
 
 Humidity Intelligence coordinates humidity and air quality in Home Assistant. It selects one ventilation response per cycle and evaluates humidification separately. With an outdoor sensor, HI can also tell you when opening a window could help.
 
-**Current Stable · [v2.3.0 — HI MCP](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.3.0)** requires Home Assistant **2026.12.2 or newer**. Its six read-only tools are off by default. In signed-in Assist, ask about a shared room and follow up for clarification.
+**[v2.3.1 — Talking with HI](docs/releases/v2.3.1.md)** requires Home Assistant **2026.12.2 or newer**. In signed-in Assist, ask why HI made a decision or which fans match its request. All six read-only tools are off by default.
 
-**Upgrading?** Back up Home Assistant, your package, settings and saved cards. Install the complete update and restart Home Assistant. Refresh the HI mappings, then re-export each Mobile and Tablet layout you use. For **revision 73 or earlier**, replace the entire Manual-card YAML with **revision 74**. Keep the v2.2.0 standalone Ventilation Guidance card.
+**Upgrading to v2.3.1?** Wait for any active CO response to end. Back up Home Assistant, the package, settings and saved cards. Install the complete update and restart Home Assistant. Keep **revision 77** layouts from RC.1 and the standalone Ventilation Guidance card. For **revision 76 or earlier**, refresh the HI mappings, re-export each Mobile and Tablet layout you use and replace the entire Manual-card YAML.
 
-[Upgrade and verification](docs/releases/v2.3.0.md#upgrade-and-verification) · [Rollback](docs/releases/v2.3.0.md#rollback)
+[Latest Stable](https://github.com/senyo888/humidity-intelligence/releases/latest) · [Upgrade and verification](docs/releases/v2.3.1.md#upgrade-and-verification) · [Rollback](docs/releases/v2.3.1.md#rollback)
 
 ---
 
@@ -482,38 +482,43 @@ must be reviewable from tracked repository files.
 
 ## Current Release Highlights
 
-**[v2.3.0 — HI MCP](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.3.0)** · Published 20 December 2026. Ask about a window recommendation, a warning or an output that needs attention. In Assist, follow up with “Please explain” to check the readings again. [What changed since v2.2.0](docs/releases/v2.3.0.md)
+**[v2.3.1 — Talking with HI](docs/releases/v2.3.1.md)** explains the Reason field in signed-in Assist and compares fan reports with HI’s last request. It also fixes stale danger readings at startup and duplicate humidity samples in the seven-day mean. [What changed since v2.3.0](docs/releases/v2.3.1.md#what-changes-from-v230)
 
 ---
 
 ## Installation
 
-**Stable v2.3.0** requires Home Assistant **2026.12.2** or newer. Back up before upgrading Core. Confirm the version offered by your package manager and the version running after restart. Restarting resets Stability Score sampling.
+**v2.3.1** requires Home Assistant **2026.12.2 or newer**. Wait for any active CO response to end before upgrading or rolling back. Back up before upgrading Core. Check the version offered and the version loaded after restart. Restarting resets Stability Score sampling.
 
-Run `humidity_intelligence.refresh_ui`, then export with `view_cards` or `dump_cards`. Replace saved Mobile and Tablet layouts through revision 73, including RC.2, with complete revision 74 exports. Refresh any saved reference to a renamed Output Status entity. [Upgrade and rollback](docs/releases/v2.3.0.md)
+Keep **revision 77** cards from [RC.1](docs/releases/v2.3.1-rc.1.md). For **revision 76 or earlier**, including v2.3.0 revision 74, run `humidity_intelligence.refresh_ui`, export with `view_cards` or `dump_cards` and replace each complete Mobile and Tablet layout. Refresh any saved reference to a renamed Output Status entity. [Upgrade and rollback](docs/releases/v2.3.1.md#upgrade-and-verification)
 
 Choose which of the [three access routes](#hi-mcp) to enable. Approve Assist in both HI and the agent. Cloud providers may retain answers. Shared devices require a trusted local adapter and explicit HI approval. The [example adapter](tools/household_adapter/README.md) is a separate development tool. Review existing grants before upgrading. Reapprove shared connections after restart. All three [room-name lists](docs/assist-answers.md#room-names-in-explanations) start empty.
 
-### Option A - Marketplace or HACS (Recommended)
+<a id="option-a---marketplace-or-hacs-recommended"></a>
 
-Select **[v2.3.0](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.3.0)** when your package manager offers it.
-For earlier download limitations, see
-[exact-tag recovery](docs/release-packaging.md#earlier-versions-and-current-evidence-limits)
-if you need an older package.
+### Option A - Marketplace (Recommended)
 
-On **2026.11+**, open **Settings → Marketplace**, find **Humidity Intelligence**,
-select the intended available version, then **Install**. A fresh installation can
-open its setup flow directly. For historical releases on earlier Core versions, open **HACS →
-Integrations**, select the intended version, download HI, restart, and add it through
-**Settings → Devices & services**. Updates require a full restart.
+Open **Settings → Marketplace** and find **Humidity Intelligence**. Check the
+[latest Stable release](https://github.com/senyo888/humidity-intelligence/releases/latest).
+For this guide, select **v2.3.1** when offered and choose **Install**.
+[v2.3.1-rc.1](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.3.1-rc.1)
+is a separate opt-in prerelease. A fresh installation can open setup directly.
+Updates require a full Home Assistant restart.
+
+Marketplace takes over existing HACS installations on supported Core versions.
+Standalone HACS cannot install v2.3.0 or v2.3.1. For older compatible releases on
+earlier Core versions, use **HACS → Integrations**, select the intended version,
+download HI, restart and add it through **Settings → Devices & services**.
 
 <!-- ha-marketplace:exclude-start -->
 [![Open Humidity Intelligence in Home Assistant Marketplace](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=senyo888&repository=humidity-intelligence&category=integration)
 
 [Open in HACS for earlier releases](https://my.home-assistant.io/redirect/hacs_repository/?owner=senyo888&repository=humidity-intelligence&category=integration)
+
+The Marketplace button opens the repository page and it does not install automatically.
 <!-- ha-marketplace:exclude-end -->
 
-The button opens the repository page; it does not install automatically. See the
+See the
 [older-version installation limits](docs/release-packaging.md#earlier-versions-and-current-evidence-limits)
 and [2026.11 compatibility](docs/home-assistant-2026.11.md), including corrected AQ units.
 
@@ -566,7 +571,7 @@ The following projects power the visual layer of Humidity Intelligence:
 
 ### Installation Notes
 
-- Install frontend cards through Marketplace or the legacy HACS **Frontend** section.
+- Install frontend cards through Marketplace on supported Core versions.
 - After installing, hard refresh your browser or use a new session to avoid caching issues.
 - If you skip these, the system still runs, but UI elements may not render correctly.
 
@@ -584,7 +589,7 @@ These tools are foundational to the Home Assistant ecosystem and give the dashbo
 
 If you are unsure:
 
-1. Open Marketplace or HACS
+1. Open Marketplace
 2. Install the frontend dependencies above
 3. Continue with the configuration flow
 
@@ -634,7 +639,7 @@ Setup shape:
 8. Alerts and CO Emergency
 9. UI cards and optional dashboard add-on status
 
-**New in v2.3.0.** Choose **Back to humidifiers** on the Air Quality
+**Since v2.3.0.** Choose **Back to humidifiers** on the Air Quality
 page if you need to add a missing sensor. From **Zones**, go back to
 **Temperature change settings** or directly to **Sensors** if you have no
 temperature sensors. **Back to sensors** keeps your last confirmed trend
@@ -808,7 +813,7 @@ CO emergency pressure. Details are in
 
 ## Release Notes
 
-### v2.3.1-rc.1 — Talking with HI (unpublished)
+### v2.3.1 — Talking with HI (Stable)
 
 ![Humidity Intelligence v2.3.1 · HI MCP · Conversational continuity](assets/release_banner/v2.3.1_hi-mcp.png)
 
@@ -844,16 +849,31 @@ or who started a fan.
 - When air quality alerts share a fan, HI checks whether the earlier
   alert still needs it as the newer one ends.
 - Mobile and Tablet show **Unknown** for assumed or restored output states.
+- When the seven-day mean changes, HI no longer sends duplicate house
+  readings to the Statistics helper. You can keep your existing helper.
+- Humidity, mould and condensation danger sensors now update regardless of
+  the order in which Home Assistant loads them.
 
-HI resumes saved CO protection after restart. Every source needs a change
-under four minutes old throughout a new two-minute hold. Steady lows can
+HI can resume CO protection after restart if it saved the emergency.
+Every source must stay below the clear threshold throughout a new two-minute
+hold, with a qualifying change less than four minutes old. Steady lows can
 keep protection active indefinitely. [CO clearance rules](docs/home-assistant-2026.11.md#air-quality-units-and-co-clearance)
 
-For Mobile and Tablet through revision 76, refresh mappings and replace
-both cards. Revision 77 shows Auto over a retained speed.
-[Changes, upgrade and rollback](docs/releases/v2.3.1-rc.1.md)
+Keep revision 77 cards from the published RC.1. For Mobile and Tablet
+through revision 76, refresh the mappings, export and replace each full
+layout. Revision 77 shows Auto when a running fan reports that preset,
+even if it retains a percentage.
+[Changes, upgrade and rollback](docs/releases/v2.3.1.md)
 
-### v2.3.0 — HI MCP (Current Stable)
+<!-- The version guide stays expanded. CHANGELOG.md retains the complete history. -->
+<details>
+<summary>Previous Releases</summary>
+
+### v2.3.1-rc.1 — Talking with HI (prerelease)
+
+Published 1 January 2027. [Release and downloads](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.3.1-rc.1) · [Changes, upgrade and rollback](docs/releases/v2.3.1-rc.1.md)
+
+### v2.3.0 — HI MCP
 
 Published 20 December 2026. [Release and downloads](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.3.0) · [Join the HI MCP discussion](https://github.com/senyo888/humidity-intelligence/discussions/181)
 
@@ -872,11 +892,6 @@ Choose room names separately for each route. An answer can name several shared r
 Requires Home Assistant 2026.12.2 or newer. Refresh the mappings and replace both full cards with revision 74 exports, including when upgrading from RC.2. The admin-only `v205_release_check` accepts 2.3.0.
 
 [Upgrade and rollback](docs/releases/v2.3.0.md) · [Remove HI selections before downgrading](docs/mcp-answers.md#stop-access-or-roll-back)
-
-<!-- Current Stable is expanded. Earlier releases and candidates remain
-under Previous Releases; CHANGELOG.md retains the complete detailed history. -->
-<details>
-<summary>Previous Releases</summary>
 
 ### Earlier v2.3 candidates · Unpublished
 
@@ -1148,7 +1163,7 @@ This candidate was not published as a beta or made available through HACS.
 
 Earlier candidate entries retain their original preparation and validation scope.
 References to the published Stable at those checkpoints are historical; see
-[v2.3.0](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.3.0) for the current Stable release.
+[GitHub Releases](https://github.com/senyo888/humidity-intelligence/releases/latest) for the latest Stable version.
 
 <a id="v2012-maintenance-candidate-not-published"></a>
 

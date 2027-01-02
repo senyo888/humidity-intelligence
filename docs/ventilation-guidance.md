@@ -18,7 +18,7 @@ guidance off, choose **Turn off ventilation guidance**, then **Save changes**.
 
 ## Why can I see window advice while Air Control is on hold?
 
-**New in the unpublished v2.3.0-beta.13 candidate.**
+**Since v2.3.0.**
 
 Air Control shows what HI has decided for the equipment. The window logo
 shows how airing could affect the rooms. If every configured presence

@@ -1,6 +1,10 @@
 # Accepted Stability Score baseline
 
-Status: accepted functional and presentation contract in
+For [v2.3.1 upgrades](releases/v2.3.1.md#upgrade-and-verification), Mobile and
+Tablet use **revision 77**. Keep unchanged revision 77 layouts from the
+published RC.1. Replace saved layouts at revision 76 or earlier.
+
+The following historical baseline records the accepted functional and presentation contract in
 [published Stable v2.1.1](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.1.1),
 released on 24 October 2026. Both V2 layouts use revision 13, with Stability schema 3
 and formula 4 retained. Publication does not establish installation; check the version
@@ -400,6 +404,11 @@ its own manifest and package identity. RC.1 validation is not final-package regi
 
 ## Installation, compatibility and rollback
 
+For v2.3.1, follow the [upgrade](releases/v2.3.1.md#upgrade-and-verification)
+or [rollback](releases/v2.3.1.md#rollback) instructions for both layouts.
+
+### Historical v2.1.1 instructions
+
 V2.1.1 uses V2 UI revision **13** for both layouts, superseding revisions 1–12,
 with stamp schema/generator 1 and Stability schema 3/formula 4 retained.
 No configuration, entity-registry or stored-data migration is required. Existing
@@ -414,7 +423,7 @@ an older renderer. Existing v2.1.1-beta.4 and v2.1.1-rc.1 revision-13 cards rema
 compatible with final v2.1.1 and need no extra export solely for that version bump.
 V1 Mobile has no revision indicator; older copies missing the v2.1.0 RC Drift fix
 still need replacement YAML. Pasted cards do not update themselves. Validate Mobile,
-Tablet and the cards actually in use; see [current upgrade guidance](releases/v2.1.1.md#updating-and-rollback).
+Tablet and the cards actually in use; see [v2.1.1 upgrade guidance](releases/v2.1.1.md#updating-and-rollback).
 
 Verify dialog open/dismiss/reopen on the actual phone and tablet clients, including
 after telemetry refresh. Clients without native modal support must open Diagnostics

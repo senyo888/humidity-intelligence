@@ -20,8 +20,8 @@ Follow the [site guide](../site/README.md) for the homepage layout. Put
 **How steady has your home been?** Link each section to its guide. Explain
 everyday control before introducing releases.
 
-Show the HI MCP artwork, signed-in Assist example and published Stable release
-details together. Keep the [HI MCP community discussion](https://github.com/senyo888/humidity-intelligence/discussions/181)
+Show the HI MCP artwork, signed-in Assist example and Stable guide version
+together. Link to the latest published Stable release. Keep the [HI MCP community discussion](https://github.com/senyo888/humidity-intelligence/discussions/181)
 visible beside the example without expanding the setup instructions. Place
 **Ventilation Guidance** and its v2.2 artwork after the Stable upgrade guidance.
 Keep the v2.1 artwork, LEDs and pause control in the
@@ -46,7 +46,9 @@ House review must assess these authority boundaries as well as internal consiste
 
 ## Canonical Version Model
 
-- `2.3.1-rc.1` is an unpublished release candidate. **UI revision advanced** from 76 in `2.3.1-beta.1` and 74 in `2.3.0` to 77. Both Native Outputs layouts show Auto ahead of a retained percentage. Stamp schema 1, generator contract 1 and the standalone card are unchanged. Refresh mappings and replace complete Mobile and Tablet layouts through revision 76. Both packages still require `helpers/evidence_request.py`. [Upgrade and rollback](releases/v2.3.1-rc.1.md).
+- `2.3.1` (Stable). **UI unchanged and compatible** against the published `2.3.1-rc.1`. Mobile and Tablet retain revision 77, stamp schema 1 and generator contract 1. The standalone card and generated layouts are unchanged. Keep both complete revision 77 layouts. For revision 76 or earlier, including v2.3.0 at 74, refresh mappings and replace both complete layouts. The controller builder and admin release check accept the exact Stable version. [Upgrade and rollback](releases/v2.3.1.md).
+
+- [`2.3.1-rc.1`](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.3.1-rc.1) was published as a prerelease on 1 January 2027. **UI revision advanced** from 76 in `2.3.1-beta.1` and 74 in `2.3.0` to 77. Both Native Outputs layouts show Auto ahead of a retained percentage. Stamp schema 1, generator contract 1 and the standalone card are unchanged. Refresh mappings and replace complete Mobile and Tablet layouts through revision 76. Both packages still require `helpers/evidence_request.py`. [Upgrade and rollback](releases/v2.3.1-rc.1.md).
 
 - `2.3.1-beta.1` is an unpublished candidate. **UI revision advanced** against `2.3.0`. Mobile and Tablet advance from 74 to 76. Revision 75 added assumed and restored output labels. Revision 76 updates the shared renderer to embed the same artwork from `brand/icon@2x.png`. Refresh the mappings and replace both full layouts through revision 75. The stamp format and its interpretation are unchanged, so schema 1 and generator contract 1 still apply. The standalone card is unchanged. The controller package now requires `helpers/evidence_request.py`. [Candidate changes and rollback](releases/v2.3.1-beta.1.md).
 
@@ -143,9 +145,11 @@ must remain aligned with the
 `custom_components/humidity_intelligence/manifest.json` version contained in the
 published GitHub Release/tag.
 
-Current Stable is **[v2.3.0](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.3.0)**, published on 20 December 2026. See [upgrade and verification](releases/v2.3.0.md#upgrade-and-verification) and [rollback](releases/v2.3.0.md#rollback).
+See [GitHub Releases](https://github.com/senyo888/humidity-intelligence/releases/latest) for the latest published Stable version. [v2.3.1 upgrade and rollback](releases/v2.3.1.md) cover revision 77.
 
-Previous Stable **[v2.2.0](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.2.0)**, published on 6 December 2026. See the [card upgrade and rollback instructions](releases/v2.2.0.md#updating-and-rollback).
+**[v2.3.0](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.3.0)**, published on 20 December 2026. See [upgrade and verification](releases/v2.3.0.md#upgrade-and-verification) and [rollback](releases/v2.3.0.md#rollback).
+
+**[v2.2.0](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.2.0)**, published on 6 December 2026. See the [card upgrade and rollback instructions](releases/v2.2.0.md#updating-and-rollback).
 
 Earlier Stable **[v2.1.3](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.1.3)**, published on 24 November 2026. See the [card upgrade and rollback instructions](releases/v2.1.3.md#updating-and-rollback).
 
@@ -426,8 +430,9 @@ record:
 
 ## README Release-Note Structure
 
-The README keeps the current Published Stable summary expanded, alongside a current
-candidate when one exists. Preceding Stable releases and earlier candidates belong
+The README keeps the Stable summary for this source version expanded, alongside
+a current candidate when one exists. The [published Stable release](https://github.com/senyo888/humidity-intelligence/releases/latest)
+can differ from the version in the guide. Preceding Stable releases and earlier candidates belong
 in the collapsible
 `Previous Releases` container, with their historical publication facts and links
 preserved. Move a displaced current summary into that container when a newer release
