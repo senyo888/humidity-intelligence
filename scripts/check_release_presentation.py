@@ -42,21 +42,29 @@ _BLANK_LINE = re.compile(r"^ *\r?\n?\Z")
 class _ReleaseHistory(HTMLParser):
     """Recognise a real disclosure across lines, ignoring comments and attributes."""
 
-    found = False
+    def __init__(self):
+        super().__init__()
+        self.lines: list[str] = []
+        self.in_comment = False
+        self.found = False
 
     def handle_starttag(self, tag, attrs):
         if tag == "details":
             self.found = True
 
-    @property
-    def in_comment(self) -> bool:
-        # HTMLParser buffers an unfinished token until its next feed. A literal
-        # opener in a quoted attribute or script is not a pending comment.
-        return not self.cdata_elem and self.rawdata.startswith("<!--")
-
-    def starts_here(self, line: str) -> bool:
+    def finish_block(self) -> bool:
+        if not self.lines:
+            return False
+        # HTMLParser can defer short incremental feeds. Parse the complete
+        # Markdown block at once, carrying only an unfinished HTML comment.
+        self.reset()
         self.found = False
-        self.feed(line)
+        prefix = "<!--\n" if self.in_comment else ""
+        self.feed(prefix + "".join(self.lines))
+        self.lines.clear()
+        # The pending token must be a comment, not quoted text or script data.
+        self.in_comment = not self.cdata_elem and self.rawdata.startswith("<!--")
+        self.close()
         return self.found
 
 
@@ -98,7 +106,8 @@ def _visible_lines(body: str, *, top_level_only: bool = False) -> Iterator[tuple
     """Scan the document once, keeping source bounds for verbatim PR notes."""
     fence = ""
     html_end: re.Pattern[str] | None = None
-    history = None
+    history = None if top_level_only else _ReleaseHistory()
+    html_start = 0
     paragraph = False
     indents = [0]
     empty_item = False
@@ -118,14 +127,16 @@ def _visible_lines(body: str, *, top_level_only: bool = False) -> Iterator[tuple
             paragraph = False
             indents.pop()
         text = text[indents[-1]:]
+        if html_end is None and history and history.finish_block():
+            yield html_start, start, "<details>\n"
         if fence:
             closing = r" {0,3}" + re.escape(fence[0]) + r"{" + str(len(fence)) + r",} *"
             if re.fullmatch(closing, text.rstrip("\r\n")):
                 fence = ""
             continue
         if html_end:
-            if history and history.starts_here(text):
-                yield start, offset, "<details>\n"
+            if history and history.lines:
+                history.lines.append(text)
             if html_end.search(text):
                 html_end = None
             continue
@@ -157,14 +168,11 @@ def _visible_lines(body: str, *, top_level_only: bool = False) -> Iterator[tuple
             continue
         html_end = _html_block_end(block, paragraph)
         if html_end:
-            # Retain the boundary of collapsed release history without
-            # counting any text inside the HTML block as Markdown.
-            # A blank line ends the Markdown block, but an HTML comment can
-            # span several blocks. Keep only that unfinished parser state.
-            if not (history and history.in_comment):
-                history = _ReleaseHistory() if not top_level_only and html_end is _BLANK_LINE else None
-            if history and history.starts_here(text):
-                yield start, offset, "<details>\n"
+            # Markdown ends these blocks on a blank line. A comment inside
+            # one may still hide a disclosure in a later block.
+            if history and (html_end is _BLANK_LINE or history.in_comment):
+                html_start = start
+                history.lines.append(text)
             if html_end.search(block):
                 html_end = None
             paragraph = False
@@ -174,6 +182,8 @@ def _visible_lines(body: str, *, top_level_only: bool = False) -> Iterator[tuple
             continue
         if not top_level_only or len(indents) == 1:
             yield start, offset, text
+    if history and history.finish_block():
+        yield html_start, offset, "<details>\n"
 
 
 def _section_title(line: str) -> str | None:

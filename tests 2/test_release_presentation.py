@@ -504,6 +504,22 @@ def test_comment_does_not_extend_the_markdown_block_for_pr_notes():
     assert module.check_pr_notes(body.replace("Keep.", "Changed."), body)
 
 
+@pytest.mark.parametrize("newline", ["\n", "\r\n"])
+def test_short_comment_close_after_long_example_reveals_summary(marketplace_guide, newline):
+    example = "<section>\n<!-- The archived instructions are an example only.\n\n<details>\n-->"
+    guide = marketplace_guide.replace("### v3.0.0", example + "\n\n### v3.0.0")
+    assert module._check_stable_readme(guide.replace("\n", newline), "3.0.0") == []
+
+
+@pytest.mark.parametrize("newline", ["\n", "\r\n"])
+def test_short_tag_close_after_long_attribute_still_hides_summary(marketplace_guide, newline):
+    history = '<div>\n<details title="Release notes for earlier versions\nof HI\n">'
+    guide = marketplace_guide.replace("### v3.0.0", history + "\n\n### v3.0.0")
+    assert module._check_stable_readme(guide.replace("\n", newline), "3.0.0") == [
+        "Expand the v3.0.0 summary in Marketplace Release Notes."
+    ]
+
+
 def test_multiline_disclosure_still_hides_the_marketplace_summary(marketplace_guide):
     history = '<div>\r\n<details\r\n  class="archive">\r\n\r\n### v3.0.0'
     guide = marketplace_guide.replace("### v3.0.0", history)
