@@ -466,6 +466,44 @@ def test_only_real_disclosures_hide_the_marketplace_summary(marketplace_guide, e
     assert module._check_stable_readme(guide, "3.0.0") == []
 
 
+@pytest.mark.parametrize("newline", ["\n", "\r\n"])
+@pytest.mark.parametrize("example", [
+    "<div><!--\n\n<details>\n-->",
+    "<div>\n<!-- example\n \n<details>\n</details>\n-->",
+    "<section><!-- first --><!-- second\n\n\n<DETAILS open>\n\n<div>-->",
+])
+def test_commented_disclosure_across_blocks_keeps_summary_visible(
+    marketplace_guide, newline, example
+):
+    guide = marketplace_guide.replace("### v3.0.0", example + "\n\n### v3.0.0")
+    assert module._check_stable_readme(guide.replace("\n", newline), "3.0.0") == []
+
+
+@pytest.mark.parametrize("example", [
+    "<div><!--\n\n<details>\n--><details>",
+    "<div><!--\n\n<details>\n-->\n\n<details>",
+    '<div title="<!--">\n\n<details>',
+    "<div><!--\n\n<details>\n\n### v3.0.0 — Hidden\n\n<div>--><details>",
+])
+def test_real_history_after_a_comment_still_hides_the_summary(marketplace_guide, example):
+    guide = marketplace_guide.replace("### v3.0.0", example + "\n\n### v3.0.0")
+    assert module._check_stable_readme(guide, "3.0.0") == [
+        "Expand the v3.0.0 summary in Marketplace Release Notes."
+    ]
+
+
+def test_earlier_disclosure_does_not_freeze_an_open_comment(marketplace_guide):
+    example = "<details>Example</details><!--\n\n<div>-->\n\n"
+    guide = marketplace_guide.replace("## Release Notes", example + "## Release Notes")
+    assert module._check_stable_readme(guide, "3.0.0") == []
+
+
+def test_comment_does_not_extend_the_markdown_block_for_pr_notes():
+    body = "<div><!--\n\n## Maintainer notes\nKeep.\n\n<div>-->\n"
+    assert module.notes_block(body) == "Keep.\n\n<div>-->\n"
+    assert module.check_pr_notes(body.replace("Keep.", "Changed."), body)
+
+
 def test_multiline_disclosure_still_hides_the_marketplace_summary(marketplace_guide):
     history = '<div>\r\n<details\r\n  class="archive">\r\n\r\n### v3.0.0'
     guide = marketplace_guide.replace("### v3.0.0", history)

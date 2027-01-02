@@ -48,9 +48,14 @@ class _ReleaseHistory(HTMLParser):
         if tag == "details":
             self.found = True
 
+    @property
+    def in_comment(self) -> bool:
+        # HTMLParser buffers an unfinished token until its next feed. A literal
+        # opener in a quoted attribute or script is not a pending comment.
+        return not self.cdata_elem and self.rawdata.startswith("<!--")
+
     def starts_here(self, line: str) -> bool:
-        if self.found:
-            return False
+        self.found = False
         self.feed(line)
         return self.found
 
@@ -119,10 +124,10 @@ def _visible_lines(body: str, *, top_level_only: bool = False) -> Iterator[tuple
                 fence = ""
             continue
         if html_end:
+            if history and history.starts_here(text):
+                yield start, offset, "<details>\n"
             if html_end.search(text):
                 html_end = None
-            elif history and history.starts_here(text):
-                yield start, offset, "<details>\n"
             continue
 
         block = text.rstrip("\r\n")
@@ -154,7 +159,10 @@ def _visible_lines(body: str, *, top_level_only: bool = False) -> Iterator[tuple
         if html_end:
             # Retain the boundary of collapsed release history without
             # counting any text inside the HTML block as Markdown.
-            history = _ReleaseHistory() if not top_level_only and html_end is _BLANK_LINE else None
+            # A blank line ends the Markdown block, but an HTML comment can
+            # span several blocks. Keep only that unfinished parser state.
+            if not (history and history.in_comment):
+                history = _ReleaseHistory() if not top_level_only and html_end is _BLANK_LINE else None
             if history and history.starts_here(text):
                 yield start, offset, "<details>\n"
             if html_end.search(block):
@@ -162,6 +170,8 @@ def _visible_lines(body: str, *, top_level_only: bool = False) -> Iterator[tuple
             paragraph = False
             continue
         paragraph = bool(text.strip()) and not re.match(r" {0,3}(?:#{1,6}(?:\s|$)|>)", text)
+        if history and history.in_comment:
+            continue
         if not top_level_only or len(indents) == 1:
             yield start, offset, text
 
