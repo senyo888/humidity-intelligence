@@ -195,8 +195,9 @@ def test_guide_version_follows_the_changelog():
     assert module._check_homepage(updated, "## Unreleased")
 
 
-def test_marketplace_reads_the_stable_guide_outside_exclusions():
-    guide = """## TL;DR
+@pytest.fixture
+def marketplace_guide():
+    return """## TL;DR
 [Upgrade](docs/releases/v3.0.0.md#upgrade-and-verification)
 [Rollback](docs/releases/v3.0.0.md#rollback)
 
@@ -214,6 +215,10 @@ GitHub shortcut
 ### v2.9.0 — Stable
 </details>
 """
+
+
+def test_marketplace_reads_the_stable_guide_outside_exclusions(marketplace_guide):
+    guide = marketplace_guide
     assert module._check_stable_readme(guide, "3.0.0") == []
     for old, new in (
         ("Select **v3.0.0**", "Select **v2.9.0**"),
@@ -226,6 +231,39 @@ GitHub shortcut
     ):
         assert module._check_stable_readme(guide.replace(old, new), "3.0.0"), new
     assert module._check_stable_readme(guide, "3.0.1")
+
+
+@pytest.mark.parametrize("opening,closing", [
+    ("```markdown", "```"),
+    ("  ~~~md", "~~~~"),
+    ("````md\n```", "````"),
+    ("~~~\n```", "~~~"),
+    ("```", ""),
+])
+def test_marketplace_rejects_example_only_release_heading(marketplace_guide, opening, closing):
+    heading = "### v3.0.0 — Stable"
+    guide = marketplace_guide.replace(heading, f"{opening}\n{heading}\n{closing}")
+    assert module._check_stable_readme(guide, "3.0.0") == [
+        "Expand the v3.0.0 summary in Marketplace Release Notes."
+    ]
+
+
+@pytest.mark.parametrize("example", [
+    "```markdown\n<details>\n## Release Notes\n### v2.9.0 — Stable\n</details>\n```\n",
+    "- ```markdown\n  example\n  ```\n\n",
+    "1. ~~~md\n   <details>\n   ~~~\n\n",
+    "- ```\n  example\n\n",  # A dedent ends the list and its unclosed fence.
+    "- Example\n  ~~~md\n  example\n\n",
+])
+def test_marketplace_accepts_visible_heading_after_fenced_example(marketplace_guide, example):
+    guide = marketplace_guide.replace("### v3.0.0", example + "### v3.0.0")
+    assert module._check_stable_readme(guide, "3.0.0") == []
+
+
+def test_marketplace_install_choice_must_be_outside_examples(marketplace_guide):
+    choice = "Select **v3.0.0** when available."
+    guide = marketplace_guide.replace(choice, f"~~~\n{choice}\n~~~")
+    assert module._check_stable_readme(guide, "3.0.0")
 
 
 def test_reserved_notes_survive_agent_summary_changes():

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from collections.abc import Iterator
 from html.parser import HTMLParser
 import json
 from pathlib import Path
@@ -16,26 +17,41 @@ NOTES = "## Maintainer notes"
 RESERVED = "<!-- Reserved for the maintainer's manual notes. -->"
 
 
-def _section_headings(body: str) -> list[tuple[str, int, int]]:
-    """Locate level-two ATX headings outside fenced Markdown examples."""
-    headings = []
+def _unfenced_lines(body: str) -> Iterator[tuple[int, str]]:
+    """Yield original offsets and complete lines outside Markdown code fences."""
     fence = ""
+    list_indent = 0
     offset = 0
     for line in body.splitlines(keepends=True):
-        text = line.rstrip("\r\n")
+        text = line.rstrip("\r\n").expandtabs(4)
+        # A fence inside a list item ends when the next line leaves the item.
+        if list_indent and text.strip() and not text.startswith(" " * list_indent):
+            fence = ""
+            list_indent = 0
         if fence:
-            if re.fullmatch(r" {0,3}" + re.escape(fence[0]) + r"{" + str(len(fence)) + r",}[ \t]*", text):
+            closing = r" {0,3}" + re.escape(fence[0]) + r"{" + str(len(fence)) + r",} *"
+            if re.fullmatch(closing, text[list_indent:]):
                 fence = ""
         else:
-            opening = re.match(r" {0,3}(`{3,}|~{3,})(.*)$", text)
+            marker = re.match(r" {0,3}(?:[-+*]|[0-9]{1,9}[.)]) {1,4}", text)
+            if marker:
+                list_indent = marker.end()
+            opening = re.match(r" {0,3}(`{3,}|~{3,})(.*)$", text[list_indent:])
             if opening and not (opening[1][0] == "`" and "`" in opening[2]):
                 fence = opening[1]
             else:
-                heading = re.fullmatch(r" {0,3}##(?:[ \t]+(.*))?", text)
-                if heading:
-                    title = re.sub(r"[ \t]+#+[ \t]*$", "", heading[1] or "").strip()
-                    headings.append((title, offset, offset + len(line)))
+                yield offset, line
         offset += len(line)
+
+
+def _section_headings(body: str) -> list[tuple[str, int, int]]:
+    """Locate level-two ATX headings outside fenced Markdown examples."""
+    headings = []
+    for offset, line in _unfenced_lines(body):
+        heading = re.fullmatch(r" {0,3}##(?:[ \t]+(.*))?", line.rstrip("\r\n"))
+        if heading:
+            title = re.sub(r"[ \t]+#+[ \t]*$", "", heading[1] or "").strip()
+            headings.append((title, offset, offset + len(line)))
     return headings
 
 
@@ -242,7 +258,8 @@ def _check_stable_readme(readme: str, version: str) -> list[str]:
     content = {}
     for i, (name, _, offset) in enumerate(sections):
         stop = sections[i + 1][1] if i + 1 < len(sections) else len(visible)
-        content[name] = visible[offset:stop]
+        # Example headings, links and disclosure tags are not rendered instructions.
+        content[name] = "".join(line for _, line in _unfenced_lines(visible[offset:stop]))
     notes = re.split(r"<details\b", content.get("Release Notes", ""), maxsplit=1, flags=re.I)[0]
     if not re.search(rf"^### v{re.escape(version)} ", notes, re.M):
         errors.append(f"Expand the v{version} summary in Marketplace Release Notes.")
