@@ -39,6 +39,14 @@ _COMPLETE_TAG = re.compile(
 _BLANK_LINE = re.compile(r"^ *\r?\n?\Z")
 
 
+# In Markdown prose, only raw HTML reaches the browser unescaped. Skip
+# backslash escapes and code spans before looking for comments or tags.
+_INLINE_HTML = re.compile(
+    r"\\.|(?<!`)(?P<ticks>`+)(?!`).*?(?<!`)(?P=ticks)(?!`)"
+    rf"|(?P<html><!--.*?-->|{_COMPLETE_TAG.pattern})",
+)
+
+
 class _ReleaseHistory(HTMLParser):
     """Recognise a real disclosure across lines, ignoring comments and attributes."""
 
@@ -52,6 +60,15 @@ class _ReleaseHistory(HTMLParser):
     def handle_starttag(self, tag, attrs):
         if tag == "details":
             self.found = True
+
+    def finish_prose(self, lines: list[str]) -> bool:
+        # A soft break separates attributes like a space. Scan a paragraph
+        # together so quoted values, comments and code spans can wrap.
+        for match in _INLINE_HTML.finditer(" ".join(lines)):
+            if match["html"]:
+                self.lines.append(match["html"])
+        lines.clear()
+        return self.finish_block()
 
     def finish_block(self) -> bool:
         # Only adjacent HTML blocks can continue a tag. A comment may
@@ -117,6 +134,7 @@ def _visible_lines(body: str, *, top_level_only: bool = False) -> Iterator[tuple
     html_end: re.Pattern[str] | None = None
     history = None if top_level_only else _ReleaseHistory()
     html_start = 0
+    hidden_prose: list[str] = []
     paragraph = False
     indents = [0]
     empty_item = False
@@ -157,6 +175,7 @@ def _visible_lines(body: str, *, top_level_only: bool = False) -> Iterator[tuple
             continue
         # Each marker opens its own item, even on the same line. Keep all
         # depths so a partial dedent can end just the innermost example.
+        indent = indents[-1]
         while not (rule := _THEMATIC_BREAK.fullmatch(block)):
             width = _list_indent(block, paragraph)
             if not width:
@@ -166,16 +185,21 @@ def _visible_lines(body: str, *, top_level_only: bool = False) -> Iterator[tuple
             text = text[width:]
             block = block[width:]
             empty_item = not block.strip()
-        if empty_item or rule or (not paragraph and block.startswith("    ")):
+        skip = empty_item or rule or (not paragraph and block.startswith("    "))
+        opening = re.match(r" {0,3}(`{3,}|~{3,})(.*)", text)
+        html_end = None if skip else _html_block_end(block, paragraph)
+        prose = bool(text.strip()) and not re.match(r" {0,3}(?:#{1,6}(?:\s|$)|>)", text)
+        if history and hidden_prose and (skip or opening or html_end or not prose or indents[-1] != indent):
+            # Inline HTML can end a comment carried from a previous block.
+            if history.finish_prose(hidden_prose):
+                yield html_start, start, "<details>\n"
+        if skip:
             paragraph = False
             continue
-
-        opening = re.match(r" {0,3}(`{3,}|~{3,})(.*)", text)
         if opening and not (opening[1][0] == "`" and "`" in opening[2]):
             fence = opening[1]
             paragraph = False
             continue
-        html_end = _html_block_end(block, paragraph)
         if html_end:
             # A comment can outlive its Markdown block, or end on the
             # same line as a real disclosure. Parse both kinds of block.
@@ -186,8 +210,12 @@ def _visible_lines(body: str, *, top_level_only: bool = False) -> Iterator[tuple
                 html_end = None
             paragraph = False
             continue
-        paragraph = bool(text.strip()) and not re.match(r" {0,3}(?:#{1,6}(?:\s|$)|>)", text)
+        paragraph = prose
         if history and history.in_comment:
+            if text.strip():
+                if not hidden_prose:
+                    html_start = start
+                hidden_prose.append(block)
             continue
         if not top_level_only or len(indents) == 1:
             yield start, offset, text

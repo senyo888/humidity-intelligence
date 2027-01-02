@@ -524,6 +524,44 @@ def test_unfinished_attribute_after_comment_can_hide_summary(marketplace_guide):
     ]
 
 
+@pytest.mark.parametrize("newline", ["\n", "\r\n"])
+@pytest.mark.parametrize("prose", [
+    "text <!-- end -->",
+    "text <!-- multi\nline -->",
+    "- text <!-- end -->",
+    'text <span title="-->">Example</span>',
+    'text <span\n title="-->">Example</span>',
+    'text <!-- end --> <span\n title="<details>">Example</span>',
+    'text <!-- end --> <span title="<details>">Example</span>',
+    "text `<!-- example -->` <!-- end -->",
+])
+def test_inline_html_can_close_the_second_comment(marketplace_guide, prose, newline):
+    example = f"<!-- first --><!-- second\n\n{prose}\n\n"
+    guide = marketplace_guide.replace("### v3.0.0", example + "### v3.0.0")
+    assert module._check_stable_readme(guide.replace("\n", newline), "3.0.0") == []
+
+
+@pytest.mark.parametrize("prose", [
+    "text -->",
+    "text &lt;!-- end --&gt;",
+    "text `<!-- end -->`",
+    "text ``a ` <!-- end -->``",
+    "text `example\ntext <!-- end -->` text",
+    r"text \<!-- end -->",
+    "~~~html\ntext <!-- end -->\n~~~",
+    "    text <!-- end -->",
+    "text <!-- end --><details>",
+    'text <!-- end --> <details\n  class="history">',
+    'text <!-- end --> <details\n  title="history\n  archive">',
+])
+def test_comment_examples_and_real_disclosures_still_hide_summary(marketplace_guide, prose):
+    example = f"<!-- first --><!-- second\n\n{prose}\n\n"
+    guide = marketplace_guide.replace("### v3.0.0", example + "### v3.0.0")
+    assert module._check_stable_readme(guide, "3.0.0") == [
+        "Expand the v3.0.0 summary in Marketplace Release Notes."
+    ]
+
+
 def test_earlier_disclosure_does_not_freeze_an_open_comment(marketplace_guide):
     example = "<details>Example</details><!--\n\n<div>-->\n\n"
     guide = marketplace_guide.replace("## Release Notes", example + "## Release Notes")
