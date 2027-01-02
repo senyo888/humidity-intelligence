@@ -1,10 +1,15 @@
 # Optional output monitoring
 
-This guide describes output monitoring in [published Stable v2.1.1](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.1.1),
-released on 24 October 2026. Monitoring is opt-in and defaults to disabled, with
-native Outputs presentation. Installing the complete package requires a full
-Home Assistant restart. After changing the dashboard view, refresh/export and
-replace saved cards as described in [the v2.1.1 upgrade guide](releases/v2.1.1.md#updating-and-rollback).
+Output monitoring is off by default. The default dashboard view is Native Outputs.
+After changing the view, [replace the complete saved cards](ui-revision-status.md#updating-a-card).
+Installing the complete integration requires a full Home Assistant restart.
+
+For [v2.3.1](releases/v2.3.1.md#upgrade-and-verification), Mobile and Tablet
+use **revision 77**. Keep unchanged layouts from the published RC.1. Replace
+layouts at revision 76 or earlier.
+
+The [v2.1.1 upgrade guide](releases/v2.1.1.md#updating-and-rollback) records
+the revision 13 instructions for the [24 October 2026 release](https://github.com/senyo888/humidity-intelligence/releases/tag/v2.1.1).
 
 ## Reader recovery in v2.3.0-beta.22
 

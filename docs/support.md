@@ -38,11 +38,10 @@ Marketplace/HACS presence; old `/hacsfiles/` paths need no automatic replacement
 1. Open **Settings -> Devices & services**.
 2. Open **Humidity Intelligence**.
 3. Use the entry menu and select **Download diagnostics**.
-4. Attach the downloaded file to your GitHub issue.
-
-This helps maintainers understand your setup without asking lots of follow-up questions.
-
-Please review the bundle before attaching if you are concerned about privacy. The bundle is designed to redact sensitive values, but you remain in control of what you upload.
+4. Review the whole file. Automatic redaction can leave display names and
+   level labels in the download. Remove private details from a copy.
+5. Attach only the reviewed copy to your GitHub issue. If you’re unsure
+   what to remove, leave the file out and describe the problem instead.
 
 ## What It Contains
 
@@ -319,11 +318,10 @@ Native diagnostics are the preferred GitHub attachment. The existing
 `humidity_intelligence.dump_diagnostics` service remains useful for local Home
 Assistant validation and writes a fuller JSON export under
 `<config>/humidity_intelligence/exports/`. The service requires an authenticated
-admin user context; non-admin and contextless background calls are rejected. Users
-should attach the native Home Assistant diagnostics download unless asked otherwise.
-Review any full `dump_diagnostics` export before sharing it publicly because it
-intentionally contains more local troubleshooting context than the native issue
-bundle.
+admin user context; non-admin and contextless background calls are rejected. Ask for a
+[reviewed copy of the native download](#download-diagnostics) where possible.
+Keep the fuller `dump_diagnostics` export local unless a maintainer explicitly
+requests it. Review it and remove private details before sharing a copy.
 
 The v2.0.9 path change is non-destructive. Existing report and card files in the
 config root are not moved, copied, symlinked, dual-written, or deleted. The fixed

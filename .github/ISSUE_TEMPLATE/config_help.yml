@@ -10,15 +10,14 @@ body:
 
         Settings -> Devices & services -> Humidity Intelligence -> Download diagnostics
 
-        Attach the downloaded file below. This is preferred over pasting a dump_diagnostics export unless a maintainer asks for that fuller local JSON.
+        Review the entire file and remove private details from a copy. Display names and level labels can remain after automatic redaction.
 
-        Please review the bundle before attaching if you are concerned about privacy. The bundle is designed to redact sensitive values, but you remain in control of what you upload.
+        Attach only the reviewed copy. If you are unsure, skip the attachment and use the fields below. Keep the fuller dump_diagnostics export local unless a maintainer explicitly requests it.
   - type: textarea
     id: diagnostics-file
     attributes:
-      label: Attach your Humidity Intelligence diagnostics file
-      description: Drag the downloaded Home Assistant diagnostics file here, or write "Unable to download diagnostics" and answer the setup questions below.
-      render: text
+      label: Reviewed HI diagnostics (optional)
+      description: Drag the reviewed copy here, or skip the file and answer the setup questions below.
   - type: textarea
     id: inspector-handoff
     attributes:
