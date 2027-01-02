@@ -45,6 +45,7 @@ class _ReleaseHistory(HTMLParser):
     def __init__(self):
         super().__init__()
         self.lines: list[str] = []
+        self.pending_tag = ""
         self.in_comment = False
         self.found = False
 
@@ -53,19 +54,27 @@ class _ReleaseHistory(HTMLParser):
             self.found = True
 
     def finish_block(self) -> bool:
+        # Only adjacent HTML blocks can continue a tag. A comment may
+        # also span intervening blank lines and Markdown.
+        prefix = "<!--\n" if self.in_comment else self.pending_tag
         if not self.lines:
+            self.pending_tag = ""
             return False
-        # HTMLParser can defer short incremental feeds. Parse the complete
-        # Markdown block at once, carrying only an unfinished HTML comment.
+        # HTMLParser can defer short feeds. Parse each complete block at once.
         self.reset()
         self.found = False
-        prefix = "<!--\n" if self.in_comment else ""
         self.feed(prefix + "".join(self.lines))
+        # A comment block ends at -->. The tag after it may continue on
+        # the next line, including a quoted attribute containing <details>.
+        pending = "" if self.cdata_elem else self.rawdata
+        self.in_comment = pending.startswith("<!--")
+        # An attribute still open at a blank line can swallow the heading.
+        if self.pending_tag and not self.lines[-1].strip() and pending.startswith(prefix):
+            self.found = True
+        self.pending_tag = pending if self.lines[-1].strip() and re.match(r"<[A-Za-z]", pending) else ""
         self.lines.clear()
-        # The pending token must be a comment, not quoted text or script data.
-        self.in_comment = not self.cdata_elem and self.rawdata.startswith("<!--")
         self.close()
-        return self.found
+        return self.found or bool(re.match(r"<details(?=[\s/]|$)", self.pending_tag, re.I))
 
 
 def _html_block_end(block: str, paragraph: bool) -> re.Pattern[str] | None:
@@ -168,9 +177,9 @@ def _visible_lines(body: str, *, top_level_only: bool = False) -> Iterator[tuple
             continue
         html_end = _html_block_end(block, paragraph)
         if html_end:
-            # Markdown ends these blocks on a blank line. A comment inside
-            # one may still hide a disclosure in a later block.
-            if history and (html_end is _BLANK_LINE or history.in_comment):
+            # A comment can outlive its Markdown block, or end on the
+            # same line as a real disclosure. Parse both kinds of block.
+            if history and (html_end in (_BLANK_LINE, _COMMENT_END) or history.in_comment):
                 html_start = start
                 history.lines.append(text)
             if html_end.search(block):

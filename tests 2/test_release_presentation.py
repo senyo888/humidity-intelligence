@@ -457,6 +457,14 @@ def test_explicit_html_terminators_survive_a_blank_line(opening, closing):
 
 
 @pytest.mark.parametrize("example", [
+    "<!-- Example <details> -->",
+    "<!-- Example --><details-example>Not a disclosure</details-example>",
+    "<!-- Example --><script>const tag = '<details>';</script>",
+    "<!-- first --><!-- second\n\n<details>\n-->",
+    '<!-- Current release --><span title="<details>">Example</span>',
+    '<!-- Current release --><span title="\n<details>\n">Example</span>',
+    "<pre>\n<!-- Example --><details>\n</pre>",
+    "```html\n<!-- Example --><details>\n```",
     "<div><!-- <details> --></div>",
     "<div>\n<!--\n<details>\n-->\n</div>",
     '<section title="<details>">Example</section>',
@@ -487,6 +495,30 @@ def test_commented_disclosure_across_blocks_keeps_summary_visible(
 ])
 def test_real_history_after_a_comment_still_hides_the_summary(marketplace_guide, example):
     guide = marketplace_guide.replace("### v3.0.0", example + "\n\n### v3.0.0")
+    assert module._check_stable_readme(guide, "3.0.0") == [
+        "Expand the v3.0.0 summary in Marketplace Release Notes."
+    ]
+
+
+@pytest.mark.parametrize("newline", ["\n", "\r\n"])
+@pytest.mark.parametrize("opening", [
+    "<!-- Current release --><details><summary>Current Stable</summary>",
+    "<!-- Example <details>\n\n-->  <DETAILS class='archive'>",
+    "<!-- first --><!-- second --><details>",
+    '<!-- Example --><span title="\n<details>\n">Text</span><details>',
+    '<!-- Current release --><details\n   class="history">',
+])
+def test_disclosure_on_comment_closing_line_hides_summary(marketplace_guide, opening, newline):
+    heading = "### v3.0.0 — Stable"
+    guide = marketplace_guide.replace(heading, f"{opening}\n\n{heading}\n\n</details>")
+    assert module._check_stable_readme(guide.replace("\n", newline), "3.0.0") == [
+        "Expand the v3.0.0 summary in Marketplace Release Notes."
+    ]
+
+
+def test_unfinished_attribute_after_comment_can_hide_summary(marketplace_guide):
+    example = '<!-- Example --><span title="\n<details>\n\n">Text</span>\n\n'
+    guide = marketplace_guide.replace("### v3.0.0", example + "### v3.0.0")
     assert module._check_stable_readme(guide, "3.0.0") == [
         "Expand the v3.0.0 summary in Marketplace Release Notes."
     ]
